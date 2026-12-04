@@ -10,6 +10,8 @@ A Windows manager for the desktop app that includes ChatGPT and Codex. The manag
 
 During a resumable transfer, use **Pause download**, then **Resume and install**. The manager reuses the partial package when the server still offers the same revision. **Cancel** is available during checks and transfers that cannot resume. Scheduled updates check that ChatGPT has exited again just before deployment.
 
+The download cache keeps the current resumable transfer per architecture. It removes older manager-owned verified packages after a replacement passes verification. Keep any package you want to archive outside the cache.
+
 ## Build
 
 Use the .NET 10 SDK on Windows. Build and test from the repository root.

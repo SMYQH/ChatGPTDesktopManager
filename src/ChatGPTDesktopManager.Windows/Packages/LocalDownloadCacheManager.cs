@@ -64,11 +64,11 @@ public sealed class LocalDownloadCacheManager(LocalDownloadSettings settings)
         }
     }
 
-    private static bool IsOwnedPartial(string partial, string metadata)
+    internal static bool IsOwnedPartial(string partial, string metadata)
     {
         var file = new FileInfo(partial);
         var etag = new FileInfo(metadata);
-        if ((file.Attributes & FileAttributes.ReparsePoint) != 0 || !etag.Exists
+        if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0 || !etag.Exists
             || (etag.Attributes & FileAttributes.ReparsePoint) != 0 || etag.Length is <= 0 or > 4096)
             return false;
 

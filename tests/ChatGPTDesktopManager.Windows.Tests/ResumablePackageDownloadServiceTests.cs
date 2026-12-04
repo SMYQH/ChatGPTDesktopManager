@@ -8,6 +8,84 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 
 public sealed class ResumablePackageDownloadServiceTests
 {
+    [Theory]
+    [InlineData("unchanged")]
+    [InlineData("replaced")]
+    [InlineData("locked")]
+    public async Task Successful_refresh_evicts_only_older_manager_cache_entries(string priorState)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var oldRelease = new Version(26, 12, 1, 0);
+        var newRelease = new Version(26, 12, 2, 0);
+        var oldPackage = Path.Combine(directory.FullName, $"ChatGPT-x64-{oldRelease}.msix");
+        var newPackage = Path.Combine(directory.FullName, $"ChatGPT-x64-{newRelease}.msix");
+        var unowned = Path.Combine(directory.FullName, "ChatGPT-x64-26.11.30.0.msix");
+        var savedPartial = Path.Combine(directory.FullName, "ChatGPT-x64-26.11.29.0.msix.partial.msix");
+
+        try
+        {
+            await File.WriteAllTextAsync(unowned, "User copy", token);
+            await File.WriteAllTextAsync(savedPartial, "1234", token);
+            await File.WriteAllTextAsync(savedPartial + ".etag", "X64|26.11.29.0|8|\"revision\"", token);
+            using var http = new HttpClient(new ResponseHandler(request =>
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new StringContent("12345678")
+                };
+                response.Headers.ETag = new EntityTagHeaderValue("\"revision\"");
+                response.Content.Headers.ContentLength = 8;
+                return response;
+            }));
+            var verifier = new PassingVerifier();
+            var downloader = new ResumablePackageDownloadService(directory.FullName, verifier, http);
+            var old = new PackageRelease(oldRelease, PackageArchitecture.X64,
+                PackageRelease.GetOfficialUri(PackageArchitecture.X64), 8, PackageRelease.OfficialPublisher,
+                PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+
+            await downloader.DownloadAsync(old, oldPackage, new RecordedProgress(), token);
+            Assert.True(File.Exists(oldPackage));
+            Assert.False(File.Exists(savedPartial));
+            Assert.False(File.Exists(savedPartial + ".etag"));
+
+            var next = new PackageRelease(newRelease, old.Architecture, old.DownloadUri, old.Size, old.Publisher,
+                old.Identity, entityTag: old.EntityTag);
+            verifier.Failure = PackageVerificationFailure.Signature;
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                downloader.DownloadAsync(next, newPackage, new RecordedProgress(), token));
+            Assert.True(File.Exists(oldPackage));
+
+            if (priorState == "replaced")
+            {
+                await File.WriteAllTextAsync(oldPackage, "87654321", token);
+                File.SetLastWriteTimeUtc(oldPackage, DateTime.UtcNow.AddDays(-1));
+            }
+
+            verifier.Failure = PackageVerificationFailure.None;
+            using (var held = priorState == "locked" ? File.OpenRead(oldPackage) : null)
+            {
+                await downloader.DownloadAsync(next, newPackage, new RecordedProgress(), token);
+                if (held is not null)
+                    Assert.True(File.Exists(oldPackage));
+            }
+            if (priorState == "locked")
+                await downloader.DownloadAsync(next, newPackage, new RecordedProgress(), token);
+
+            if (priorState == "replaced")
+                Assert.Equal("87654321", await File.ReadAllTextAsync(oldPackage, token));
+            else
+                Assert.False(File.Exists(oldPackage));
+            Assert.Equal("12345678", await File.ReadAllTextAsync(newPackage, token));
+            Assert.Equal("User copy", await File.ReadAllTextAsync(unowned, token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Cancellation_keeps_partial_bytes_for_a_new_download_service()
     {
@@ -118,8 +196,10 @@ public sealed class ResumablePackageDownloadServiceTests
 
     private sealed class PassingVerifier : IPackageVerifier
     {
+        public PackageVerificationFailure Failure { get; set; } = PackageVerificationFailure.None;
+
         public Task<PackageVerificationResult> VerifyAsync(string packagePath, PackageRelease expectedRelease,
-            CancellationToken cancellationToken) => Task.FromResult(new PackageVerificationResult(PackageVerificationFailure.None));
+            CancellationToken cancellationToken) => Task.FromResult(new PackageVerificationResult(Failure));
     }
 
     private sealed class RecordedProgress : IProgress<DownloadProgress>

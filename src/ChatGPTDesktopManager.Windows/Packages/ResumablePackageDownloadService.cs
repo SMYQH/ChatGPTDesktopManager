@@ -64,11 +64,16 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         var metadata = partial + ".etag";
         RejectReparsePoint(partial);
         RejectReparsePoint(metadata);
+        var prefix = $"ChatGPT-{PackageRelease.GetArchitectureLabel(release.Architecture)}-";
+        var packageName = $"{prefix}{release.Version}.msix";
+        var isManagedName = Path.GetFileName(target).Equals(packageName, StringComparison.Ordinal);
 
         if (File.Exists(target))
         {
             if ((await _verifier.VerifyAsync(target, release, cancellationToken).ConfigureAwait(false)).IsValid)
             {
+                if (isManagedName)
+                    PackageCacheRetention.ReuseVerifiedPackage(_root, target, prefix);
                 progress.Report(new DownloadProgress(release.Size, release.Size, false));
                 return;
             }
@@ -81,6 +86,10 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         var resumeId = !_resumeAfterRestart || etag is null ? null : $"{release.Architecture}|{release.Version}|{release.Size}|{etag.Tag}";
         var offset = await ReadResumeOffsetAsync(partial, metadata, resumeId, release.Size,
             cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (isManagedName)
+            PackageCacheRetention.TrimSupersededPartials(_root, packageName, prefix);
+
         if (!_diskSpace.CanPrepare(_root, release.Size, release.Size - offset))
             throw new InsufficientPackageSpaceException();
 
@@ -122,6 +131,8 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(partial, target);
             File.Delete(metadata);
+            if (isManagedName)
+                PackageCacheRetention.RememberVerifiedPackage(_root, target, prefix);
             progress.Report(new DownloadProgress(release.Size, release.Size, false));
         }
         catch (Exception error) when (error is InvalidDataException || !resumable)
