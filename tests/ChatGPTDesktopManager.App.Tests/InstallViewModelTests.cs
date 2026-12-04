@@ -1,3 +1,4 @@
+using System.Net.Http;
 using ChatGPTDesktopManager.App.ViewModels;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Application.Updates;
@@ -7,6 +8,37 @@ namespace ChatGPTDesktopManager.App.Tests;
 
 public sealed class InstallViewModelTests
 {
+    [Theory]
+    [InlineData("network", "InstallSourceUnreachable")]
+    [InlineData("timeout", "InstallTimeout")]
+    [InlineData("metadata", "InstallSourceInvalid")]
+    public async Task Release_check_failure_preserves_local_version_and_disables_stale_install(
+        string failure, string expectedStatus)
+    {
+        var packages = new PackageWorkflow(false) { InstalledVersion = new Version(26, 11, 1, 0) };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, packages, "cache");
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator),
+            () => new MemoryStream(), new UninstallChatGpt(packages));
+
+        await model.CheckCommand.ExecuteAsync(null);
+        Assert.True(model.InstallCommand.CanExecute(null));
+        packages.InstalledVersion = new Version(26, 11, 2, 0);
+        packages.CatalogError = failure switch
+        {
+            "network" => new HttpRequestException(),
+            "timeout" => new TaskCanceledException(),
+            _ => new InvalidDataException()
+        };
+        await model.CheckCommand.ExecuteAsync(null);
+
+        Assert.Equal(expectedStatus, model.StatusKey);
+        Assert.Equal("26.11.2.0", model.Installed);
+        Assert.True(model.IsInstalled);
+        Assert.Null(model.Available);
+        Assert.False(model.InstallCommand.CanExecute(null));
+    }
+
     [Theory]
     [InlineData(true, "InstallPaused")]
     [InlineData(false, "PackageCancelled")]
@@ -60,6 +92,8 @@ public sealed class InstallViewModelTests
     {
         private int _attempts;
         public bool Deployed { get; private set; }
+        public Version? InstalledVersion { get; set; }
+        public Exception? CatalogError { get; set; }
 
         public async Task DownloadAsync(PackageRelease release, string path, IProgress<DownloadProgress> progress,
             CancellationToken cancellationToken)
@@ -73,12 +107,13 @@ public sealed class InstallViewModelTests
         }
 
         public Task<PackageRelease?> GetLatestAsync(PackageArchitecture architecture, CancellationToken cancellationToken) =>
+            CatalogError is { } error ? Task.FromException<PackageRelease?>(error) :
             Task.FromResult<PackageRelease?>(new PackageRelease(new Version(26, 12, 5, 0), architecture,
                 PackageRelease.GetOfficialUri(architecture), 2048, PackageRelease.OfficialPublisher,
                 PackageRelease.OfficialIdentity, entityTag: "\"revision\""));
 
         public Task<Version?> GetInstalledVersionAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<Version?>(null);
+            Task.FromResult(InstalledVersion);
 
         public Task<PackageVerificationResult> VerifyAsync(string path, PackageRelease release,
             CancellationToken cancellationToken) => Task.FromResult(new PackageVerificationResult(PackageVerificationFailure.None));

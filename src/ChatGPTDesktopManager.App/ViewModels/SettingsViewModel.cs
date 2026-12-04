@@ -17,6 +17,8 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager) : Observ
     private string _managerMessage = "";
     private Uri? _release;
 
+    public string InstalledVersionText => string.Format(CultureInfo.CurrentCulture,
+        Strings.Get("SettingsInstalledVersion"), manager.InstalledVersion);
     public string CacheDirectory { get => _cacheDirectory; set => SetProperty(ref _cacheDirectory, value); }
     public bool Resume { get => _resume; set => SetProperty(ref _resume, value); }
     public string CacheMessage { get => _cacheMessage; private set => SetProperty(ref _cacheMessage, value); }

@@ -36,6 +36,7 @@ public sealed class InstallViewModel : ObservableObject
     public IAsyncRelayCommand InstallCommand { get; }
     public IRelayCommand StopCommand { get; }
     public string? Installed => _release?.Installed?.ToString();
+    public bool IsInstallationKnown => _release is not null;
     public string? Available => _release?.Available?.Version.ToString();
     public bool IsInstalled => _release?.Installed is not null;
 
@@ -95,10 +96,18 @@ public sealed class InstallViewModel : ObservableObject
     {
         StatusKey = "InstallChecking";
         var coordinator = await _createCoordinator(cancellationToken);
-        SetRelease(await coordinator.CheckAsync(cancellationToken));
-        StatusKey = IsDownloadPaused ? "InstallPaused"
-            : _release?.CanInstall == true ? "InstallAvailable"
-            : _release?.Available is null ? "InstallNoRelease" : "PackageAlreadyCurrent";
+        var release = await coordinator.CheckAsync(cancellationToken);
+        SetRelease(release);
+        StatusKey = release.Failure switch
+        {
+            ChatGptReleaseCheckFailure.SourceUnavailable => "InstallSourceUnreachable",
+            ChatGptReleaseCheckFailure.TimedOut => "InstallTimeout",
+            ChatGptReleaseCheckFailure.InvalidMetadata => "InstallSourceInvalid",
+            _ when IsDownloadPaused => "InstallPaused",
+            _ when release.CanInstall => "InstallAvailable",
+            _ when release.Available is null => "InstallNoRelease",
+            _ => "PackageAlreadyCurrent"
+        };
     }, cancellationToken);
 
     private Task InstallAsync(CancellationToken cancellationToken) => RunAsync(async () =>
@@ -184,6 +193,7 @@ public sealed class InstallViewModel : ObservableObject
         if (revisionChanged || release?.CanInstall != true)
             IsDownloadPaused = false;
         OnPropertyChanged(nameof(Installed));
+        OnPropertyChanged(nameof(IsInstallationKnown));
         OnPropertyChanged(nameof(Available));
         OnPropertyChanged(nameof(IsInstalled));
         InstallCommand.NotifyCanExecuteChanged();

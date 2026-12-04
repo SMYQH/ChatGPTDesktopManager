@@ -22,6 +22,8 @@
   <data name="InstallWorking" xml:space="preserve"><value>正在下载并验证安装包…</value></data>
   <data name="InstallPaused" xml:space="preserve"><value>下载已暂停，已下载的数据已保存。</value></data>
   <data name="InstallTimeout" xml:space="preserve"><value>请求超时，请重试。</value></data>
+  <data name="InstallSourceUnreachable" xml:space="preserve"><value>无法检查 ChatGPT 官方下载源。请检查网络连接后重试。</value></data>
+  <data name="InstallSourceInvalid" xml:space="preserve"><value>官方来源返回的安装包信息无效。请稍后重新检查更新。</value></data>
   <data name="PackageCompleted" xml:space="preserve"><value>操作已完成。</value></data>
   <data name="PackageAlreadyCurrent" xml:space="preserve"><value>ChatGPT 已是最新版本。</value></data>
   <data name="PackageNotInstalled" xml:space="preserve"><value>未安装 ChatGPT。</value></data>
@@ -34,6 +36,7 @@
   <data name="PackageFailed" xml:space="preserve"><value>操作失败。请检查网络或重试。</value></data>
   <data name="PackageVersions" xml:space="preserve"><value>已安装：{0}    可用：{1}</value></data>
   <data name="PackageUnknown" xml:space="preserve"><value>未知</value></data>
+  <data name="PackageNotInstalledVersion" xml:space="preserve"><value>未安装</value></data>
   <data name="PackageCheck.Content" xml:space="preserve"><value>检查更新</value></data>
   <data name="PackageInstall.Content" xml:space="preserve"><value>下载并安装</value></data>
   <data name="PackageResume.Content" xml:space="preserve"><value>继续下载并安装</value></data>
@@ -114,6 +117,7 @@
   <data name="SettingsSaved" xml:space="preserve"><value>已保存下载设置。</value></data>
   <data name="SettingsCacheFailed" xml:space="preserve"><value>无法使用该缓存目录。请检查路径、可用空间和正在进行的下载。</value></data>
   <data name="SettingsManager.Text" xml:space="preserve"><value>管理器更新</value></data>
+  <data name="SettingsInstalledVersion" xml:space="preserve"><value>已安装版本 {0}</value></data>
   <data name="SettingsManagerCheck.Content" xml:space="preserve"><value>检查管理器更新</value></data>
   <data name="SettingsManagerUnavailable" xml:space="preserve"><value>配置的来源当前没有管理器版本。</value></data>
   <data name="SettingsManagerCurrent" xml:space="preserve"><value>管理器已是最新版本。</value></data>

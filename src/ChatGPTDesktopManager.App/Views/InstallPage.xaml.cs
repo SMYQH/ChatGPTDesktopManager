@@ -25,7 +25,8 @@ public sealed partial class InstallPage : Page
     private void UpdateStatus()
     {
         Summary.Text = string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.Get("PackageVersions"),
-            ViewModel.Installed ?? Strings.Get("PackageUnknown"), ViewModel.Available ?? Strings.Get("PackageUnknown"));
+            ViewModel.Installed ?? Strings.Get(ViewModel.IsInstallationKnown ? "PackageNotInstalledVersion" : "PackageUnknown"),
+            ViewModel.Available ?? Strings.Get("PackageUnknown"));
         OperationStatus.Text = Strings.Get(ViewModel.StatusKey);
         InstallButton.Content = Strings.Get(ViewModel.IsDownloadPaused ? "PackageResume.Content" : "PackageInstall.Content");
         StopButton.Content = Strings.Get(ViewModel.CanPauseDownload ? "PackagePause.Content" : "PackageCancel.Content");

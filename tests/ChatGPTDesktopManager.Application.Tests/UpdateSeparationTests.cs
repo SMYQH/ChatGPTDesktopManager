@@ -14,6 +14,9 @@ public sealed class UpdateSeparationTests
         var manager = new ManagerUpdateCoordinator(catalog, new Version(0, 1, 0, 0));
         var chatGpt = new UserUpdatePreferences(new DownloadPreferences("cache"));
 
+        Assert.Equal(new Version(0, 1, 0, 0), manager.InstalledVersion);
+        Assert.Equal(0, catalog.Checks);
+
         var result = await manager.CheckAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(expected, result.Status);

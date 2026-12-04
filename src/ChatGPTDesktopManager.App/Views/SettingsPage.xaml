@@ -21,6 +21,7 @@
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
             <StackPanel Spacing="12">
                 <TextBlock x:Uid="SettingsManager" Style="{StaticResource SubtitleTextBlockStyle}" />
+                <TextBlock Text="{x:Bind ViewModel.InstalledVersionText}" TextWrapping="Wrap" />
                 <Button x:Uid="SettingsManagerCheck" x:Name="CheckButton" Click="OnCheck" />
                 <TextBlock Text="{x:Bind ViewModel.ManagerMessage, Mode=OneWay}" TextWrapping="Wrap"
                            AutomationProperties.LiveSetting="Polite" />

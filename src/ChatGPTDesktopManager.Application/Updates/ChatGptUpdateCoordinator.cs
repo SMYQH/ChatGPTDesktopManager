@@ -1,11 +1,16 @@
+using System.Net.Http;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Core.Packages;
 
 namespace ChatGPTDesktopManager.Application.Updates;
 
-public sealed record ChatGptReleaseStatus(Version? Installed, PackageRelease? Available)
+public enum ChatGptReleaseCheckFailure { None, SourceUnavailable, TimedOut, InvalidMetadata }
+
+public sealed record ChatGptReleaseStatus(Version? Installed, PackageRelease? Available,
+    ChatGptReleaseCheckFailure Failure = ChatGptReleaseCheckFailure.None)
 {
-    public bool CanInstall => Available is not null && (Installed is null || Available.Version > Installed);
+    public bool CanInstall => Failure == ChatGptReleaseCheckFailure.None
+        && Available is not null && (Installed is null || Available.Version > Installed);
 }
 
 public sealed class ChatGptUpdateCoordinator(
@@ -20,9 +25,33 @@ public sealed class ChatGptUpdateCoordinator(
     public async Task<ChatGptReleaseStatus> CheckAsync(CancellationToken cancellationToken)
     {
         var installed = installation.GetInstalledVersionAsync(cancellationToken);
-        var latest = catalog.GetLatestAsync(architecture, cancellationToken);
+        var latest = CheckCatalogAsync(cancellationToken);
         await Task.WhenAll(installed, latest).ConfigureAwait(false);
-        return new ChatGptReleaseStatus(await installed.ConfigureAwait(false), await latest.ConfigureAwait(false));
+        cancellationToken.ThrowIfCancellationRequested();
+        var (release, failure) = await latest.ConfigureAwait(false);
+        return new ChatGptReleaseStatus(await installed.ConfigureAwait(false), release, failure);
+    }
+
+    private async Task<(PackageRelease? Release, ChatGptReleaseCheckFailure Failure)> CheckCatalogAsync(
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await catalog.GetLatestAsync(architecture, cancellationToken).ConfigureAwait(false),
+                ChatGptReleaseCheckFailure.None);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return (null, ChatGptReleaseCheckFailure.TimedOut);
+        }
+        catch (InvalidDataException)
+        {
+            return (null, ChatGptReleaseCheckFailure.InvalidMetadata);
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException)
+        {
+            return (null, ChatGptReleaseCheckFailure.SourceUnavailable);
+        }
     }
 
     public async Task<PackageOperationStatus> InstallAsync(PackageRelease release, IProgress<DownloadProgress> progress,
