@@ -36,6 +36,9 @@ AppPackages/
 /.agents/skills/chatgpt-desktop-manager/references/github-actions-workflow-syntax.html
 /.agents/skills/chatgpt-desktop-manager/references/msix-overview.html
 /.agents/skills/chatgpt-desktop-manager/references/msix-signing-overview.html
+/.agents/skills/chatgpt-desktop-manager/references/artifact-signing-quickstart.html
+/.agents/skills/chatgpt-desktop-manager/references/msix-signing-guide.html
+/.agents/skills/chatgpt-desktop-manager/references/windows-smartscreen-reputation.html
 /.agents/skills/chatgpt-desktop-manager/references/cdp-overview.html
 /.agents/skills/chatgpt-desktop-manager/references/cdp-css-domain.html
 /.agents/skills/chatgpt-desktop-manager/references/cdp-page-domain.html

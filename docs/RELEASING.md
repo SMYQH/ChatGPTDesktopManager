@@ -4,7 +4,7 @@ Build and test for Windows x64 and ARM64. Use Windows 10 build 19044 or newer wh
 
 The local candidate contains unsigned MSIX builds. Record the architecture, version, minimum Windows build, SHA-256 and signing status for each distributable. Run `scripts/Verify-PublicRelease.ps1` on the Git index and every candidate archive. Publish corresponding source, build instructions, the AGPL-3.0 text and third-party notices with any binary. Preserve the license terms for the source and provide source access for modified versions as required by AGPL-3.0. Keep the legacy project directory `bak/` local.
 
-The retained MSIX Publisher must match its production signing identity. A Store package receives Store signing after submission. Azure Artifact Signing provides managed signing and requires enrollment and pricing review. A publicly trusted organization-validation certificate requires separate procurement, custody and renewal. An internal certificate requires explicit trust on test machines and is suitable for controlled testing. Review SmartScreen and Windows reputation on the actual distribution channel.
+The MSIX Publisher must match the production signing identity. The signing decision record compares channel eligibility, cost, key custody, and SmartScreen behavior. [Windows release signing](decisions/0004-release-signing.md)
 
 Production signing, certificate cost, GitHub release publication and channel activation require separate owner approval. There is no release workflow in the repository.
 

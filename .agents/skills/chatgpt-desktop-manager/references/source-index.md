@@ -28,6 +28,9 @@ Official documentation snapshots downloaded on 2026-12-05. Local copies support 
 | [github-actions-workflow-syntax.html](github-actions-workflow-syntax.html) | [GitHub Actions workflow syntax](https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions) |
 | [msix-overview.html](msix-overview.html) | [MSIX overview](https://learn.microsoft.com/en-us/windows/msix/overview) |
 | [msix-signing-overview.html](msix-signing-overview.html) | [MSIX package signing overview](https://learn.microsoft.com/en-us/windows/msix/package/signing-package-overview) |
+| [artifact-signing-quickstart.html](artifact-signing-quickstart.html) | [Azure Artifact Signing eligibility and setup](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) |
+| [msix-signing-guide.html](msix-signing-guide.html) | [MSIX signing routes](https://learn.microsoft.com/en-us/windows/msix/package/sign-msix-package-guide) |
+| [windows-smartscreen-reputation.html](windows-smartscreen-reputation.html) | [SmartScreen reputation for Windows app developers](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) |
 | [cdp-overview.html](cdp-overview.html) | [Chrome DevTools Protocol](https://chromedevtools.github.io/devtools-protocol) |
 | [cdp-css-domain.html](cdp-css-domain.html) | [Chrome DevTools Protocol CSS domain](https://chromedevtools.github.io/devtools-protocol/tot/CSS) |
 | [cdp-page-domain.html](cdp-page-domain.html) | [Chrome DevTools Protocol Page domain](https://chromedevtools.github.io/devtools-protocol/tot/Page) |
@@ -52,6 +55,7 @@ These architecture and protocol pages were downloaded as HTML snapshots on 2026-
 - xUnit.net: /websites/xunit_net; version 3 was requested and current documentation was served.
 - GitHub Actions: /websites/github_en_actions; queried Windows workflow, build matrix, artifact, and permission guidance.
 - MSIX: /microsoftdocs/msix-docs; queried package distribution and signing guidance.
+- Azure Artifact Signing: /microsoftdocs/azure-docs. Queried Public Trust eligibility and signing roles.
 - Chrome DevTools Protocol: /websites/chromedevtools_github_io_devtools-protocol; queried target discovery and CSS stylesheet operations.
 - Windows clipboard API: /websites/learn_microsoft_en-us_uwp_api; queried DataPackage.SetText and Clipboard.SetContent.
 
