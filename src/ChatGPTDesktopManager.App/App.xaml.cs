@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.AppNotifications;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
 using Windows.Foundation;
@@ -23,7 +25,6 @@ namespace ChatGPTDesktopManager.App;
 public partial class App : Microsoft.UI.Xaml.Application
 {
     private readonly Microsoft.Windows.AppLifecycle.AppInstance _instance;
-    private readonly AppActivationArguments? _startupActivation;
     private readonly Microsoft.UI.Dispatching.DispatcherQueue _dispatcher =
         Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
     private readonly Queue<AppActivationArguments> _pending = new();
@@ -33,11 +34,10 @@ public partial class App : Microsoft.UI.Xaml.Application
     /// Initializes the singleton application object.  This is the first line of authored code
     /// executed, and as such is the logical equivalent of main() or WinMain().
     /// </summary>
-    public App(Microsoft.Windows.AppLifecycle.AppInstance instance, AppActivationArguments? startupActivation)
+    public App(Microsoft.Windows.AppLifecycle.AppInstance instance)
     {
         InitializeComponent();
         _instance = instance;
-        _startupActivation = startupActivation;
         _instance.Activated += OnActivated;
     }
 
@@ -48,7 +48,8 @@ public partial class App : Microsoft.UI.Xaml.Application
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
         _window = new MainWindow();
-        HandleActivation(_startupActivation);
+        RegisterForNotifications(_window);
+        HandleActivation(Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs());
         while (_pending.TryDequeue(out var activation))
             HandleActivation(activation);
 
@@ -69,6 +70,12 @@ public partial class App : Microsoft.UI.Xaml.Application
 
     private void HandleActivation(AppActivationArguments? activation)
     {
+        if (activation?.Kind == ExtendedActivationKind.AppNotification)
+        {
+            _window?.OpenUpdates();
+            return;
+        }
+
         if (activation?.Kind == ExtendedActivationKind.Protocol
             && activation.Data is IProtocolActivatedEventArgs protocol
             && ChatGPTDesktopManager.Windows.Community.CommunityUriActivationHandler.ReadVersionId(protocol.Uri.OriginalString) is not null)
@@ -78,4 +85,32 @@ public partial class App : Microsoft.UI.Xaml.Application
 
         _window?.Activate();
     }
+
+    private void RegisterForNotifications(MainWindow window)
+    {
+        if (!Services.UpdateSettings.CanSchedule())
+            return;
+
+        var notifications = AppNotificationManager.Default;
+        notifications.NotificationInvoked += OnNotificationInvoked;
+        try
+        {
+            notifications.Register();
+        }
+        catch (Exception error) when (error is COMException or UnauthorizedAccessException)
+        {
+            notifications.NotificationInvoked -= OnNotificationInvoked;
+            _ = Services.AppActivityLog.RecordAsync("updates", "notification-registration-failed");
+            return;
+        }
+
+        window.Closed += (_, _) =>
+        {
+            notifications.NotificationInvoked -= OnNotificationInvoked;
+            notifications.Unregister();
+        };
+    }
+
+    private void OnNotificationInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args) =>
+        _dispatcher.TryEnqueue(() => _window?.OpenUpdates());
 }

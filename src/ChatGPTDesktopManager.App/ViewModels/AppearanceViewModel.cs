@@ -39,6 +39,16 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     public CdpPortStatus PortStatus => session?.PortStatus ?? CdpPortStatus.Closed;
     public ThemeApplicationState SessionState => session?.State ?? ThemeApplicationState.NoTheme;
 
+    public void ReportConnectionLost()
+    {
+        if (PortStatus == CdpPortStatus.Closed)
+            return;
+
+        StatusKey = "ThemeConnectionLost";
+        OnPropertyChanged(nameof(PortStatus));
+        OnPropertyChanged(nameof(SessionState));
+    }
+
     public Task StartSessionAsync(bool consent) =>
         RunSessionAsync(async active => (await active.StartAsync(consent, CancellationToken.None)) switch
         {

@@ -104,8 +104,8 @@
 - [ ] **步骤 1：** 写测试：拒绝非 ChatGPT.exe、错误包身份、非 loopback endpoint、失效端口和连接到错误 target。
 - [ ] **步骤 2：** 运行 Windows.Tests，确认连接边界测试失败。
 - [ ] **步骤 3：** 用 Context7 查询 WinUI/Windows 进程发现、HTTP 与 WebSocket 当前文档。按 Chromium DevTools Protocol 官方 Page/CSS 域文档实现 target 选择；取得主 frameId 后创建专属 stylesheet，并只更新该 stylesheet 的文本。
-- [ ] **步骤 4：** 实现只连接经身份校验 endpoint 的 CDP 会话；拒绝非 loopback 的 webSocketDebuggerUrl，不暴露任意 URL、进程或 JavaScript 执行入口。界面在开启前提示同机进程风险，端口活动期间持续显示警示。
-- [ ] **步骤 5：** 用模拟 endpoint 测试连接、断开、消息错序、超时和进程退出；提交适配器。
+- [x] **步骤 4：** 实现只连接经身份校验 endpoint 的 CDP 会话；拒绝非 loopback 的 webSocketDebuggerUrl，不暴露任意 URL、进程或 JavaScript 执行入口。界面在开启前提示同机进程风险，端口活动期间持续显示警示。
+- [x] **步骤 5：** 用模拟 endpoint 测试连接、断开、消息错序、超时和进程退出；提交适配器。
 
 ### 任务 4：主题应用、暂停和安全恢复
 

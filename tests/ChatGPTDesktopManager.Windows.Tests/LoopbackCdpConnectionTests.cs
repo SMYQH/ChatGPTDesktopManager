@@ -1,0 +1,243 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using ChatGPTDesktopManager.Windows.Appearance;
+
+namespace ChatGPTDesktopManager.Windows.Tests;
+
+public sealed class LoopbackCdpConnectionTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task UsesOnlyTheBundledDocumentAndVerifiedWallpaperSurface()
+    {
+        await using var renderer = new Renderer();
+        using var connection = await renderer.ConnectAsync(Token);
+
+        await connection.SetStyleAsync("body { color: #123; }", usesWallpaper: true, Token);
+
+        var surface = Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "DOM.querySelector");
+        Assert.Equal(LoopbackCdpConnection.MainSurfaceSelector, surface.GetProperty("params").GetProperty("selector").GetString());
+        var style = Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
+        Assert.Equal("body { color: #123; }", style.GetProperty("params").GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task MissingWallpaperSurfaceLeavesTheStylesheetAlone()
+    {
+        await using var renderer = new Renderer { SurfaceExists = false };
+        using var connection = await renderer.ConnectAsync(Token);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync("test", true, Token));
+
+        Assert.DoesNotContain(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
+        Assert.True(connection.IsOpen);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosedSocketOrNewMainDocumentInvalidatesAnIdleSession(bool newDocument)
+    {
+        await using var renderer = new Renderer();
+        using var connection = await renderer.ConnectAsync(Token);
+        var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.ConnectionLost += (_, _) => disconnected.TrySetResult();
+
+        if (newDocument)
+            await renderer.NavigateAsync(Token);
+        else
+            await renderer.CloseAsync(Token);
+        await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
+
+        Assert.False(connection.IsOpen);
+        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync("test", false, Token));
+    }
+
+    [Fact]
+    public async Task UnexpectedReplyIdInvalidatesTheSession()
+    {
+        await using var renderer = new Renderer { DisplaceStyleReply = true };
+        using var connection = await renderer.ConnectAsync(Token);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync("test", false, Token));
+
+        Assert.False(connection.IsOpen);
+    }
+
+    [Fact]
+    public async Task ACommandTimeoutInvalidatesTheSession()
+    {
+        await using var renderer = new Renderer { DropStyleReply = true };
+        using var connection = await renderer.ConnectAsync(Token);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        var write = connection.SetStyleAsync("test", false, limit.Token);
+        await renderer.SuppressedStyle.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
+        limit.CancelAfter(TimeSpan.FromMilliseconds(40));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => write);
+        Assert.False(connection.IsOpen);
+    }
+
+    private sealed class Renderer : IAsyncDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _lifetime = new();
+        private readonly TaskCompletionSource<WebSocket> _socket = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly SemaphoreSlim _send = new(1);
+        private readonly Task _serve;
+        public IReadOnlyCollection<JsonElement> Requests => _requests;
+        private readonly ConcurrentQueue<JsonElement> _requests = new();
+        public bool DisplaceStyleReply { get; init; }
+        public bool DropStyleReply { get; init; }
+        public bool SurfaceExists { get; init; } = true;
+        public TaskCompletionSource SuppressedStyle { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Renderer()
+        {
+            _listener.Start();
+            Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            _serve = ServeAsync(_lifetime.Token);
+        }
+
+        private int Port { get; }
+
+        public async Task<LoopbackCdpConnection> ConnectAsync(CancellationToken cancellationToken)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(TimeSpan.FromSeconds(8));
+            return await LoopbackCdpConnection.ConnectAsync(Port,
+                () => VerifiedDebugListener.IsOwnedLoopbackListener(Port, Environment.ProcessId), limit.Token);
+        }
+
+        public async Task NavigateAsync(CancellationToken cancellationToken)
+        {
+            var ws = await _socket.Task.WaitAsync(cancellationToken);
+            await SendAsync(ws, """{"method":"Page.frameNavigated","params":{"frame":{"url":"app://-/index.html","id":"main","loaderId":"updated"}}}""",
+                cancellationToken);
+        }
+
+        public async Task CloseAsync(CancellationToken cancellationToken)
+        {
+            var ws = await _socket.Task.WaitAsync(cancellationToken);
+            await _send.WaitAsync(cancellationToken);
+            try
+            {
+                await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", cancellationToken);
+            }
+            finally
+            {
+                _send.Release();
+            }
+        }
+
+        private async Task ServeAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                using (var discovery = await _listener.AcceptTcpClientAsync(cancellationToken))
+                await using (var http = discovery.GetStream())
+                {
+                    var header = await ReadHeadersAsync(http, cancellationToken);
+                    Assert.StartsWith("GET /json/list HTTP/1.1", header);
+                    var targets = $$"""[{"id":"test","type":"page","url":"app://-/index.html","webSocketDebuggerUrl":"ws://127.0.0.1:{{Port}}/devtools/page/test"}]""";
+                    await http.WriteAsync(Encoding.ASCII.GetBytes(
+                        $"HTTP/1.1 200 OK\r\nContent-Length: {Encoding.ASCII.GetByteCount(targets)}\r\nConnection: close\r\n\r\n" + targets),
+                        cancellationToken);
+                }
+
+                using var client = await _listener.AcceptTcpClientAsync(cancellationToken);
+                await using var connection = client.GetStream();
+                var upgrade = await ReadHeadersAsync(connection, cancellationToken);
+                Assert.StartsWith("GET /devtools/page/test HTTP/1.1", upgrade);
+                var keyHeader = upgrade.Split("\r\n").Single(line => line.StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase));
+                var key = keyHeader[(keyHeader.IndexOf(':') + 1)..].Trim();
+                // RFC 6455 specifies SHA-1 for the WebSocket upgrade response.
+                var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+                await connection.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\n"
+                    + "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n"), cancellationToken);
+
+                using var ws = WebSocket.CreateFromStream(connection, isServer: true, subProtocol: null,
+                    keepAliveInterval: Timeout.InfiniteTimeSpan);
+                _socket.SetResult(ws);
+                var buffer = new byte[4096];
+                while (!cancellationToken.IsCancellationRequested)
+                {
+                    var packet = await ws.ReceiveAsync(buffer.AsMemory(), cancellationToken);
+                    if (packet.MessageType == WebSocketMessageType.Close)
+                        return;
+
+                    Assert.True(packet.EndOfMessage);
+                    using var json = JsonDocument.Parse(buffer.AsMemory(0, packet.Count));
+                    var request = json.RootElement;
+                    _requests.Enqueue(request.Clone());
+                    var method = request.GetProperty("method").GetString();
+                    var id = request.GetProperty("id").GetInt32();
+                    if (method == "CSS.setStyleSheetText" && DropStyleReply)
+                    {
+                        SuppressedStyle.TrySetResult();
+                        continue;
+                    }
+
+                    var response = method switch
+                    {
+                        "Page.getFrameTree" => """{"frameTree":{"frame":{"url":"app://-/index.html","id":"main","loaderId":"original"}}}""",
+                        "DOM.getDocument" => """{"root":{"nodeId":12}}""",
+                        "DOM.querySelector" => SurfaceExists ? """{"nodeId":18}""" : """{"nodeId":0}""",
+                        "CSS.createStyleSheet" => """{"styleSheetId":"style"}""",
+                        _ => "{}"
+                    };
+                    if (method == "CSS.setStyleSheetText" && DisplaceStyleReply)
+                        id++;
+                    await SendAsync(ws, $$"""{"id":{{id}},"result":{{response}}}""", cancellationToken);
+                }
+            }
+            catch (Exception error) when (error is OperationCanceledException or WebSocketException
+                || cancellationToken.IsCancellationRequested && error is SocketException or ObjectDisposedException)
+            {
+                // The client may close without an orderly WebSocket handshake in failure tests.
+            }
+        }
+
+        private static async Task<string> ReadHeadersAsync(Stream stream, CancellationToken cancellationToken)
+        {
+            var header = new StringBuilder();
+            var data = new byte[1];
+            while (header.Length < 8192 && await stream.ReadAsync(data, cancellationToken) == 1)
+            {
+                header.Append((char)data[0]);
+                if (header.Length >= 4 && header[^4] == '\r' && header[^3] == '\n' && header[^2] == '\r' && header[^1] == '\n')
+                    return header.ToString();
+            }
+            throw new InvalidDataException("The fixture did not receive complete HTTP headers.");
+        }
+
+        private async Task SendAsync(WebSocket socket, string message, CancellationToken cancellationToken)
+        {
+            await _send.WaitAsync(cancellationToken);
+            try
+            {
+                await socket.SendAsync(Encoding.UTF8.GetBytes(message).AsMemory(), WebSocketMessageType.Text, true, cancellationToken);
+            }
+            finally
+            {
+                _send.Release();
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _lifetime.CancelAsync();
+            _listener.Stop();
+            await _serve;
+            _lifetime.Dispose();
+            _send.Dispose();
+        }
+    }
+}

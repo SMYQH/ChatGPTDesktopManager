@@ -16,9 +16,9 @@ public sealed class WindowsChatGptRendererSession(string stateDirectory) : IChat
 {
     private readonly string _pending = Path.Combine(Path.GetFullPath(stateDirectory), "renderer-restart.pending");
     private LoopbackCdpConnection? _connection;
-    private Func<bool>? _ownerMatches;
+    public event EventHandler? ConnectionLost;
 
-    public CdpPortStatus PortStatus => _connection is not null && _ownerMatches?.Invoke() == true
+    public CdpPortStatus PortStatus => _connection is { IsOpen: true }
         ? CdpPortStatus.Open
         : File.Exists(_pending) ? CdpPortStatus.ClosureUnconfirmed : CdpPortStatus.Closed;
 
@@ -83,9 +83,15 @@ public sealed class WindowsChatGptRendererSession(string stateDirectory) : IChat
                 await Task.Delay(250, timeout.Token).ConfigureAwait(false);
             }
 
-            _connection = await LoopbackCdpConnection.ConnectAsync(port, OwnerMatches, timeout.Token)
+            var connection = await LoopbackCdpConnection.ConnectAsync(port, OwnerMatches, timeout.Token)
                 .ConfigureAwait(false);
-            _ownerMatches = OwnerMatches;
+            _connection = connection;
+            connection.ConnectionLost += OnConnectionLost;
+            if (!connection.IsOpen)
+            {
+                OnConnectionLost(connection, EventArgs.Empty);
+                return new(CdpCapability.NoVerifiedListener, PortStatus);
+            }
             return new(CdpCapability.Started, CdpPortStatus.Open);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -104,7 +110,7 @@ public sealed class WindowsChatGptRendererSession(string stateDirectory) : IChat
         try
         {
             var css = theme is null ? "" : await Task.Run(() => BuildCss(theme), timeout.Token).ConfigureAwait(false);
-            await connection.SetStyleAsync(css, timeout.Token).ConfigureAwait(false);
+            await connection.SetStyleAsync(css, theme?.Manifest.Wallpaper is not null, timeout.Token).ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -160,8 +166,20 @@ public sealed class WindowsChatGptRendererSession(string stateDirectory) : IChat
 
         var mime = wallpaper.EndsWith(".png", StringComparison.Ordinal) ? "image/png" : "image/jpeg";
         var data = Convert.ToBase64String(theme.WallpaperBytes.Span);
-        return theme.Manifest.Css + "\nbody { background-image: url(\"data:" + mime + ";base64," + data
-            + "\"); background-position: center; background-size: cover; background-attachment: fixed; }";
+        return $$"""
+            {{theme.Manifest.Css}}
+            {{LoopbackCdpConnection.MainSurfaceSelector}} {
+                --desktop-manager-wallpaper-tint: color-mix(in srgb, var(--color-token-main-surface-primary, Canvas) 78%, transparent);
+                background-image: linear-gradient(var(--desktop-manager-wallpaper-tint), var(--desktop-manager-wallpaper-tint)),
+                    url("data:{{mime}};base64,{{data}}") !important;
+                background-position: center;
+                background-repeat: no-repeat;
+                background-size: cover;
+            }
+            {{LoopbackCdpConnection.MainSurfaceSelector}} [data-app-shell-page-surface] {
+                background-color: transparent;
+            }
+            """;
     }
 
     private static string? FindOfficialExecutable()
@@ -178,10 +196,23 @@ public sealed class WindowsChatGptRendererSession(string stateDirectory) : IChat
             or COMException or Win32Exception or KeyNotFoundException or InvalidOperationException
             or UnauthorizedAccessException or ArgumentException;
 
+    private void OnConnectionLost(object? sender, EventArgs args)
+    {
+        if (sender is not LoopbackCdpConnection connection ||
+            !ReferenceEquals(Interlocked.CompareExchange(ref _connection, null, connection), connection))
+            return;
+
+        connection.ConnectionLost -= OnConnectionLost;
+        connection.Dispose();
+        ConnectionLost?.Invoke(this, EventArgs.Empty);
+    }
+
     public void Dispose()
     {
-        _connection?.Dispose();
-        _connection = null;
-        _ownerMatches = null;
+        if (Interlocked.Exchange(ref _connection, null) is not { } connection)
+            return;
+
+        connection.ConnectionLost -= OnConnectionLost;
+        connection.Dispose();
     }
 }

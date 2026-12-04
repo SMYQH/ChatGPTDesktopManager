@@ -1,4 +1,5 @@
 using ChatGPTDesktopManager.App.Services;
+using ChatGPTDesktopManager.App.Navigation;
 using ChatGPTDesktopManager.App.Views;
 using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Core.Appearance;
@@ -50,11 +51,11 @@ public sealed partial class MainWindow : Window
         }
 
         _tray ??= new SystemTrayIconService(WinRT.Interop.WindowNative.GetWindowHandle(this),
-            Strings.Get("AppTitle"), () => DispatcherQueue.TryEnqueue(ShowFromTray), TrayCommands);
+            Strings.Get("AppTitle"), () => DispatcherQueue.TryEnqueue(ShowWindow), TrayCommands);
         _tray.Show();
     }
 
-    private void ShowFromTray()
+    private void ShowWindow()
     {
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
             presenter.Restore();
@@ -67,23 +68,29 @@ public sealed partial class MainWindow : Window
         var available = model is { IsBusy: false, PortStatus: CdpPortStatus.Open };
         return
         [
-            new(Strings.Get("TrayOpen"), true, () => DispatcherQueue.TryEnqueue(ShowFromTray)),
+            new(Strings.Get("TrayOpen"), true, () => DispatcherQueue.TryEnqueue(ShowWindow)),
             new(Strings.Get("ThemePause.Content"), available && model?.SessionState == ThemeApplicationState.Applied,
                 () => DispatcherQueue.TryEnqueue(async () => await model!.PauseAsync())),
             new(Strings.Get("ThemeResume.Content"), available && model?.SessionState == ThemeApplicationState.Paused,
                 () => DispatcherQueue.TryEnqueue(async () => await model!.ResumeAsync())),
             new(Strings.Get("ThemeRestore.Content"), model?.IsBusy != true, () => DispatcherQueue.TryEnqueue(async () =>
             {
-                ShowFromTray();
+                ShowWindow();
                 await _shell.RestoreAppearanceFromTrayAsync();
             })),
             new(Strings.Get("TrayExit"), true, () => DispatcherQueue.TryEnqueue(() =>
             {
-                ShowFromTray();
+                ShowWindow();
                 Close();
             }))
         ];
     }
 
     public void OpenThemeLink() => _shell.OpenThemeLink();
+
+    public void OpenUpdates()
+    {
+        _shell.Select(ShellSection.Updates);
+        ShowWindow();
+    }
 }

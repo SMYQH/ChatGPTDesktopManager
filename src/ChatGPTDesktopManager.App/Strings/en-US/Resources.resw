@@ -129,4 +129,5 @@
   <data name="ScheduledUpdateInstalled" xml:space="preserve"><value>The ChatGPT desktop app was updated.</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>Open manager</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Exit</value></data>
+  <data name="ThemeConnectionLost" xml:space="preserve"><value>The ChatGPT page changed or closed. Restore the official appearance before starting another session.</value></data>
 </root>

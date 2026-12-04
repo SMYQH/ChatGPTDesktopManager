@@ -53,8 +53,17 @@ internal static class ScheduledChatGptUpdate
     private static int Show(string key)
     {
         var toast = new AppNotificationBuilder().AddText(Strings.Get("AppTitle")).AddText(Strings.Get(key)).BuildNotification();
-        AppNotificationManager.Default.Show(toast);
-        return 0;
+        var notifications = AppNotificationManager.Default;
+        notifications.Register();
+        try
+        {
+            notifications.Show(toast);
+            return toast.Id == 0 ? 1 : 0;
+        }
+        finally
+        {
+            notifications.Unregister();
+        }
     }
 
     private sealed class NoProgress : IProgress<DownloadProgress>

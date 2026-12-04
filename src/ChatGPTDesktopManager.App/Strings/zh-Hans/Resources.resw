@@ -129,4 +129,5 @@
   <data name="ScheduledUpdateInstalled" xml:space="preserve"><value>ChatGPT 桌面应用已更新。</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>打开管理器</value></data>
   <data name="TrayExit" xml:space="preserve"><value>退出</value></data>
+  <data name="ThemeConnectionLost" xml:space="preserve"><value>ChatGPT 页面已更改或关闭。请先恢复官方外观，再启动新的会话。</value></data>
 </root>

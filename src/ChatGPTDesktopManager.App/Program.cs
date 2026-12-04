@@ -23,10 +23,10 @@ internal static class Program
             return Task.Run(() => Services.ScheduledChatGptUpdate.RunAsync(timeout.Token)).GetAwaiter().GetResult();
         }
 
-        var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
         var instance = AppInstance.FindOrRegisterForKey("DesktopManager");
         if (!instance.IsCurrent)
         {
+            var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
             if (activation is not null)
                 Task.Run(async () => await instance.RedirectActivationToAsync(activation)).GetAwaiter().GetResult();
             return 0;
@@ -36,7 +36,7 @@ internal static class Program
         {
             var queue = DispatcherQueue.GetForCurrentThread();
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
-            new App(instance, activation);
+            new App(instance);
         });
         return 0;
     }

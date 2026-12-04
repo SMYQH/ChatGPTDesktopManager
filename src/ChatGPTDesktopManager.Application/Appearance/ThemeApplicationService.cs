@@ -14,8 +14,11 @@ public sealed class ThemeApplicationService
     public ThemeApplicationService(IChatGptRendererSession renderer)
     {
         _renderer = renderer;
+        _renderer.ConnectionLost += OnConnectionLost;
         PortStatus = renderer.PortStatus;
     }
+
+    public event EventHandler? ConnectionLost;
 
     public ThemeApplicationState State { get; private set; }
     public CdpPortStatus PortStatus { get; private set; }
@@ -97,6 +100,28 @@ public sealed class ThemeApplicationService
         {
             _operation.Release();
         }
+    }
+
+    private void OnConnectionLost(object? sender, EventArgs args) => _ = ObserveConnectionLossAsync();
+
+    private async Task ObserveConnectionLossAsync()
+    {
+        await _operation.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (PortStatus == CdpPortStatus.Closed || _renderer.PortStatus == CdpPortStatus.Open)
+                return;
+
+            _applied = null;
+            _paused = null;
+            PortStatus = CdpPortStatus.ClosureUnconfirmed;
+            State = ThemeApplicationState.Failed;
+        }
+        finally
+        {
+            _operation.Release();
+        }
+        ConnectionLost?.Invoke(this, EventArgs.Empty);
     }
 
     public async Task<RendererRestoreResult> RestoreOfficialAsync(CancellationToken cancellationToken)

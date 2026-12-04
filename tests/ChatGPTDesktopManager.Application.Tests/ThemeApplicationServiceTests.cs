@@ -69,8 +69,37 @@ public sealed class ThemeApplicationServiceTests
         Assert.Equal(ThemeApplicationState.Applied, service.State);
     }
 
+    [Fact]
+    public async Task LosingTheRendererDisablesApplicationUntilClosureIsVerified()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new Renderer();
+        var service = new ThemeApplicationService(renderer);
+        await service.StartAsync(true, token);
+        var theme = new ValidatedTheme(new(1, "one", "One", "", null), ReadOnlyMemory<byte>.Empty);
+        Assert.True(await service.ApplyAsync(theme, token));
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.ConnectionLost += (_, _) => changed.TrySetResult();
+
+        renderer.LoseConnection();
+        await changed.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+
+        Assert.Equal(ThemeApplicationState.Failed, service.State);
+        Assert.Equal(CdpPortStatus.ClosureUnconfirmed, service.PortStatus);
+        Assert.False(await service.ApplyAsync(theme, token));
+        Assert.Equal(CdpCapability.AppMustExit, await service.StartAsync(true, token));
+    }
+
     private sealed class Renderer : IChatGptRendererSession
     {
+        public event EventHandler? ConnectionLost;
+
+        public void LoseConnection()
+        {
+            PortStatus = CdpPortStatus.ClosureUnconfirmed;
+            ConnectionLost?.Invoke(this, EventArgs.Empty);
+        }
+
         public int Starts { get; private set; }
         public ValidatedTheme? Theme { get; private set; }
         public bool FailNextWrite { get; set; }

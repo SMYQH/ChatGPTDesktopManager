@@ -78,12 +78,12 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     public AppearanceViewModel? AppearanceModel =>
         (_pages.GetValueOrDefault(ShellSection.Appearance) as AppearancePage)?.ViewModel;
 
-    public void OpenAppearance() =>
-        Navigation.SelectedItem = Navigation.MenuItems[(int)ShellSection.Appearance];
+    public void Select(ShellSection section) =>
+        Navigation.SelectedItem = Navigation.MenuItems[(int)section];
 
     public Task RestoreAppearanceFromTrayAsync()
     {
-        OpenAppearance();
+        Select(ShellSection.Appearance);
         return _pages.GetValueOrDefault(ShellSection.Appearance) is AppearancePage appearance
             ? appearance.ConfirmRestoreAsync(XamlRoot) : Task.CompletedTask;
     }
@@ -149,6 +149,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             _renderer ??= new WindowsChatGptRendererSession(AppDataDirectory);
             var session = new ThemeApplicationService(_renderer);
             var model = new AppearanceViewModel(library, session);
+            session.ConnectionLost += (_, _) => DispatcherQueue.TryEnqueue(model.ReportConnectionLost);
             model.PropertyChanged += (_, args) =>
             {
                 if (args.PropertyName != nameof(AppearanceViewModel.PortStatus))

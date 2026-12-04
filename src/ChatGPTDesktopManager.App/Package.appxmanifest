@@ -3,9 +3,11 @@
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
          xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+         xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap uap5 uap10 rescap">
-  <Identity Name="ChatGPTDesktopManager" Publisher="CN=ChatGPTDesktopManager" Version="0.1.0.0" />
+         IgnorableNamespaces="uap uap5 uap10 com desktop rescap">
+  <Identity Name="ChatGPTDesktopManager" Publisher="CN=ChatGPTDesktopManager" Version="0.1.0.1" />
   <Properties>
     <DisplayName>ms-resource:AppTitle</DisplayName>
     <PublisherDisplayName>ChatGPT Desktop Manager</PublisherDisplayName>
@@ -38,6 +40,17 @@
         <uap:Extension Category="windows.protocol">
           <uap:Protocol Name="dreamskin" />
         </uap:Extension>
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="d76a338f-ba32-4eb8-ac32-28fd7c5f7536" />
+        </desktop:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="ChatGPTDesktopManager.App.exe" Arguments="----AppNotificationActivated:"
+                           DisplayName="ms-resource:AppTitle">
+              <com:Class Id="d76a338f-ba32-4eb8-ac32-28fd7c5f7536" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
       </Extensions>
     </Application>
   </Applications>
