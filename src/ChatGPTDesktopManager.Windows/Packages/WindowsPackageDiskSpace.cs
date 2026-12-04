@@ -1,3 +1,5 @@
+using ChatGPTDesktopManager.Application.Packages;
+
 namespace ChatGPTDesktopManager.Windows.Packages;
 
 internal sealed class WindowsPackageDiskSpace(string systemVolume, Func<string, long> freeBytes)
@@ -6,13 +8,22 @@ internal sealed class WindowsPackageDiskSpace(string systemVolume, Func<string, 
         Path.GetPathRoot(Environment.SystemDirectory)!,
         volume => new DriveInfo(volume).AvailableFreeSpace);
 
-    public bool CanPrepare(string cacheDirectory, long packageBytes, long remainingBytes)
+    public PackageDiskSpace Read(string cacheDirectory)
     {
         var cacheVolume = Path.GetPathRoot(cacheDirectory)!;
-        if (string.Equals(cacheVolume, systemVolume, StringComparison.OrdinalIgnoreCase))
-            return freeBytes(systemVolume) >= StagingBytes(packageBytes) + remainingBytes;
+        var shared = string.Equals(cacheVolume, systemVolume, StringComparison.OrdinalIgnoreCase);
+        var windowsFree = freeBytes(systemVolume);
+        var cacheFree = shared ? windowsFree : freeBytes(cacheVolume);
+        return new PackageDiskSpace(cacheFree, windowsFree, shared);
+    }
 
-        return freeBytes(cacheVolume) >= remainingBytes && CanDeploy(packageBytes);
+    public bool CanPrepare(string cacheDirectory, long packageBytes, long remainingBytes)
+    {
+        var space = Read(cacheDirectory);
+        var staging = StagingBytes(packageBytes);
+        return space.SharedVolume
+            ? space.WindowsFreeBytes >= staging + remainingBytes
+            : space.CacheFreeBytes >= remainingBytes && space.WindowsFreeBytes >= staging;
     }
 
     public bool CanDeploy(long packageBytes) => freeBytes(systemVolume) >= StagingBytes(packageBytes);

@@ -9,6 +9,34 @@ namespace ChatGPTDesktopManager.App.Tests;
 public sealed class InstallViewModelTests
 {
     [Theory]
+    [InlineData(true, true, "InstallSourceUnreachable")]
+    [InlineData(false, true, "InstallWindowsVersionUnsupported")]
+    [InlineData(true, false, "InstallArchitectureUnsupported")]
+    public async Task Check_reports_environment_even_if_the_catalog_cannot_be_queried(
+        bool windowsSupported, bool architectureSupported, string expectedStatus)
+    {
+        var packages = new PackageWorkflow(false) { CatalogError = new HttpRequestException() };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, packages, "cache");
+        var environment = new PackageEnvironment(new Version(10, 0, windowsSupported ? 19044 : 19043),
+            windowsSupported, architectureSupported ? PackageArchitecture.X64 : null, new PackageDiskSpace(6, 26, false));
+        var coordinatorCreated = false;
+        var model = new InstallViewModel(_ =>
+        {
+            coordinatorCreated = true;
+            return Task.FromResult(coordinator);
+        }, () => new MemoryStream(), new UninstallChatGpt(packages), _ => Task.FromResult(environment));
+
+        Assert.Null(model.Environment);
+        await model.CheckCommand.ExecuteAsync(null);
+
+        Assert.Equal(environment, model.Environment);
+        Assert.Equal(expectedStatus, model.StatusKey);
+        Assert.Equal(windowsSupported && architectureSupported, coordinatorCreated);
+        Assert.False(model.InstallCommand.CanExecute(null));
+    }
+
+    [Theory]
     [InlineData("network", "InstallSourceUnreachable")]
     [InlineData("timeout", "InstallTimeout")]
     [InlineData("metadata", "InstallSourceInvalid")]

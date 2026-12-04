@@ -4,6 +4,10 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <StackPanel Spacing="16">
         <TextBlock x:Name="Summary" TextWrapping="Wrap" />
+        <StackPanel x:Name="EnvironmentDetails" Spacing="4" Visibility="Collapsed">
+            <TextBlock x:Name="PlatformDetails" TextWrapping="Wrap" />
+            <TextBlock x:Name="StorageDetails" TextWrapping="Wrap" />
+        </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="8">
             <Button x:Uid="PackageCheck" Command="{x:Bind ViewModel.CheckCommand}" />
             <Button x:Name="InstallButton" Command="{x:Bind ViewModel.InstallCommand}"

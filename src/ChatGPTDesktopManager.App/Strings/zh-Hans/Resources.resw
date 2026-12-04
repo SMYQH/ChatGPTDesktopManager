@@ -24,6 +24,12 @@
   <data name="InstallTimeout" xml:space="preserve"><value>请求超时，请重试。</value></data>
   <data name="InstallSourceUnreachable" xml:space="preserve"><value>无法检查 ChatGPT 官方下载源。请检查网络连接后重试。</value></data>
   <data name="InstallSourceInvalid" xml:space="preserve"><value>官方来源返回的安装包信息无效。请稍后重新检查更新。</value></data>
+  <data name="InstallWindowsVersionUnsupported" xml:space="preserve"><value>安装需要 Windows 内部版本 19044 或更高版本。</value></data>
+  <data name="InstallArchitectureUnsupported" xml:space="preserve"><value>安装需要 x64 或 ARM64 版 Windows。</value></data>
+  <data name="InstallPlatformDetails" xml:space="preserve"><value>Windows 内部版本 {0} · 安装包架构 {1}</value></data>
+  <data name="InstallSharedStorageDetails" xml:space="preserve"><value>下载与 Windows 共用磁盘，剩余 {0:N2} GiB</value></data>
+  <data name="InstallSeparateStorageDetails" xml:space="preserve"><value>下载盘剩余 {0:N2} GiB · Windows 系统盘剩余 {1:N2} GiB</value></data>
+  <data name="InstallStorageUnavailable" xml:space="preserve"><value>无法读取可用磁盘空间。请在设置中检查下载位置。</value></data>
   <data name="PackageCompleted" xml:space="preserve"><value>操作已完成。</value></data>
   <data name="PackageAlreadyCurrent" xml:space="preserve"><value>ChatGPT 已是最新版本。</value></data>
   <data name="PackageNotInstalled" xml:space="preserve"><value>未安装 ChatGPT。</value></data>

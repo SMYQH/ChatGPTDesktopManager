@@ -12,7 +12,9 @@ public sealed class InstallViewModel : ObservableObject
     private readonly Func<CancellationToken, Task<ChatGptUpdateCoordinator>> _createCoordinator;
     private readonly Func<IDisposable> _acquireOperation;
     private readonly UninstallChatGpt _uninstall;
+    private readonly Func<CancellationToken, Task<PackageEnvironment>>? _readEnvironment;
     private ChatGptReleaseStatus? _release;
+    private PackageEnvironment? _environment;
     private CancellationToken _activeOperation;
     private bool _busy;
     private bool _canPauseDownload;
@@ -22,11 +24,13 @@ public sealed class InstallViewModel : ObservableObject
     private string _statusKey = "InstallReady";
 
     public InstallViewModel(Func<CancellationToken, Task<ChatGptUpdateCoordinator>> createCoordinator,
-        Func<IDisposable> acquireOperation, UninstallChatGpt uninstall)
+        Func<IDisposable> acquireOperation, UninstallChatGpt uninstall,
+        Func<CancellationToken, Task<PackageEnvironment>>? readEnvironment = null)
     {
         _createCoordinator = createCoordinator;
         _acquireOperation = acquireOperation;
         _uninstall = uninstall;
+        _readEnvironment = readEnvironment;
         CheckCommand = new AsyncRelayCommand(CheckAsync, () => !IsBusy);
         InstallCommand = new AsyncRelayCommand(InstallAsync, () => !IsBusy && _release?.CanInstall == true);
         StopCommand = new RelayCommand(Stop, CanStop);
@@ -39,6 +43,12 @@ public sealed class InstallViewModel : ObservableObject
     public bool IsInstallationKnown => _release is not null;
     public string? Available => _release?.Available?.Version.ToString();
     public bool IsInstalled => _release?.Installed is not null;
+
+    public PackageEnvironment? Environment
+    {
+        get => _environment;
+        private set => SetProperty(ref _environment, value);
+    }
 
     public bool IsBusy
     {
@@ -95,6 +105,20 @@ public sealed class InstallViewModel : ObservableObject
     private Task CheckAsync(CancellationToken cancellationToken) => RunAsync(async () =>
     {
         StatusKey = "InstallChecking";
+        if (_readEnvironment is not null)
+        {
+            var environment = await _readEnvironment(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            Environment = environment;
+            if (!environment.WindowsSupported || environment.Architecture is null)
+            {
+                SetRelease(null);
+                StatusKey = environment.WindowsSupported
+                    ? "InstallArchitectureUnsupported" : "InstallWindowsVersionUnsupported";
+                return;
+            }
+        }
+
         var coordinator = await _createCoordinator(cancellationToken);
         var release = await coordinator.CheckAsync(cancellationToken);
         SetRelease(release);

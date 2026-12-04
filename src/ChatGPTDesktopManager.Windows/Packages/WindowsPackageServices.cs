@@ -7,6 +7,7 @@ namespace ChatGPTDesktopManager.Windows.Packages;
 
 public sealed class WindowsPackageServices
 {
+    private const int MinimumWindowsBuild = 19044;
     private readonly WindowsPackageVerifier _verifier = new();
     private readonly WindowsChatGptPackageInstaller _installer;
     private readonly OpenAiReleaseCatalog _catalog = new();
@@ -15,15 +16,35 @@ public sealed class WindowsPackageServices
 
     public UninstallChatGpt CreateUninstall() => new(_installer);
 
+    public static Task<PackageEnvironment> ReadEnvironmentAsync(LocalDownloadSettings settings, CancellationToken cancellationToken)
+        => Task.Run(async () =>
+    {
+        var windowsVersion = Environment.OSVersion.Version;
+        var windowsSupported = OperatingSystem.IsWindowsVersionAtLeast(10, 0, MinimumWindowsBuild);
+        PackageDiskSpace? space;
+        try
+        {
+            var preferences = await settings.ReadAsync(cancellationToken).ConfigureAwait(false);
+            space = WindowsPackageDiskSpace.Current.Read(preferences.Downloads.CacheDirectory);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            space = null;
+        }
+        return new PackageEnvironment(windowsVersion, windowsSupported, ReadArchitecture(), space);
+    }, cancellationToken);
+
     public ChatGptUpdateCoordinator CreateCoordinator(string cacheDirectory, bool resumeAfterRestart = true)
     {
-        var architecture = RuntimeInformation.OSArchitecture switch
-        {
-            Architecture.X64 => PackageArchitecture.X64,
-            Architecture.Arm64 => PackageArchitecture.Arm64,
-            _ => throw new PlatformNotSupportedException()
-        };
+        var architecture = ReadArchitecture() ?? throw new PlatformNotSupportedException();
         var downloader = new ResumablePackageDownloadService(cacheDirectory, _verifier, resumeAfterRestart);
         return new ChatGptUpdateCoordinator(architecture, _catalog, _installer, downloader, _verifier, _installer, cacheDirectory);
     }
+
+    private static PackageArchitecture? ReadArchitecture() => RuntimeInformation.OSArchitecture switch
+    {
+        Architecture.X64 => PackageArchitecture.X64,
+        Architecture.Arm64 => PackageArchitecture.Arm64,
+        _ => null
+    };
 }

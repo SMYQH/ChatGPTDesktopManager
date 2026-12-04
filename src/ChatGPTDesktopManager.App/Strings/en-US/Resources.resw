@@ -24,6 +24,12 @@
   <data name="InstallTimeout" xml:space="preserve"><value>The request timed out. Try again.</value></data>
   <data name="InstallSourceUnreachable" xml:space="preserve"><value>Could not check the official ChatGPT download source. Check your connection and try again.</value></data>
   <data name="InstallSourceInvalid" xml:space="preserve"><value>The official source returned invalid package details. Try checking for updates again later.</value></data>
+  <data name="InstallWindowsVersionUnsupported" xml:space="preserve"><value>Installation requires Windows build 19044 or later.</value></data>
+  <data name="InstallArchitectureUnsupported" xml:space="preserve"><value>Installation requires Windows on x64 or ARM64.</value></data>
+  <data name="InstallPlatformDetails" xml:space="preserve"><value>Windows build {0} · Package architecture {1}</value></data>
+  <data name="InstallSharedStorageDetails" xml:space="preserve"><value>{0:N2} GiB free on the shared download and Windows drive</value></data>
+  <data name="InstallSeparateStorageDetails" xml:space="preserve"><value>{0:N2} GiB free on the download drive · {1:N2} GiB free on the Windows drive</value></data>
+  <data name="InstallStorageUnavailable" xml:space="preserve"><value>Could not read available disk space. Check the download location in Settings.</value></data>
   <data name="PackageCompleted" xml:space="preserve"><value>Operation completed.</value></data>
   <data name="PackageAlreadyCurrent" xml:space="preserve"><value>ChatGPT is up to date.</value></data>
   <data name="PackageNotInstalled" xml:space="preserve"><value>ChatGPT is not installed.</value></data>

@@ -5,6 +5,27 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 public sealed class WindowsPackageDiskSpaceTests
 {
     [Theory]
+    [InlineData(@"c:\Cache", 1, 26)]
+    [InlineData(@"D:\Cache", 2, 6)]
+    public void Inspection_reads_each_distinct_volume_once(string cacheDirectory, int expectedReads,
+        long expectedCacheFree)
+    {
+        var reads = 0;
+        var diskSpace = new WindowsPackageDiskSpace(@"C:\", volume =>
+        {
+            reads++;
+            return string.Equals(volume, @"C:\", StringComparison.OrdinalIgnoreCase) ? 26 : 6;
+        });
+
+        var result = diskSpace.Read(cacheDirectory);
+
+        Assert.Equal(expectedReads, reads);
+        Assert.Equal(expectedReads == 1, result.SharedVolume);
+        Assert.Equal(expectedCacheFree, result.CacheFreeBytes);
+        Assert.Equal(26, result.WindowsFreeBytes);
+    }
+
+    [Theory]
     [InlineData(@"c:\Cache", 25, 0, false)]
     [InlineData(@"c:\Cache", 26, 0, true)]
     [InlineData(@"D:\Cache", 19, 6, false)]
