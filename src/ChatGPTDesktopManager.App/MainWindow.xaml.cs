@@ -81,7 +81,8 @@ public sealed partial class MainWindow : Window
             new(Strings.Get("TrayExit"), true, () => DispatcherQueue.TryEnqueue(() =>
             {
                 ShowWindow();
-                Close();
+                if (_shell.CanClose())
+                    Close();
             }))
         ];
     }

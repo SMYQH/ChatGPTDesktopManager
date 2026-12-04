@@ -145,8 +145,6 @@ public sealed partial class AppearancePage : Page
             await ViewModel.RestoreAsync();
     }
 
-    public void RequireRestoreBeforeExit() => Status.Text = Strings.Get("ThemeMustRestoreBeforeExit");
-
     private async Task<bool> ConfirmAsync(string title, string content, string primary, XamlRoot? owner = null)
     {
         var root = owner ?? XamlRoot;

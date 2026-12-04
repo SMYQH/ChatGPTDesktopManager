@@ -69,9 +69,8 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         if (!ThemeRisk)
             return true;
 
-        Navigation.SelectedItem = Navigation.MenuItems[(int)ShellSection.Appearance];
-        if (_pages.GetValueOrDefault(ShellSection.Appearance) is AppearancePage appearance)
-            appearance.RequireRestoreBeforeExit();
+        _themeNotice.Title = Strings.Get("ThemeMustRestoreBeforeExit");
+        Select(ShellSection.Appearance);
         return false;
     }
 
@@ -162,6 +161,8 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                     return;
 
                 _themeNotice.IsOpen = ThemeRisk;
+                if (!_themeNotice.IsOpen)
+                    _themeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
                 ThemeRiskChanged?.Invoke(_themeNotice.IsOpen);
             };
             return new AppearancePage(model, new ThemeFilePicker(_windowId));

@@ -165,4 +165,6 @@ The Windows decoder fits previews within 600 × 300 pixels without upscaling. Re
 
 A separate isolated x64 walkthrough used the native Windows file picker to select a PNG fixture. The manager imported and previewed it without opening a renderer session.
 
-Narrator, live wallpaper, and tray pause and restore still need runtime verification.
+An isolated x64 WinUI walkthrough exercised the tray command handlers with a simulated renderer and confirmed that Explorer registered the notification icon. Pause and Resume kept the port warnings visible. Tray Exit kept the window open while restoration was required, including when reopening with a pending restart marker. Cancelling restore left the session open. Failed restoration kept the warnings visible. Successful simulated restoration cleared the warnings and removed the icon.
+
+Narrator, selection through the Explorer tray menu, and live wallpaper, pause, and restore still need runtime verification.
