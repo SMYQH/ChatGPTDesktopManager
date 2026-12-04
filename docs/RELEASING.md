@@ -4,6 +4,8 @@ Build and test for Windows x64 and ARM64. Use Windows 10 build 19044 or newer wh
 
 The local candidate contains unsigned MSIX builds. Record the architecture, version, minimum Windows build, SHA-256 and signing status for each distributable. Run `scripts/Verify-PublicRelease.ps1` on the Git index and every candidate archive. Publish corresponding source, build instructions, the AGPL-3.0 text and third-party notices with any binary. Preserve the license terms for the source and provide source access for modified versions as required by AGPL-3.0. Keep the legacy project directory `bak/` local.
 
+The release guard also checks embedded ZIP and Windows package archives. It rejects archives it cannot inspect and reports the affected entry. The scan permits four nested levels and up to 1 GiB of extracted archive data per input.
+
 The MSIX Publisher must match the production signing identity. The signing decision record compares channel eligibility, cost, key custody, and SmartScreen behavior. [Windows release signing](decisions/0004-release-signing.md)
 
 Production signing, certificate cost, GitHub release publication and channel activation require separate owner approval. There is no release workflow in the repository.

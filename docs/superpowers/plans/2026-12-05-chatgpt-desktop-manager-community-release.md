@@ -85,11 +85,13 @@
 - Verify-PublicRelease.ps1 接受 RepoRoot、ArtifactPath；任一 bak/ 已跟踪文件、发行归档含 bak/、缺少 AGPL-3.0 LICENSE 或缺少忽略规则时返回非零。
 - 脚本只读 Git 索引和发行归档，不删除、移动或读取用户 bak/ 内容。
 
-- [ ] **步骤 1：** 写行为测试：临时 Git 仓库含已跟踪 bak 文件时失败；仅有忽略规则时通过；发行 ZIP 含 bak 路径时失败；缺 LICENSE 时失败。
-- [ ] **步骤 2：** 运行 PowerShell 行为测试，确认至少三种违规 fixture 被拒绝。
-- [ ] **步骤 3：** 实现检查脚本；保留根忽略规则 /bak/；不把任何原项目代码复制到测试 fixture。
-- [ ] **步骤 4：** 对当前仓库运行脚本，确认 bak/ 未跟踪且忽略生效；对合成违规 fixture 再运行，确认非零退出。
-- [ ] **步骤 5：** 提交发布保护脚本。
+- [x] **步骤 1：** 写行为测试：临时 Git 仓库含已跟踪 bak 文件时失败；仅有忽略规则时通过；发行 ZIP 含 bak 路径时失败；缺 LICENSE 时失败。
+- [x] **步骤 2：** 运行 PowerShell 行为测试，确认至少三种违规 fixture 被拒绝。
+- [x] **步骤 3：** 实现检查脚本；保留根忽略规则 /bak/；不把任何原项目代码复制到测试 fixture。
+- [x] **步骤 4：** 对当前仓库运行脚本，确认 bak/ 未跟踪且忽略生效；对合成违规 fixture 再运行，确认非零退出。
+- [x] **步骤 5：** 提交发布保护脚本。
+
+The guard checks embedded source and Windows package archives inside a candidate. Synthetic fixtures verify valid nested source, case-insensitive legacy paths in the index and inside packages, and a malformed embedded MSIX. The guard passed the local candidate containing the source ZIP and both Windows packages.
 
 ### 任务 4：Windows CI 构建和测试矩阵
 

@@ -4,17 +4,31 @@ $fixture = Join-Path ([IO.Path]::GetTempPath()) "desktop-manager-release-test-$(
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $caseCount = 0
 
-function Assert-Guard([bool] $expected, [string] $artifact = '') {
+function Assert-Guard([bool] $expected, [string] $artifact = '', [string] $message = '') {
     $actual = $true
     try {
         & $guard -RepoRoot $fixture -ArtifactPath $artifact
     } catch {
         $actual = $false
+        if ($message -and $_.Exception.Message -notlike "*$message*") {
+            throw
+        }
     }
     if ($actual -ne $expected) {
         throw "Expected release guard pass=$expected for fixture case $script:caseCount."
     }
     $script:caseCount++
+}
+
+function New-NestedArchive([string] $path, [string] $packageName, [string] $entryName) {
+    $inner = Join-Path $fixture ([Guid]::NewGuid().ToString() + '.zip')
+    $package = [IO.Compression.ZipFile]::Open($inner, [IO.Compression.ZipArchiveMode]::Create)
+    try { $null = $package.CreateEntry($entryName) }
+    finally { $package.Dispose() }
+
+    $archive = [IO.Compression.ZipFile]::Open($path, [IO.Compression.ZipArchiveMode]::Create)
+    try { $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $inner, $packageName) }
+    finally { $archive.Dispose() }
 }
 
 try {
@@ -32,12 +46,39 @@ try {
     git -C $fixture rm --cached --quiet -- bak/example.txt
     if ($LASTEXITCODE -ne 0) { throw 'Could not clear the fixture index.' }
 
+    $nested = Join-Path $fixture 'project/BaK'
+    New-Item -ItemType Directory -Path $nested | Out-Null
+    'Synthetic test file' | Set-Content -LiteralPath (Join-Path $nested 'example.txt')
+    git -C $fixture -c core.autocrlf=false add -- project/BaK/example.txt
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stage the nested Git fixture.' }
+    Assert-Guard $false '' 'The Git index includes a tracked bak path.'
+    git -C $fixture rm --cached --quiet -- project/BaK/example.txt
+    if ($LASTEXITCODE -ne 0) { throw 'Could not clear the nested Git fixture.' }
+
     Add-Type -AssemblyName System.IO.Compression
     $archivePath = Join-Path $fixture 'candidate.zip'
     $archive = [IO.Compression.ZipFile]::Open($archivePath, [IO.Compression.ZipArchiveMode]::Create)
     try { $null = $archive.CreateEntry('project/BaK/example.txt') }
     finally { $archive.Dispose() }
     Assert-Guard $false $archivePath
+
+    $candidate = Join-Path $fixture 'valid-candidate.zip'
+    New-NestedArchive $candidate 'project-source.zip' 'project/src/example.cs'
+    Assert-Guard $true $candidate
+
+    $candidate = Join-Path $fixture 'legacy-source-candidate.zip'
+    New-NestedArchive $candidate 'project-source.zip' 'project/BaK/example.txt'
+    Assert-Guard $false $candidate 'project-source.zip'
+
+    $candidate = Join-Path $fixture 'legacy-package-candidate.zip'
+    New-NestedArchive $candidate 'project-x64.msix' 'Assets/bak/example.txt'
+    Assert-Guard $false $candidate 'project-x64.msix'
+
+    $candidate = Join-Path $fixture 'invalid-package-candidate.zip'
+    $archive = [IO.Compression.ZipFile]::Open($candidate, [IO.Compression.ZipArchiveMode]::Create)
+    try { $null = $archive.CreateEntry('invalid.msix') }
+    finally { $archive.Dispose() }
+    Assert-Guard $false $candidate 'invalid.msix'
 
     Remove-Item -LiteralPath (Join-Path $fixture 'LICENSE')
     Assert-Guard $false

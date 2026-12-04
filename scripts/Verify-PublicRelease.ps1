@@ -16,7 +16,7 @@ if ('/bak/' -cnotin (Get-Content -LiteralPath (Join-Path $root '.gitignore'))) {
     throw 'The repository root must ignore /bak/.'
 }
 
-$tracked = @(git -C $root ls-files -- ':(icase)bak')
+$tracked = @(git -C $root ls-files -- ':(icase,glob)**/bak' ':(icase,glob)**/bak/**')
 if ($LASTEXITCODE -ne 0) { throw 'Could not check the Git index.' }
 if ($tracked.Count -ne 0) { throw 'The Git index includes a tracked bak path.' }
 
@@ -24,18 +24,69 @@ git -C $root check-ignore --quiet -- 'bak/.release-guard'
 if ($LASTEXITCODE -ne 0) { throw 'The bak ignore rule is ineffective.' }
 
 Add-Type -AssemblyName System.IO.Compression
+
+function Assert-Archive([IO.Compression.ZipArchive] $archive, [string] $label, [int] $depth, [ref] $remainingBytes) {
+    $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $archive.Entries) {
+        $path = $entry.FullName.Replace('\', '/')
+        $name = $path.TrimEnd('/')
+        if ($name -match '(^/|:|(^|/)(\.{1,2}|bak)(/|$))' -or !$names.Add($name)) {
+            throw "Archive contains a prohibited or ambiguous path in $label."
+        }
+        if ($path.EndsWith('/') -or $name -notmatch '\.(zip|msix(bundle)?|appx(bundle)?)$') {
+            continue
+        }
+
+        $nestedLabel = "$label!$name"
+        if ($depth -ge 4 -or $entry.Length -gt $remainingBytes.Value) {
+            throw "Nested archive exceeds the verification limit in $nestedLabel."
+        }
+
+        # A seekable scratch stream avoids buffering a whole MSIX in memory.
+        $scratchPath = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+        $scratch = [IO.FileStream]::new($scratchPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite,
+            [IO.FileShare]::None, 65536, [IO.FileOptions]::DeleteOnClose)
+        try {
+            $source = $entry.Open()
+            try {
+                $buffer = [byte[]]::new(65536)
+                while (($count = $source.Read($buffer, 0, $buffer.Length)) -ne 0) {
+                    $remainingBytes.Value -= $count
+                    if ($remainingBytes.Value -lt 0 -or $scratch.Length + $count -gt $entry.Length) {
+                        throw "Nested archive exceeds its size limit in $nestedLabel."
+                    }
+                    $scratch.Write($buffer, 0, $count)
+                }
+            } finally {
+                $source.Dispose()
+            }
+            if ($scratch.Length -ne $entry.Length) {
+                throw "Nested archive length does not match the ZIP entry in $nestedLabel."
+            }
+
+            $scratch.Position = 0
+            $nested = [IO.Compression.ZipArchive]::new($scratch, [IO.Compression.ZipArchiveMode]::Read, $true)
+            try {
+                Assert-Archive $nested $nestedLabel ($depth + 1) $remainingBytes
+            } finally {
+                $nested.Dispose()
+            }
+        } catch {
+            throw [IO.InvalidDataException]::new("Could not verify nested archive $nestedLabel. $($_.Exception.Message)",
+                $_.Exception)
+        } finally {
+            $scratch.Dispose()
+        }
+    }
+}
+
 foreach ($path in $ArtifactPath) {
     if ([string]::IsNullOrWhiteSpace($path)) { continue }
     $file = (Resolve-Path -LiteralPath $path).Path
     $zip = [IO.Compression.ZipFile]::OpenRead($file)
     try {
-        $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach ($entry in $zip.Entries) {
-            $name = $entry.FullName.Replace('\', '/').TrimEnd('/')
-            if ($name -match '(^/|:|(^|/)(\.{1,2}|bak)(/|$))' -or !$names.Add($name)) {
-                throw "Archive contains a prohibited or ambiguous path in $file."
-            }
-        }
+        $remainingBytes = 1GB
+        Assert-Archive $zip $file 0 ([ref] $remainingBytes)
     } finally {
         $zip.Dispose()
     }
