@@ -26,6 +26,7 @@ Official documentation snapshots downloaded on 2026-12-05. Local copies support 
 | [xunit-v3-getting-started.html](xunit-v3-getting-started.html) | [xUnit v3 getting started](https://xunit.net/docs/getting-started/v3/getting-started) |
 | [xunit-v3-whats-new.html](xunit-v3-whats-new.html) | [What's new in xUnit v3](https://xunit.net/docs/getting-started/v3/whats-new) |
 | [github-actions-workflow-syntax.html](github-actions-workflow-syntax.html) | [GitHub Actions workflow syntax](https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions) |
+| [github-rest-releases.html](github-rest-releases.html) | [GitHub REST release and asset metadata](https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10) |
 | [msix-overview.html](msix-overview.html) | [MSIX overview](https://learn.microsoft.com/en-us/windows/msix/overview) |
 | [msix-signing-overview.html](msix-signing-overview.html) | [MSIX package signing overview](https://learn.microsoft.com/en-us/windows/msix/package/signing-package-overview) |
 | [artifact-signing-quickstart.html](artifact-signing-quickstart.html) | [Azure Artifact Signing eligibility and setup](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) |
@@ -54,6 +55,7 @@ These architecture and protocol pages were downloaded as HTML snapshots on 2026-
 - Windows App SDK: /websites/learn_microsoft_en-us_windows_windows-app-sdk; queried WinUI 3 project templates and supported platform guidance.
 - xUnit.net: /websites/xunit_net; version 3 was requested and current documentation was served.
 - GitHub Actions: /websites/github_en_actions; queried Windows workflow, build matrix, artifact, and permission guidance.
+- GitHub REST API: /websites/github_en_rest. Queried the latest release response and API version header.
 - MSIX: /microsoftdocs/msix-docs; queried package distribution and signing guidance.
 - Azure Artifact Signing: /microsoftdocs/azure-docs. Queried Public Trust eligibility and signing roles.
 - Chrome DevTools Protocol: /websites/chromedevtools_github_io_devtools-protocol; queried target discovery and CSS stylesheet operations.

@@ -34,6 +34,7 @@ AppPackages/
 /.agents/skills/chatgpt-desktop-manager/references/xunit-v3-getting-started.html
 /.agents/skills/chatgpt-desktop-manager/references/xunit-v3-whats-new.html
 /.agents/skills/chatgpt-desktop-manager/references/github-actions-workflow-syntax.html
+/.agents/skills/chatgpt-desktop-manager/references/github-rest-releases.html
 /.agents/skills/chatgpt-desktop-manager/references/msix-overview.html
 /.agents/skills/chatgpt-desktop-manager/references/msix-signing-overview.html
 /.agents/skills/chatgpt-desktop-manager/references/artifact-signing-quickstart.html

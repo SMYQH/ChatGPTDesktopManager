@@ -8,6 +8,10 @@ The MSIX Publisher must match the production signing identity. The signing decis
 
 Production signing, certificate cost, GitHub release publication and channel activation require separate owner approval. There is no release workflow in the repository.
 
+## GitHub release assets
+
+For an approved GitHub release, use a stable tag `v<version>` with all four MSIX version components. Attach the signed packages as `ChatGPTDesktopManager.App_<version>_x64.msix` and `ChatGPTDesktopManager.App_<version>_arm64.msix`. Include SHA-256 checksums and the corresponding source. Settings uses the uploaded asset for the native Windows architecture to decide whether to offer the release page. Signature and checksum verification occur during the manual upgrade. [GitHub release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
+
 ## Upgrading an installed manager
 
 1. Open **Settings** in the manager and check for a release. Choose the signed x64 or ARM64 MSIX for your Windows architecture. Compare its SHA-256 with the checksum published for that release.
