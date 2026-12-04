@@ -26,6 +26,7 @@
   <data name="PackageAlreadyCurrent" xml:space="preserve"><value>ChatGPT is up to date.</value></data>
   <data name="PackageNotInstalled" xml:space="preserve"><value>ChatGPT is not installed.</value></data>
   <data name="PackageBusy" xml:space="preserve"><value>Close ChatGPT and try again.</value></data>
+  <data name="PackageInsufficientSpace" xml:space="preserve"><value>Free up disk space for the download or installation and try again.</value></data>
   <data name="PackageAccessDenied" xml:space="preserve"><value>Windows blocked deployment for this account.</value></data>
   <data name="PackagePreservationUnavailable" xml:space="preserve"><value>Windows cannot remove this package while preserving its data. ChatGPT is still installed.</value></data>
   <data name="PackageInvalidPackage" xml:space="preserve"><value>Package verification failed.</value></data>

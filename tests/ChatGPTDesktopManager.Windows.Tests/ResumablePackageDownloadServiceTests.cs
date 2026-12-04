@@ -47,7 +47,17 @@ public sealed class ResumablePackageDownloadServiceTests
             Assert.False(File.Exists(target));
             Assert.Equal(checkpoint, new FileInfo(target + ".partial.msix").Length);
 
-            var reopened = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+            var volume = Path.GetPathRoot(directory.FullName)!;
+            var freeBytes = payload.LongLength * 2 + 15;
+            var diskSpace = new WindowsPackageDiskSpace(volume, _ => freeBytes);
+            var reopened = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http,
+                diskSpace: diskSpace);
+            await Assert.ThrowsAsync<InsufficientPackageSpaceException>(() =>
+                reopened.DownloadAsync(release, target, new RecordedProgress(), token));
+            Assert.Equal(1, requests);
+            Assert.Equal(checkpoint, new FileInfo(target + ".partial.msix").Length);
+
+            freeBytes++;
             await reopened.DownloadAsync(release, target, new RecordedProgress(), token);
             Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
             Assert.Equal(2, requests);

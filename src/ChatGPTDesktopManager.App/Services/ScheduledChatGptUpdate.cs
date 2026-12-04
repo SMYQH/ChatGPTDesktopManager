@@ -29,7 +29,6 @@ internal static class ScheduledChatGptUpdate
                 return 0;
 
             if (preferences.ChatGptMode == ChatGptUpdateMode.NotifyDaily
-                || !HasSpace(preferences.Downloads.CacheDirectory, release.Size)
                 || !(await ChatGptProcesses.ReadAsync(cancellationToken).ConfigureAwait(false)).HasExited)
                 return Show("ScheduledUpdateAvailable");
 
@@ -45,10 +44,6 @@ internal static class ScheduledChatGptUpdate
             return 1;
         }
     }
-
-    private static bool HasSpace(string cache, long size) =>
-        new DriveInfo(Path.GetPathRoot(cache)!).AvailableFreeSpace >= size
-        && new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!).AvailableFreeSpace >= size * 2;
 
     private static int Show(string key)
     {

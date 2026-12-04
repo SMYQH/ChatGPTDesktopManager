@@ -27,7 +27,23 @@ public sealed class ChatGptUpdateCoordinatorTests
         Assert.Equal(!startsDuringDownload, releases.Deployed);
     }
 
-    private sealed class PackageFlow(bool startsDuringDownload) : IReleaseCatalog, IChatGptInstallation,
+    [Fact]
+    public async Task Insufficient_space_stops_deployment_and_returns_the_specific_status()
+    {
+        var releases = new PackageFlow(false, new InsufficientPackageSpaceException());
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, releases, releases,
+            releases, releases, releases, "cache");
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 2048, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity);
+
+        var result = await coordinator.InstallAsync(release, releases, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PackageOperationStatus.InsufficientSpace, result);
+        Assert.False(releases.Deployed);
+    }
+
+    private sealed class PackageFlow(bool startsDuringDownload, Exception? downloadError = null) : IReleaseCatalog, IChatGptInstallation,
         IPackageDownloadService, IPackageVerifier, IChatGptPackageInstaller, IProgress<DownloadProgress>
     {
         private bool _running;
@@ -39,7 +55,7 @@ public sealed class ChatGptUpdateCoordinatorTests
             CancellationToken cancellationToken)
         {
             _running = startsDuringDownload;
-            return Task.CompletedTask;
+            return downloadError is null ? Task.CompletedTask : Task.FromException(downloadError);
         }
 
         public Task<PackageVerificationResult> VerifyAsync(string path, PackageRelease release,

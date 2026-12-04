@@ -26,6 +26,7 @@
   <data name="PackageAlreadyCurrent" xml:space="preserve"><value>ChatGPT 已是最新版本。</value></data>
   <data name="PackageNotInstalled" xml:space="preserve"><value>未安装 ChatGPT。</value></data>
   <data name="PackageBusy" xml:space="preserve"><value>请关闭 ChatGPT 后重试。</value></data>
+  <data name="PackageInsufficientSpace" xml:space="preserve"><value>请释放下载或安装所需的磁盘空间后重试。</value></data>
   <data name="PackageAccessDenied" xml:space="preserve"><value>Windows 阻止了此账号部署应用。</value></data>
   <data name="PackagePreservationUnavailable" xml:space="preserve"><value>Windows 无法在保留数据的同时卸载此包。ChatGPT 仍已安装。</value></data>
   <data name="PackageInvalidPackage" xml:space="preserve"><value>安装包验证失败。</value></data>

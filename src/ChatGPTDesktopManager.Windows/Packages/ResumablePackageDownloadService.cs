@@ -13,17 +13,20 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
     private readonly IPackageVerifier _verifier;
     private readonly HttpClient _http;
     private readonly bool _resumeAfterRestart;
+    private readonly WindowsPackageDiskSpace _diskSpace;
     private readonly SemaphoreSlim _downloadGate = new(1, 1);
 
     public ResumablePackageDownloadService(string cacheDirectory, IPackageVerifier verifier, bool resumeAfterRestart = true)
         : this(cacheDirectory, verifier, OfficialPackageHttpClient.Shared, resumeAfterRestart) { }
 
-    internal ResumablePackageDownloadService(string cacheDirectory, IPackageVerifier verifier, HttpClient http, bool resumeAfterRestart = true)
+    internal ResumablePackageDownloadService(string cacheDirectory, IPackageVerifier verifier, HttpClient http,
+        bool resumeAfterRestart = true, WindowsPackageDiskSpace? diskSpace = null)
     {
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(cacheDirectory));
         _verifier = verifier;
         _http = http;
         _resumeAfterRestart = resumeAfterRestart;
+        _diskSpace = diskSpace ?? WindowsPackageDiskSpace.Current;
     }
 
     public Task DownloadAsync(PackageRelease release, string destinationPath, IProgress<DownloadProgress> progress,
@@ -33,6 +36,10 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         try
         {
             await DownloadCoreAsync(release, destinationPath, progress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException error) when (WindowsPackageDiskSpace.IsDiskFull(error.HResult))
+        {
+            throw new InsufficientPackageSpaceException(error);
         }
         finally
         {
@@ -74,6 +81,9 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         var resumeId = !_resumeAfterRestart || etag is null ? null : $"{release.Architecture}|{release.Version}|{release.Size}|{etag.Tag}";
         var offset = await ReadResumeOffsetAsync(partial, metadata, resumeId, release.Size,
             cancellationToken).ConfigureAwait(false);
+        if (!_diskSpace.CanPrepare(_root, release.Size, release.Size - offset))
+            throw new InsufficientPackageSpaceException();
+
         var resumable = resumeId is not null;
         try
         {

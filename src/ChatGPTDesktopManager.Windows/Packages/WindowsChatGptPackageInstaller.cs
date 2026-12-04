@@ -30,6 +30,8 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier) :
         var result = await verifier.VerifyAsync(path, release, token).ConfigureAwait(false);
         if (!result.IsValid)
             return PackageOperationStatus.InvalidPackage;
+        if (!WindowsPackageDiskSpace.Current.CanDeploy(release.Size))
+            return PackageOperationStatus.InsufficientSpace;
         if (mayInstall is not null && !await mayInstall(token).ConfigureAwait(false))
             return PackageOperationStatus.Busy;
         token.ThrowIfCancellationRequested();
@@ -109,6 +111,7 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier) :
         unchecked((int)0x80070005) or unchecked((int)0x800702E4) => PackageOperationStatus.AccessDenied,
         unchecked((int)0x800704C7) or unchecked((int)0x80073CF8) => PackageOperationStatus.Cancelled,
         unchecked((int)0x80073D02) => PackageOperationStatus.Busy,
+        _ when WindowsPackageDiskSpace.IsDiskFull(code) => PackageOperationStatus.InsufficientSpace,
         _ => PackageOperationStatus.Failed
     };
 }

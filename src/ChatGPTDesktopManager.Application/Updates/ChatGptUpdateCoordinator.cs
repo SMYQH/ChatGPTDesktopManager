@@ -33,7 +33,15 @@ public sealed class ChatGptUpdateCoordinator(
 
         var architectureLabel = PackageRelease.GetArchitectureLabel(architecture);
         var destination = Path.Combine(downloadDirectory, $"ChatGPT-{architectureLabel}-{release.Version}.msix");
-        await download.DownloadAsync(release, destination, progress, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await download.DownloadAsync(release, destination, progress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InsufficientPackageSpaceException)
+        {
+            return PackageOperationStatus.InsufficientSpace;
+        }
+
         var result = await verifier.VerifyAsync(destination, release, cancellationToken).ConfigureAwait(false);
         return result.IsValid
             ? await installer.InstallAsync(destination, release, cancellationToken, mayInstall).ConfigureAwait(false)
