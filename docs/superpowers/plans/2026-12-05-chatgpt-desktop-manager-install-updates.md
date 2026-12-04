@@ -87,7 +87,7 @@
 - [ ] **步骤 1：** 写测试：发布者错、签名无效、包身份错、架构错、文件长度错、可用哈希不匹配时均拒绝。
 - [ ] **步骤 2：** 运行 Windows.Tests，确认验证测试失败。
 - [ ] **步骤 3：** 用 Context7 核验当前 Windows MSIX 与 Authenticode 验证 API。实现每项独立验证；校验未通过不得进入安装服务。
-- [ ] **步骤 4：** 使用有效测试包和篡改包运行集成测试；确认错误信息指出失败的验证项。
+- [x] **步骤 4：** 使用有效测试包和篡改包运行集成测试；确认错误信息指出失败的验证项。
 - [ ] **步骤 5：** 提交验证器。
 
 ### 任务 4：安装、卸载与数据保留
@@ -153,3 +153,9 @@
 - 下载可暂停/取消并在远端对象未变时续传。
 - 默认卸载保留数据；清理需独立选择与二次确认。
 - ChatGPT 包更新、管理器自身更新、应用内更新策略没有共享状态变量或互相触发的命令。
+
+## Implementation checkpoint
+
+The manager downloaded the official ChatGPT `26.1123.13983.0` MSIX packages for x64 and ARM64. Windows trust, file length and package manifest checks passed for both on the x64 host. Windows trust rejected a same-length x64 copy with a modified payload byte. The probe exercised download and verification only.
+
+The scheduled update passes its final process check to the Windows installer. The installer checks again after verification and before requesting deployment. If ChatGPT has reopened, the manager keeps the verified download and takes the update-available notification path. Regression tests cover both the reopened and the still-closed paths. Windows also reports packages in use when deployment cannot proceed. [Microsoft MSIX deployment errors](https://learn.microsoft.com/windows/win32/appxpkg/troubleshooting)

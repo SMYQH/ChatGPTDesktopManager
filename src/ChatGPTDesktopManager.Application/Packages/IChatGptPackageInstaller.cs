@@ -10,8 +10,9 @@ public enum PackageOperationStatus
 
 public interface IChatGptPackageInstaller
 {
+    // Check mayInstall after final verification, immediately before deployment. A refusal leaves the verified package cached.
     Task<PackageOperationStatus> InstallAsync(string verifiedPackagePath, PackageRelease release,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayInstall = null);
 
     Task<PackageOperationStatus> UninstallAsync(bool removeAppData, CancellationToken cancellationToken);
 }

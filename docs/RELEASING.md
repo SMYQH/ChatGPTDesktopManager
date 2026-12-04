@@ -8,5 +8,13 @@ The retained MSIX Publisher must match its production signing identity. A Store 
 
 Production signing, certificate cost, GitHub release publication and channel activation require separate owner approval. There is no release workflow in the repository.
 
+## Upgrading an installed manager
+
+1. Open **Settings** in the manager and check for a release. Choose the signed x64 or ARM64 MSIX for your Windows architecture. Compare its SHA-256 with the checksum published for that release.
+2. If in-app themes are active, use **Restore official appearance** and finish the ChatGPT restart before closing the manager.
+3. Install the newer manager package in place. Windows requires the same package name and publisher as the existing installation, with a higher version. Use the same distribution channel to keep the package identity and trust consistent.
+4. Open the manager and confirm the version in **Settings**. Check download preferences, update scheduling, and the theme library after the first upgrade on each supported architecture. The manager upgrade and ChatGPT package update are separate operations.
+
 - [Microsoft MSIX signing guide](https://learn.microsoft.com/windows/msix/package/sign-msix-package-guide)
+- [MSIX update constraints](https://learn.microsoft.com/windows/msix/app-package-updates)
 - [GNU AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html)

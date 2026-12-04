@@ -36,7 +36,7 @@ public sealed class ChatGptUpdateCoordinator(
         await download.DownloadAsync(release, destination, progress, cancellationToken).ConfigureAwait(false);
         var result = await verifier.VerifyAsync(destination, release, cancellationToken).ConfigureAwait(false);
         return result.IsValid
-            ? await installer.InstallAsync(destination, release, cancellationToken).ConfigureAwait(false)
+            ? await installer.InstallAsync(destination, release, cancellationToken, mayInstall).ConfigureAwait(false)
             : PackageOperationStatus.InvalidPackage;
     }
 }

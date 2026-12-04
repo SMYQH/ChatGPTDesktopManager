@@ -23,7 +23,8 @@ public sealed class UninstallChatGptTests
     {
         public bool? RemoveData { get; private set; }
 
-        public Task<PackageOperationStatus> InstallAsync(string path, PackageRelease release, CancellationToken cancellationToken) =>
+        public Task<PackageOperationStatus> InstallAsync(string path, PackageRelease release,
+            CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayInstall) =>
             throw new InvalidOperationException();
 
         public Task<PackageOperationStatus> UninstallAsync(bool removeAppData, CancellationToken cancellationToken)

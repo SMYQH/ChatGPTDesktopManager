@@ -1,0 +1,80 @@
+using ChatGPTDesktopManager.Application.Packages;
+using ChatGPTDesktopManager.Application.Updates;
+using ChatGPTDesktopManager.Core.Packages;
+
+namespace ChatGPTDesktopManager.Application.Tests;
+
+public sealed class ChatGptUpdateCoordinatorTests
+{
+    [Theory]
+    [InlineData(false, PackageOperationStatus.Completed)]
+    [InlineData(true, PackageOperationStatus.Busy)]
+    public async Task Scheduled_deployment_rechecks_whether_ChatGPT_started_during_download(
+        bool startsDuringDownload, PackageOperationStatus expected)
+    {
+        var releases = new PackageFlow(startsDuringDownload);
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, releases, releases,
+            releases, releases, releases, "cache");
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 2048, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity);
+
+        var result = await coordinator.InstallAsync(release, releases,
+            TestContext.Current.CancellationToken, releases.MayDeployAsync);
+
+        Assert.Equal(expected, result);
+        Assert.Equal(1, releases.EligibilityChecks);
+        Assert.Equal(!startsDuringDownload, releases.Deployed);
+    }
+
+    private sealed class PackageFlow(bool startsDuringDownload) : IReleaseCatalog, IChatGptInstallation,
+        IPackageDownloadService, IPackageVerifier, IChatGptPackageInstaller, IProgress<DownloadProgress>
+    {
+        private bool _running;
+        private bool _verified;
+        public bool Deployed { get; private set; }
+        public int EligibilityChecks { get; private set; }
+
+        public Task DownloadAsync(PackageRelease release, string path, IProgress<DownloadProgress> progress,
+            CancellationToken cancellationToken)
+        {
+            _running = startsDuringDownload;
+            return Task.CompletedTask;
+        }
+
+        public Task<PackageVerificationResult> VerifyAsync(string path, PackageRelease release,
+            CancellationToken cancellationToken)
+        {
+            _verified = true;
+            return Task.FromResult(new PackageVerificationResult(PackageVerificationFailure.None));
+        }
+
+        public Task<bool> MayDeployAsync(CancellationToken cancellationToken)
+        {
+            Assert.True(_verified);
+            EligibilityChecks++;
+            return Task.FromResult(!_running);
+        }
+
+        public async Task<PackageOperationStatus> InstallAsync(string path, PackageRelease release,
+            CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayInstall)
+        {
+            if (mayInstall is not null && !await mayInstall(cancellationToken))
+                return PackageOperationStatus.Busy;
+
+            Deployed = true;
+            return PackageOperationStatus.Completed;
+        }
+
+        public Task<PackageRelease?> GetLatestAsync(PackageArchitecture architecture, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<Version?> GetInstalledVersionAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<PackageOperationStatus> UninstallAsync(bool removeAppData, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public void Report(DownloadProgress value) { }
+    }
+}
