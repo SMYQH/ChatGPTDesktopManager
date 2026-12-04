@@ -104,4 +104,6 @@
 
 The native WinUI switch reflects the last verified local policy. Turning it on requests a local block. Turning it off restores the policy previously saved by this manager. The displayed state stays at the last verified value during approval. Tests and an isolated UI Automation probe verified that cancellation and conflicts leave the switch in the correct state. The probe verified both supported localizations and used simulated policy commands.
 
+Refresh and confirmation read the current policy. A changed file clears the earlier Managed confirmation while the switch stays on if the local policy still disables updates. If an editor preserves the timestamp, the manager requires ChatGPT to restart after it detects the change. Temporary-file tests verified revision detection, and an isolated x64 WinUI probe exercised the return to pending and a later confirmation.
+
 Installed verification still requires a signed manager and a compatible ChatGPT test environment. Exercise UAC, verify that ChatGPT shows Managed after restart, and restore the original policy byte for byte. See the [platform decision](../../decisions/0001-platform-target-and-packaging.md).

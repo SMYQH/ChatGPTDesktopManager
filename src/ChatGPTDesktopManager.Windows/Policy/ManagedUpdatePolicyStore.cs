@@ -48,7 +48,7 @@ public sealed class ManagedUpdatePolicyStore(IRequirementsTomlEditor editor, IPr
         await writer.ReplaceAsync(snapshot.AppliedSha256, original, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string Decode(byte[]? contents)
+    internal static string Decode(byte[]? contents)
     {
         var bytes = contents.AsSpan();
         if (bytes.StartsWith(Utf8Bom))

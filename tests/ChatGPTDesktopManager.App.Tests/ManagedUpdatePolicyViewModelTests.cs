@@ -41,19 +41,17 @@ public sealed class ManagedUpdatePolicyViewModelTests
 
     private sealed class PolicyCommands : IManagedPolicyCommands
     {
-        private bool? _inAppUpdates;
+        private ManagedPolicyRevision? _revision;
         public ManagedPolicyOutcome Outcome { get; set; }
 
-        public Task<bool?> GetLocalSettingAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(_inAppUpdates);
-
-        public Task<DateTimeOffset?> GetLastWriteAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<DateTimeOffset?>(null);
+        public Task<ManagedPolicyRevision?> GetLocalDisableRevisionAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(_revision);
 
         public Task<ManagedPolicyOutcome> RunAsync(ManagedPolicyOperation operation, CancellationToken cancellationToken)
         {
             if (Outcome == ManagedPolicyOutcome.Changed)
-                _inAppUpdates = operation == ManagedPolicyOperation.Disable ? false : null;
+                _revision = operation == ManagedPolicyOperation.Disable
+                    ? new ManagedPolicyRevision(DateTimeOffset.UtcNow, "disabled") : null;
             return Task.FromResult(Outcome);
         }
     }

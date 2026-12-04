@@ -9,11 +9,8 @@ namespace ChatGPTDesktopManager.App.Services;
 
 internal sealed class ElevatedManagedPolicyCommands : IManagedPolicyCommands
 {
-    public Task<bool?> GetLocalSettingAsync(CancellationToken cancellationToken) =>
-        WindowsManagedPolicyCommand.ReadAsync(cancellationToken);
-
-    public Task<DateTimeOffset?> GetLastWriteAsync(CancellationToken cancellationToken) =>
-        WindowsManagedPolicyCommand.GetLastWriteAsync(cancellationToken);
+    public Task<ManagedPolicyRevision?> GetLocalDisableRevisionAsync(CancellationToken cancellationToken) =>
+        WindowsManagedPolicyCommand.GetLocalDisableRevisionAsync(cancellationToken);
 
     public Task<ManagedPolicyOutcome> RunAsync(ManagedPolicyOperation operation, CancellationToken cancellationToken) =>
         Task.Run(async () =>

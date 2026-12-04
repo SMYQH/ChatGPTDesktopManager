@@ -7,10 +7,10 @@ public enum ManagedPolicyOutcome
     Changed, Unchanged, NoBackup, Conflict, AccessDenied, Cancelled, InvalidDocument, Failed
 }
 
+public sealed record ManagedPolicyRevision(DateTimeOffset LastWrite, string Sha256);
+
 public interface IManagedPolicyCommands
 {
-    Task<bool?> GetLocalSettingAsync(CancellationToken cancellationToken);
-    Task<DateTimeOffset?> GetLastWriteAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<DateTimeOffset?>(null);
+    Task<ManagedPolicyRevision?> GetLocalDisableRevisionAsync(CancellationToken cancellationToken);
     Task<ManagedPolicyOutcome> RunAsync(ManagedPolicyOperation operation, CancellationToken cancellationToken);
 }

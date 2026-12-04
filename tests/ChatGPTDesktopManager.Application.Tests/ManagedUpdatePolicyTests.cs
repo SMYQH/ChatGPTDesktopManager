@@ -34,19 +34,87 @@ public sealed class ManagedUpdatePolicyTests
         Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DisablingPolicyRewrittenExternallyRequiresAnotherRestart(bool refreshFirst)
+    {
+        var initialWrite = DateTimeOffset.UnixEpoch;
+        var externalWrite = initialWrite.AddMinutes(2);
+        var lastStart = initialWrite.AddMinutes(1);
+        var commands = new Commands { Revision = new(initialWrite, "initial") };
+        var service = new ManagedUpdatePolicyService(commands,
+            (cutoff, _) => Task.FromResult(lastStart > cutoff), TimeProvider.System);
+        var token = TestContext.Current.CancellationToken;
+
+        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
+        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
+        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ReadAsync(token));
+
+        commands.Revision = new(externalWrite, "external");
+        if (refreshFirst)
+            Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
+        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
+        Assert.True(service.IsLocallyDisabled);
+
+        lastStart = externalWrite.AddMinutes(1);
+        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
+    }
+
+    [Fact]
+    public async Task ChangedContentsWithPreservedTimestampRequireRestartAfterDetection()
+    {
+        var initialWrite = DateTimeOffset.UnixEpoch;
+        var detected = initialWrite.AddMinutes(2);
+        var lastStart = initialWrite.AddMinutes(1);
+        var commands = new Commands { Revision = new(initialWrite, "initial") };
+        var service = new ManagedUpdatePolicyService(commands,
+            (cutoff, _) => Task.FromResult(lastStart > cutoff), new FixedClock(detected));
+        var token = TestContext.Current.CancellationToken;
+
+        await service.ReadAsync(token);
+        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
+        commands.Revision = new(initialWrite, "external");
+
+        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
+        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
+
+        lastStart = detected.AddSeconds(1);
+        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
+    }
+
+    [Fact]
+    public async Task IgnoresConfirmationWhenPolicyChangesDuringProcessCheck()
+    {
+        var initialWrite = DateTimeOffset.UnixEpoch;
+        var commands = new Commands { Revision = new(initialWrite, "initial") };
+        var service = new ManagedUpdatePolicyService(commands, (_, _) =>
+        {
+            commands.Revision = new(initialWrite.AddMinutes(2), "external");
+            return Task.FromResult(true);
+        }, TimeProvider.System);
+        var token = TestContext.Current.CancellationToken;
+        await service.ReadAsync(token);
+
+        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
     private sealed class Commands : IManagedPolicyCommands
     {
-        private bool? _enabled;
-        private DateTimeOffset? _lastWrite;
+        internal ManagedPolicyRevision? Revision { get; set; }
 
-        public Task<bool?> GetLocalSettingAsync(CancellationToken cancellationToken) => Task.FromResult(_enabled);
-
-        public Task<DateTimeOffset?> GetLastWriteAsync(CancellationToken cancellationToken) => Task.FromResult(_lastWrite);
+        public Task<ManagedPolicyRevision?> GetLocalDisableRevisionAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(Revision);
 
         public Task<ManagedPolicyOutcome> RunAsync(ManagedPolicyOperation operation, CancellationToken cancellationToken)
         {
-            _enabled = operation == ManagedPolicyOperation.Disable ? false : null;
-            _lastWrite = DateTimeOffset.UtcNow;
+            Revision = operation == ManagedPolicyOperation.Disable
+                ? new ManagedPolicyRevision(DateTimeOffset.UtcNow, "disabled") : null;
             return Task.FromResult(ManagedPolicyOutcome.Changed);
         }
     }

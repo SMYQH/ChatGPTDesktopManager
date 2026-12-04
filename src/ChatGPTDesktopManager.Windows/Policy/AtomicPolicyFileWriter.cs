@@ -12,7 +12,13 @@ internal sealed class AtomicPolicyFileWriter
 
     internal AtomicPolicyFileWriter(string path) => _path = Path.GetFullPath(path);
 
-    public Task<byte[]?> ReadAsync(CancellationToken cancellationToken) =>
+    public async Task<byte[]?> ReadAsync(CancellationToken cancellationToken)
+    {
+        var (contents, _) = await ReadVersionAsync(cancellationToken).ConfigureAwait(false);
+        return contents;
+    }
+
+    internal Task<(byte[]? Contents, DateTimeOffset LastWrite)> ReadVersionAsync(CancellationToken cancellationToken) =>
         Task.Run(() => ReadCoreAsync(cancellationToken), cancellationToken);
 
     public Task ReplaceAsync(string? expectedHash, byte[]? replacement, CancellationToken cancellationToken)
@@ -39,7 +45,7 @@ internal sealed class AtomicPolicyFileWriter
 
     private async Task ReplaceCoreAsync(string? expectedHash, byte[]? replacement, CancellationToken cancellationToken)
     {
-        var current = await ReadCoreAsync(cancellationToken).ConfigureAwait(false);
+        var (current, _) = await ReadCoreAsync(cancellationToken).ConfigureAwait(false);
         if (Hash(current) != expectedHash)
             throw new PolicyConflictException();
         if ((replacement is null) == (current is null)
@@ -70,7 +76,7 @@ internal sealed class AtomicPolicyFileWriter
                 await file.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            var latest = await ReadCoreAsync(cancellationToken).ConfigureAwait(false);
+            var (latest, _) = await ReadCoreAsync(cancellationToken).ConfigureAwait(false);
             if (Hash(latest) != expectedHash)
                 throw new PolicyConflictException();
 
@@ -86,7 +92,7 @@ internal sealed class AtomicPolicyFileWriter
         }
     }
 
-    private async Task<byte[]?> ReadCoreAsync(CancellationToken cancellationToken)
+    private async Task<(byte[]? Contents, DateTimeOffset LastWrite)> ReadCoreAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -104,11 +110,11 @@ internal sealed class AtomicPolicyFileWriter
                 throw new InvalidDataException("The policy file exceeds its size limit.");
             var data = new byte[(int)file.Length];
             await file.ReadExactlyAsync(data, cancellationToken).ConfigureAwait(false);
-            return data;
+            return (data, File.GetLastWriteTimeUtc(file.SafeFileHandle));
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
-            return null;
+            return (null, default);
         }
     }
 }

@@ -59,4 +59,34 @@ public sealed class ManagedUpdatePolicyStoreTests
             directory.Delete(recursive: true);
         }
     }
+
+    [Fact]
+    public async Task ReadsCurrentDisabledRevisionEvenWhenLastWriteTimeIsPreserved()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(directory.FullName, "requirements.toml");
+            Assert.Null(await WindowsManagedPolicyCommand.GetLocalDisableRevisionAsync(path, token));
+
+            await File.WriteAllTextAsync(path, "[features]\nin_app_updates = false\n", token);
+            var initial = Assert.IsType<ManagedPolicyRevision>(
+                await WindowsManagedPolicyCommand.GetLocalDisableRevisionAsync(path, token));
+
+            await File.WriteAllTextAsync(path, "[features]\nin_app_updates = false\nother = true\n", token);
+            File.SetLastWriteTimeUtc(path, initial.LastWrite.UtcDateTime);
+            var current = Assert.IsType<ManagedPolicyRevision>(
+                await WindowsManagedPolicyCommand.GetLocalDisableRevisionAsync(path, token));
+            Assert.Equal(initial.LastWrite, current.LastWrite);
+            Assert.NotEqual(initial.Sha256, current.Sha256);
+
+            await File.WriteAllTextAsync(path, "[features]\nin_app_updates = true\n", token);
+            Assert.Null(await WindowsManagedPolicyCommand.GetLocalDisableRevisionAsync(path, token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 }

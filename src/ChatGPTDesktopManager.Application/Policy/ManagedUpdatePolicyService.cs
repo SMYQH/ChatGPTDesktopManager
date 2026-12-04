@@ -5,7 +5,8 @@ public sealed class ManagedUpdatePolicyService(
     Func<DateTimeOffset, CancellationToken, Task<bool>> hasRestarted,
     TimeProvider clock)
 {
-    private DateTimeOffset? _appliedAt;
+    private ManagedPolicyRevision? _revision;
+    private DateTimeOffset _restartRequiredAfter;
 
     public UpdatePolicyStatus Status { get; private set; }
     public ManagedPolicyOutcome? LastOutcome { get; private set; }
@@ -13,71 +14,73 @@ public sealed class ManagedUpdatePolicyService(
 
     public async Task<UpdatePolicyStatus> ReadAsync(CancellationToken cancellationToken)
     {
-        if (await ReadLocalDisableAsync(cancellationToken).ConfigureAwait(false))
+        var revision = await ReadLocalDisableRevisionAsync(cancellationToken).ConfigureAwait(false);
+        if (revision is null)
         {
-            if (Status is not (UpdatePolicyStatus.PendingRestart
-                or UpdatePolicyStatus.EffectiveConfirmed or UpdatePolicyStatus.Overridden))
-            {
-                _appliedAt = await commands.GetLastWriteAsync(cancellationToken).ConfigureAwait(false);
-                Status = _appliedAt is null ? UpdatePolicyStatus.LocalDisabled : UpdatePolicyStatus.PendingRestart;
-            }
+            _revision = null;
+            return Status = UpdatePolicyStatus.Unmanaged;
         }
-        else
+
+        if (revision != _revision)
         {
-            _appliedAt = null;
-            Status = UpdatePolicyStatus.Unmanaged;
+            // Editors can preserve timestamps. Require a restart after detection if they do.
+            _restartRequiredAfter = _revision is not null && revision.LastWrite <= _restartRequiredAfter
+                ? clock.GetUtcNow()
+                : revision.LastWrite;
+            _revision = revision;
+            Status = UpdatePolicyStatus.PendingRestart;
         }
+        else if (Status == UpdatePolicyStatus.Failed)
+            Status = UpdatePolicyStatus.PendingRestart;
+
         return Status;
     }
 
-    public async Task<UpdatePolicyStatus> DisableAsync(CancellationToken cancellationToken)
-    {
-        LastOutcome = await commands.RunAsync(ManagedPolicyOperation.Disable, cancellationToken).ConfigureAwait(false);
-        if (LastOutcome == ManagedPolicyOutcome.Changed)
-        {
-            IsLocallyDisabled = true;
-            _appliedAt = clock.GetUtcNow();
-            Status = UpdatePolicyStatus.PendingRestart;
-            return Status;
-        }
-        if (LastOutcome is ManagedPolicyOutcome.Unchanged or ManagedPolicyOutcome.Cancelled)
-            return await ReadAsync(cancellationToken).ConfigureAwait(false);
-        await ReadLocalDisableAsync(cancellationToken).ConfigureAwait(false);
-        return Status = UpdatePolicyStatus.Failed;
-    }
+    public Task<UpdatePolicyStatus> DisableAsync(CancellationToken cancellationToken) =>
+        RunAsync(ManagedPolicyOperation.Disable, cancellationToken);
 
-    public async Task<UpdatePolicyStatus> RestoreAsync(CancellationToken cancellationToken)
-    {
-        LastOutcome = await commands.RunAsync(ManagedPolicyOperation.Restore, cancellationToken).ConfigureAwait(false);
-        if (LastOutcome is ManagedPolicyOutcome.Changed or ManagedPolicyOutcome.Unchanged)
-        {
-            _appliedAt = null;
-            Status = UpdatePolicyStatus.Unmanaged;
-            return await ReadAsync(cancellationToken).ConfigureAwait(false);
-        }
-        if (LastOutcome == ManagedPolicyOutcome.Cancelled)
-            return await ReadAsync(cancellationToken).ConfigureAwait(false);
-        await ReadLocalDisableAsync(cancellationToken).ConfigureAwait(false);
-        return Status = UpdatePolicyStatus.Failed;
-    }
+    public Task<UpdatePolicyStatus> RestoreAsync(CancellationToken cancellationToken) =>
+        RunAsync(ManagedPolicyOperation.Restore, cancellationToken);
 
     public async Task<UpdatePolicyStatus> ConfirmAsync(bool managedShown, CancellationToken cancellationToken)
     {
-        if (!await ReadLocalDisableAsync(cancellationToken).ConfigureAwait(false))
-            return await ReadAsync(cancellationToken).ConfigureAwait(false);
-        if (_appliedAt is not { } appliedAt)
+        var presentedRevision = _revision;
+        await ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (presentedRevision is null || presentedRevision != _revision)
             return Status;
-        if (!await hasRestarted(appliedAt, cancellationToken).ConfigureAwait(false))
+        if (!await hasRestarted(_restartRequiredAfter, cancellationToken).ConfigureAwait(false))
             return Status = UpdatePolicyStatus.PendingRestart;
+
+        await ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (presentedRevision != _revision)
+            return Status;
 
         return Status = managedShown ? UpdatePolicyStatus.EffectiveConfirmed : UpdatePolicyStatus.Overridden;
     }
 
-    private async Task<bool> ReadLocalDisableAsync(CancellationToken cancellationToken)
+    private async Task<UpdatePolicyStatus> RunAsync(ManagedPolicyOperation operation, CancellationToken cancellationToken)
+    {
+        LastOutcome = await commands.RunAsync(operation, cancellationToken).ConfigureAwait(false);
+        await ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (LastOutcome is not (ManagedPolicyOutcome.Changed or ManagedPolicyOutcome.Unchanged or ManagedPolicyOutcome.Cancelled))
+            Status = UpdatePolicyStatus.Failed;
+        return Status;
+    }
+
+    private async Task<ManagedPolicyRevision?> ReadLocalDisableRevisionAsync(CancellationToken cancellationToken)
     {
         IsLocallyDisabled = null;
-        var disabled = await commands.GetLocalSettingAsync(cancellationToken).ConfigureAwait(false) == false;
-        IsLocallyDisabled = disabled;
-        return disabled;
+        try
+        {
+            var revision = await commands.GetLocalDisableRevisionAsync(cancellationToken).ConfigureAwait(false);
+            IsLocallyDisabled = revision is not null;
+            return revision;
+        }
+        catch
+        {
+            _revision = null;
+            Status = UpdatePolicyStatus.Unknown;
+            throw;
+        }
     }
 }

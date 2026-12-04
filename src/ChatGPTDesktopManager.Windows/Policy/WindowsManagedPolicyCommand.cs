@@ -12,13 +12,19 @@ public static class WindowsManagedPolicyCommand
     internal static string PolicyDirectory => Path.Combine(OpenAiDirectory, "Codex");
     internal static string PolicyPath => Path.Combine(PolicyDirectory, "requirements.toml");
 
-    public static Task<bool?> ReadAsync(CancellationToken cancellationToken) =>
-        new ManagedUpdatePolicyStore(new RequirementsTomlEditor(), new AtomicPolicyFileWriter(PolicyPath))
-            .GetInAppUpdatesAsync(cancellationToken);
+    public static Task<ManagedPolicyRevision?> GetLocalDisableRevisionAsync(CancellationToken cancellationToken) =>
+        GetLocalDisableRevisionAsync(PolicyPath, cancellationToken);
 
-    public static Task<DateTimeOffset?> GetLastWriteAsync(CancellationToken cancellationToken) =>
-        Task.Run<DateTimeOffset?>(() => File.Exists(PolicyPath) ? File.GetLastWriteTimeUtc(PolicyPath) : null,
-            cancellationToken);
+    internal static async Task<ManagedPolicyRevision?> GetLocalDisableRevisionAsync(string path,
+        CancellationToken cancellationToken)
+    {
+        var writer = new AtomicPolicyFileWriter(path);
+        var (contents, lastWrite) = await writer.ReadVersionAsync(cancellationToken).ConfigureAwait(false);
+        if (contents is null || new RequirementsTomlEditor().GetInAppUpdates(ManagedUpdatePolicyStore.Decode(contents)) != false)
+            return null;
+
+        return new ManagedPolicyRevision(lastWrite, AtomicPolicyFileWriter.Hash(contents)!);
+    }
 
     public static async Task<ManagedPolicyOutcome> ExecuteElevatedAsync(ManagedPolicyOperation operation)
     {
