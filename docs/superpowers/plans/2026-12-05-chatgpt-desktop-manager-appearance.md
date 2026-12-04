@@ -163,4 +163,6 @@ An isolated x64 WinUI walkthrough used a test file picker, a temporary theme lib
 
 The Windows decoder fits previews within 600 × 300 pixels without upscaling. Regression tests check actual decoded dimensions for portrait, landscape, small PNG, and EXIF-rotated JPEG fixtures.
 
-The native picker, Narrator, live wallpaper, and tray pause and restore still need runtime verification.
+A separate isolated x64 walkthrough used the native Windows file picker to select a PNG fixture. The manager imported and previewed it without opening a renderer session.
+
+Narrator, live wallpaper, and tray pause and restore still need runtime verification.
