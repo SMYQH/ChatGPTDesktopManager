@@ -1,8 +1,10 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using ChatGPTDesktopManager.App.Services;
 using ChatGPTDesktopManager.App.ViewModels;
 using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Core.Appearance;
+using ChatGPTDesktopManager.Windows.Appearance;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -25,7 +27,7 @@ public sealed partial class AppearancePage : Page
         InitializeComponent();
         AutomationProperties.SetName(ThemeList, Strings.Get("ThemeLibraryLabel.Text"));
         AutomationProperties.SetName(WallpaperPreview, Strings.Get("ThemePreviewLabel"));
-        ViewModel.PropertyChanged += (_, _) => RefreshStatus();
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         Loaded += OnLoaded;
         Unloaded += (_, _) =>
         {
@@ -78,9 +80,10 @@ public sealed partial class AppearancePage : Page
         }
     }
 
-    private async void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (IsLoaded)
+        RefreshStatus();
+        if (IsLoaded && e.PropertyName == nameof(AppearanceViewModel.Selected))
             await ShowPreviewAsync();
     }
 
@@ -90,6 +93,7 @@ public sealed partial class AppearancePage : Page
         using var request = new CancellationTokenSource();
         _preview = request;
         ClearPreview();
+        SoftwareBitmapSource? image = null;
 
         try
         {
@@ -97,26 +101,27 @@ public sealed partial class AppearancePage : Page
             if (theme is null || theme.WallpaperBytes.IsEmpty || request.IsCancellationRequested)
                 return;
 
-            using var content = new MemoryStream(theme.WallpaperBytes.ToArray(), writable: false);
-            using var stream = content.AsRandomAccessStream();
-            var image = new BitmapImage { DecodePixelWidth = 600 };
-            await image.SetSourceAsync(stream);
-            if (request.IsCancellationRequested)
-                return;
+            using var bitmap = await WindowsWallpaperDecoder.CreatePreviewAsync(theme.WallpaperBytes, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            image = new SoftwareBitmapSource();
+            await image.SetBitmapAsync(bitmap);
+            request.Token.ThrowIfCancellationRequested();
 
             WallpaperPreview.Source = image;
+            image = null;
             PreviewFrame.Visibility = Visibility.Visible;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
         }
-        catch (Exception error) when (error is COMException or IOException or ArgumentException)
+        catch (Exception error) when (error is COMException or IOException or InvalidDataException or ArgumentException)
         {
             if (!request.IsCancellationRequested)
                 Status.Text = Strings.Get("ThemeImagePreviewFailed");
         }
         finally
         {
+            image?.Dispose();
             if (ReferenceEquals(_preview, request))
                 _preview = null;
         }
@@ -170,7 +175,9 @@ public sealed partial class AppearancePage : Page
 
     private void ClearPreview()
     {
+        var image = WallpaperPreview.Source as SoftwareBitmapSource;
         WallpaperPreview.Source = null;
+        image?.Dispose();
         PreviewFrame.Visibility = Visibility.Collapsed;
     }
 

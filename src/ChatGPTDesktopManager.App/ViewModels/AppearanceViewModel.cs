@@ -153,6 +153,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         }
         catch (Exception error) when (IsFileError(error))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             StatusKey = "ThemeReadFailed";
             return null;
         }

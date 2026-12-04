@@ -156,3 +156,11 @@
 - 仅身份核验的 ChatGPT renderer 收到 CSS；用户先主动确认未认证 CDP 风险。
 - 应用、暂停、风险持续提示和官方外观恢复均有明确状态；恢复未确认进程退出时不报告端口关闭。
 - UI 不在页面启动时创建长驻轮询或无关页面。
+
+## Implementation checkpoint
+
+An isolated x64 WinUI walkthrough used a test file picker, a temporary theme library, and a simulated renderer. The empty library, corrupt ZIP, truncated PNG, and damaged saved theme showed their expected localized states. Valid portrait and landscape PNGs rendered in the preview, and selecting a CSS-only theme cleared it. Import and preview left the renderer idle. With the renderer unavailable, Apply stayed disabled.
+
+The Windows decoder fits previews within 600 × 300 pixels without upscaling. Regression tests check actual decoded dimensions for portrait, landscape, small PNG, and EXIF-rotated JPEG fixtures.
+
+The native picker, Narrator, live wallpaper, and tray pause and restore still need runtime verification.

@@ -1,11 +1,9 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Core.Appearance;
-using Windows.Graphics.Imaging;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
 
@@ -31,11 +29,11 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
         Task.Run(async () =>
         {
             var bytes = await ReadBoundedAsync(image, MaximumImageBytes, cancellationToken).ConfigureAwait(false);
-            var extension = DetectImageFormat(bytes);
+            var extension = WindowsWallpaperDecoder.DetectImageFormat(bytes);
             var manifest = new ThemeManifest(ThemeManifest.CurrentSchema, Guid.NewGuid().ToString("N"), name,
                 "", $"assets/wallpaper.{extension}");
             manifest.Validate();
-            await ValidateImageAsync(bytes, extension, cancellationToken).ConfigureAwait(false);
+            await WindowsWallpaperDecoder.ValidateAsync(bytes, extension, cancellationToken).ConfigureAwait(false);
             return new ValidatedTheme(manifest, bytes);
         }, cancellationToken);
 
@@ -104,52 +102,11 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
         var content = await ReadBoundedAsync(entryStream, MaximumImageBytes, cancellationToken).ConfigureAwait(false);
         if (content.Length != image.Length)
             throw new InvalidDataException("The wallpaper does not match its declared length.");
-        var format = DetectImageFormat(content);
+        var format = WindowsWallpaperDecoder.DetectImageFormat(content);
         if (!wallpaper.EndsWith("." + format, StringComparison.Ordinal) && !(format == "jpg" && wallpaper.EndsWith(".jpeg", StringComparison.Ordinal)))
             throw new InvalidDataException("The wallpaper format does not match its extension.");
-        await ValidateImageAsync(content, format, cancellationToken).ConfigureAwait(false);
+        await WindowsWallpaperDecoder.ValidateAsync(content, format, cancellationToken).ConfigureAwait(false);
         return new ValidatedTheme(manifest, content);
-    }
-
-    private static byte[] PngSignature => [137, 80, 78, 71, 13, 10, 26, 10];
-
-    private static string DetectImageFormat(ReadOnlySpan<byte> data)
-    {
-        if (data.StartsWith(PngSignature))
-            return "png";
-        if (data.Length >= 4 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF)
-            return "jpg";
-        throw new InvalidDataException("Wallpaper must be a valid PNG or JPEG image.");
-    }
-
-    private static async Task ValidateImageAsync(byte[] bytes, string extension, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var stream = new MemoryStream(bytes, writable: false);
-            using var input = stream.AsRandomAccessStream();
-            var codec = extension == "png" ? BitmapDecoder.PngDecoderId : BitmapDecoder.JpegDecoderId;
-            var decoder = await BitmapDecoder.CreateAsync(codec, input).AsTask(cancellationToken).ConfigureAwait(false);
-            var width = decoder.PixelWidth;
-            var height = decoder.PixelHeight;
-            if (decoder.FrameCount != 1 || width is 0 or > 16384 || height is 0 or > 16384
-                || (long)width * height > 50_000_000)
-                throw new InvalidDataException("The wallpaper exceeds its dimension limits.");
-
-            var scale = Math.Min(1d, 512d / Math.Max(width, height));
-            var resize = new BitmapTransform
-            {
-                ScaledWidth = Math.Max(1u, (uint)(width * scale)),
-                ScaledHeight = Math.Max(1u, (uint)(height * scale))
-            };
-            await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-                resize, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage)
-                .AsTask(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is COMException or ArgumentException)
-        {
-            throw new InvalidDataException("Wallpaper decoding failed.", error);
-        }
     }
 
     internal static async Task ValidateCentralDirectoryAsync(Stream archive, CancellationToken cancellationToken)

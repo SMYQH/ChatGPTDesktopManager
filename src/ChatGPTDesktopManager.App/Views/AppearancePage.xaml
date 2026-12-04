@@ -16,8 +16,7 @@
                 <ListView x:Name="ThemeList" MaxHeight="260"
                           ItemsSource="{x:Bind ViewModel.Themes, Mode=OneWay}"
                           DisplayMemberPath="Name"
-                          SelectedItem="{x:Bind ViewModel.Selected, Mode=TwoWay}"
-                          SelectionChanged="OnSelectionChanged" />
+                          SelectedItem="{x:Bind ViewModel.Selected, Mode=TwoWay}" />
                 <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
         </Border>
@@ -39,7 +38,7 @@
         </Border>
         <Border x:Name="PreviewFrame" Visibility="Collapsed" CornerRadius="8"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-            <Image x:Name="WallpaperPreview" Stretch="Uniform" MaxHeight="300" HorizontalAlignment="Left" />
+            <Image x:Name="WallpaperPreview" Stretch="Uniform" MaxWidth="600" MaxHeight="300" HorizontalAlignment="Left" />
         </Border>
     </StackPanel>
 </Page>
