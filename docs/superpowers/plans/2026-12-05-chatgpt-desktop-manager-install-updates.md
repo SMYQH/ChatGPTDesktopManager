@@ -69,7 +69,7 @@
 - [ ] **步骤 1：** 写测试：新下载显示单调进度；取消后保留可恢复临时文件；ETag/长度变化、错误 Range 响应和目标路径逃逸均拒绝继续。
 - [ ] **步骤 2：** 运行 Windows.Tests，确认断点续传用例失败。
 - [ ] **步骤 3：** 按当前 Context7 .NET HTTP 文档实现下载、Range/实体标识核验、取消和原子落盘；不引入未经评估的下载依赖。
-- [ ] **步骤 4：** 用本地测试 HTTP handler 覆盖成功、暂停续传、服务器不支持续传、截断和内容变更；测试全过。
+- [x] **步骤 4：** 用本地测试 HTTP handler 覆盖成功、暂停续传、服务器不支持续传、截断和内容变更；测试全过。
 - [ ] **步骤 5：** 提交下载器。
 
 ### 任务 3：签名、包身份与架构验证
@@ -157,5 +157,7 @@
 ## Implementation checkpoint
 
 The manager downloaded the official ChatGPT `26.1123.13983.0` MSIX packages for x64 and ARM64. Windows trust, file length and package manifest checks passed for both on the x64 host. Windows trust rejected a same-length x64 copy with a modified payload byte. The probe exercised download and verification only.
+
+The installation page shows Pause after a resumable transfer has saved bytes and Resume when the paused revision is still selected. The same action shows Cancel during checks and nonresumable transfers. Native WinUI verified both localized actions with a simulated deployment. A local HTTP fixture verified that a new downloader resumes bytes saved by cancellation. A separate probe requested the final 1 MiB of the official x64 MSIX. The reconstructed package passed Windows trust and matched the original SHA-256.
 
 The scheduled update passes its final process check to the Windows installer. The installer checks again after verification and before requesting deployment. If ChatGPT has reopened, the manager keeps the verified download and takes the update-available notification path. Regression tests cover both the reopened and the still-closed paths. Windows also reports packages in use when deployment cannot proceed. [Microsoft MSIX deployment errors](https://learn.microsoft.com/windows/win32/appxpkg/troubleshooting)

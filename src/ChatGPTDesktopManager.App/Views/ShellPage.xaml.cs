@@ -122,7 +122,12 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             if (_installViewModel is null)
             {
                 var services = new WindowsPackageServices();
-                _installViewModel = new InstallViewModel(services, UpdateSettings.Store);
+                var store = UpdateSettings.Store;
+                _installViewModel = new InstallViewModel(async token =>
+                {
+                    var settings = await store.ReadAsync(token).ConfigureAwait(false);
+                    return services.CreateCoordinator(settings.Downloads.CacheDirectory, settings.Downloads.ResumeAfterRestart);
+                }, store.AcquirePackageOperation, services.CreateUninstall());
             }
             if (section == ShellSection.Install)
                 return new InstallPage(_installViewModel, showRemoval: true);

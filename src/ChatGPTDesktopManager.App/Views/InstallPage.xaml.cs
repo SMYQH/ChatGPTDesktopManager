@@ -12,7 +12,11 @@ public sealed partial class InstallPage : Page
         ViewModel = viewModel;
         InitializeComponent();
         RemovalOptions.Visibility = showRemoval ? Visibility.Visible : Visibility.Collapsed;
-        ViewModel.PropertyChanged += (_, _) => UpdateStatus();
+        ViewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != nameof(InstallViewModel.Percent))
+                UpdateStatus();
+        };
         UpdateStatus();
     }
 
@@ -23,6 +27,8 @@ public sealed partial class InstallPage : Page
         Summary.Text = string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.Get("PackageVersions"),
             ViewModel.Installed ?? Strings.Get("PackageUnknown"), ViewModel.Available ?? Strings.Get("PackageUnknown"));
         OperationStatus.Text = Strings.Get(ViewModel.StatusKey);
+        InstallButton.Content = Strings.Get(ViewModel.IsDownloadPaused ? "PackageResume.Content" : "PackageInstall.Content");
+        StopButton.Content = Strings.Get(ViewModel.CanPauseDownload ? "PackagePause.Content" : "PackageCancel.Content");
         PackageProgress.Visibility = ViewModel.StatusKey == "InstallWorking" ? Visibility.Visible : Visibility.Collapsed;
         Cleanup.IsEnabled = UninstallButton.IsEnabled = ViewModel.IsInstalled && !ViewModel.IsBusy;
     }

@@ -20,6 +20,7 @@
   <data name="InstallAvailable" xml:space="preserve"><value>An official release is available.</value></data>
   <data name="InstallNoRelease" xml:space="preserve"><value>No release is available for this device.</value></data>
   <data name="InstallWorking" xml:space="preserve"><value>Downloading and verifying the package…</value></data>
+  <data name="InstallPaused" xml:space="preserve"><value>Download paused. Partial data is saved.</value></data>
   <data name="InstallTimeout" xml:space="preserve"><value>The request timed out. Try again.</value></data>
   <data name="PackageCompleted" xml:space="preserve"><value>Operation completed.</value></data>
   <data name="PackageAlreadyCurrent" xml:space="preserve"><value>ChatGPT is up to date.</value></data>
@@ -34,6 +35,8 @@
   <data name="PackageUnknown" xml:space="preserve"><value>Unknown</value></data>
   <data name="PackageCheck.Content" xml:space="preserve"><value>Check for updates</value></data>
   <data name="PackageInstall.Content" xml:space="preserve"><value>Download and install</value></data>
+  <data name="PackageResume.Content" xml:space="preserve"><value>Resume and install</value></data>
+  <data name="PackagePause.Content" xml:space="preserve"><value>Pause download</value></data>
   <data name="PackageCancel.Content" xml:space="preserve"><value>Cancel</value></data>
   <data name="PackageProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Download progress</value></data>
   <data name="PackageCleanup.Content" xml:space="preserve"><value>Also remove local ChatGPT data</value></data>

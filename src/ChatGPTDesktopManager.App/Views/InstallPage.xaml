@@ -6,13 +6,13 @@
         <TextBlock x:Name="Summary" TextWrapping="Wrap" />
         <StackPanel Orientation="Horizontal" Spacing="8">
             <Button x:Uid="PackageCheck" Command="{x:Bind ViewModel.CheckCommand}" />
-            <Button x:Uid="PackageInstall" Command="{x:Bind ViewModel.InstallCommand}"
+            <Button x:Name="InstallButton" Command="{x:Bind ViewModel.InstallCommand}"
                     Style="{StaticResource AccentButtonStyle}" />
-            <Button x:Uid="PackageCancel" Command="{x:Bind ViewModel.CancelCommand}" />
+            <Button x:Name="StopButton" Command="{x:Bind ViewModel.StopCommand}" />
         </StackPanel>
         <ProgressBar x:Uid="PackageProgress" x:Name="PackageProgress" Value="{x:Bind ViewModel.Percent, Mode=OneWay}"
                      Visibility="Collapsed" />
-        <TextBlock x:Name="OperationStatus" TextWrapping="Wrap" />
+        <TextBlock x:Name="OperationStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
         <StackPanel x:Name="RemovalOptions" Spacing="8" Visibility="Collapsed">
             <CheckBox x:Uid="PackageCleanup" x:Name="Cleanup" />
             <Button x:Uid="PackageUninstall" x:Name="UninstallButton" Click="OnUninstall" />

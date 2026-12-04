@@ -8,6 +8,57 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 
 public sealed class ResumablePackageDownloadServiceTests
 {
+    [Fact]
+    public async Task Cancellation_keeps_partial_bytes_for_a_new_download_service()
+    {
+        const int checkpoint = 1024 * 1024;
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var target = Path.Combine(directory.FullName, "ChatGPT-x64.msix");
+        var payload = new byte[checkpoint + 16];
+        Array.Fill(payload, (byte)0x3a);
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), payload.Length, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+
+        try
+        {
+            var requests = 0;
+            using var http = new HttpClient(new ResponseHandler(request =>
+            {
+                var full = requests++ == 0;
+                Assert.Equal(full ? null : (long?)checkpoint, request.Headers.Range?.Ranges.Single().From);
+                Assert.Equal("\"revision\"", request.Headers.IfMatch.Single().Tag);
+                var response = new HttpResponseMessage(full ? HttpStatusCode.OK : HttpStatusCode.PartialContent)
+                {
+                    RequestMessage = request,
+                    Content = full ? new ByteArrayContent(payload) : new ByteArrayContent(payload, checkpoint, 16)
+                };
+                response.Headers.ETag = new EntityTagHeaderValue("\"revision\"");
+                response.Content.Headers.ContentLength = full ? payload.Length : 16;
+                if (!full)
+                    response.Content.Headers.ContentRange = new ContentRangeHeaderValue(checkpoint, payload.Length - 1, payload.Length);
+                return response;
+            }));
+            using var pause = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var download = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download.DownloadAsync(release, target,
+                new PauseAfterCheckpoint(pause, checkpoint), pause.Token));
+            Assert.False(File.Exists(target));
+            Assert.Equal(checkpoint, new FileInfo(target + ".partial.msix").Length);
+
+            var reopened = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+            await reopened.DownloadAsync(release, target, new RecordedProgress(), token);
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
+            Assert.Equal(2, requests);
+            Assert.False(File.Exists(target + ".partial.msix.etag"));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.PartialContent, 4, "revision", true)]
     [InlineData(HttpStatusCode.OK, 0, "revision", true)]
@@ -65,6 +116,21 @@ public sealed class ResumablePackageDownloadServiceTests
     {
         public List<long> Values { get; } = [];
         public void Report(DownloadProgress value) => Values.Add(value.ReceivedBytes);
+    }
+
+    private sealed class PauseAfterCheckpoint(CancellationTokenSource pause, int checkpoint) : IProgress<DownloadProgress>
+    {
+        public void Report(DownloadProgress value)
+        {
+            if (value.CanResume && value.ReceivedBytes >= checkpoint)
+                pause.Cancel();
+        }
+    }
+
+    private sealed class ResponseHandler(Func<HttpRequestMessage, HttpResponseMessage> reply) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(reply(request));
     }
 
     private sealed class Handler(HttpStatusCode status, int rangeStart, string tag) : HttpMessageHandler
