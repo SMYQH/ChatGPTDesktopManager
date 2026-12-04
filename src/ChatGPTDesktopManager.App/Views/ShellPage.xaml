@@ -5,7 +5,7 @@
     <NavigationView x:Name="Navigation"
                     IsBackButtonVisible="Collapsed"
                     IsSettingsVisible="False"
-                    PaneDisplayMode="Left"
+                    PaneDisplayMode="Auto"
                     OpenPaneLength="220"
                     SelectionChanged="OnSelectionChanged">
         <ScrollViewer x:Name="BodyScroll">

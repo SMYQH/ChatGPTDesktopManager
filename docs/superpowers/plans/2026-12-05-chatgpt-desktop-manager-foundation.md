@@ -100,7 +100,7 @@ dotnet build src/ChatGPTDesktopManager.sln
 - [ ] **步骤 1：** 写测试：NavigateCommand 被调用后更新 CurrentSection 并调用导航服务一次；选择同一节不产生重复导航。
 - [ ] **步骤 2：** 运行 App.Tests，确认测试因 ShellViewModel 或导航服务未定义而失败。
 - [ ] **步骤 3：** 实现 ViewModel 与导航契约；用 CommunityToolkit.Mvvm 提供通知和命令，不把页面生命周期或系统调用塞进 ViewModel。
-- [ ] **步骤 4：** 将 ShellPage 实现为 Fluent 2 / Windows 设置风格 NavigationView；页面只在首次导航时创建。测试通过后运行桌面应用，确认键盘导航、浅/深色主题与屏幕阅读器名称可用。
+- [x] **步骤 4：** 将 ShellPage 实现为 Fluent 2 / Windows 设置风格 NavigationView；页面只在首次导航时创建。测试通过后运行桌面应用，确认键盘导航、浅/深色主题与屏幕阅读器名称可用。见[平台验证记录](../../decisions/0001-platform-target-and-packaging.md#evidence-and-open-checks)。
 - [ ] **步骤 5：** 运行 App.Tests 与解决方案构建；提交外壳。
 
 ### 任务 4：统一诊断日志与隐私边界

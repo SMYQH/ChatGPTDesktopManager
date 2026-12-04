@@ -22,6 +22,8 @@ A separate unpackaged WinUI probe using the same source constructed the shell an
 
 A focused unpackaged probe verified the native update-policy switch's localized label and UI Automation toggle pattern. It exercised pending approval, cancellation, conflict, and restoration through simulated policy commands. It left the actual system policy untouched.
 
+An isolated x64 WinUI probe opened Diagnostics with Enter on the focused navigation item and moved from Import theme to Import wallpaper with Tab. The navigation pane expanded at the wide window size and collapsed at 540 effective pixels, where Enter on the menu button opened it again. Appearance cards changed brushes between light and dark. UI Automation exposed the six navigation items, the import controls, the theme list and the update schedule. Resource lookups verified the localized schedule, theme list and wallpaper preview labels in English and Simplified Chinese. The probe used the unpackaged shell. The Narrator walkthrough remains open. [WinUI NavigationView behavior](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/navigationview#adaptive-behavior)
+
 Outstanding runtime checks include standard-user installation and removal, ordinary launch, URI activation, scheduled notification delivery and opening, and UAC on a Windows dev machine with a supported registration path. Native ARM64 execution also needs an ARM64 host. No policy file was modified during the spike.
 
 ## Sources
