@@ -15,6 +15,12 @@ public sealed partial class DiagnosticsPage : Page
             if (args.PropertyName != nameof(ViewModel.CopyStatus))
                 return;
 
+            if (ViewModel.CopyStatus == DiagnosticCopyStatus.None)
+            {
+                CopyFeedback.IsOpen = false;
+                return;
+            }
+
             CopyFeedback.Severity = ViewModel.CopyStatus switch
             {
                 DiagnosticCopyStatus.Failed => InfoBarSeverity.Error,

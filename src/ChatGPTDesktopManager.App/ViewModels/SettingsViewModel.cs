@@ -2,13 +2,14 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using ChatGPTDesktopManager.App.Services;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Updates;
 using ChatGPTDesktopManager.Windows.Packages;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace ChatGPTDesktopManager.App.ViewModels;
 
-public sealed class SettingsViewModel(ManagerUpdateCoordinator manager) : ObservableObject
+public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnosticLog? diagnostics = null) : ObservableObject
 {
     private bool _busy;
     private string _cacheDirectory = "";
@@ -49,14 +50,15 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager) : Observ
             : Strings.Get("SettingsManager" + result.Status);
         if (result.Status == ManagerUpdateStatus.Available)
             Release = result.Release!.ReleasePage;
-    }, () => ManagerMessage = Strings.Get("SettingsManagerFailed"));
+    }, () => ManagerMessage = Strings.Get("SettingsManagerFailed"), recordManagerCheck: true);
 
-    private async Task RunAsync(Func<Task> operation, Action onFailure)
+    private async Task RunAsync(Func<Task> operation, Action onFailure, bool recordManagerCheck = false)
     {
         if (IsBusy)
             return;
 
         IsBusy = true;
+        var outcome = "completed";
         try
         {
             await operation();
@@ -66,10 +68,13 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager) : Observ
             or KeyNotFoundException or InvalidOperationException)
         {
             onFailure();
+            outcome = "failed";
         }
         finally
         {
             IsBusy = false;
         }
+        if (recordManagerCheck)
+            await AppActivityLog.RecordAsync(diagnostics, "updates", "manager-check-" + outcome);
     }
 }

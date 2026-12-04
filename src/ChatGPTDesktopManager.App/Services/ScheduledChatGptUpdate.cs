@@ -15,6 +15,7 @@ internal static class ScheduledChatGptUpdate
         if (!UpdateSettings.CanSchedule())
             return 1;
 
+        string? activity = null;
         try
         {
             using var operation = UpdateSettings.Store.AcquirePackageOperation();
@@ -22,28 +23,43 @@ internal static class ScheduledChatGptUpdate
             if (preferences.ChatGptMode == ChatGptUpdateMode.Manual)
                 return 0;
 
+            activity = "scheduled-failed";
             var coordinator = new WindowsPackageServices().CreateCoordinator(preferences.Downloads.CacheDirectory,
                 preferences.Downloads.ResumeAfterRestart);
             var current = await coordinator.CheckAsync(cancellationToken).ConfigureAwait(false);
             if (current.Failure != ChatGptReleaseCheckFailure.None)
                 return 1;
             if (current.Installed is null || !current.CanInstall || current.Available is not { } release)
+            {
+                activity = "scheduled-no-update";
                 return 0;
+            }
 
             if (preferences.ChatGptMode == ChatGptUpdateMode.NotifyDaily
                 || !(await ChatGptProcesses.ReadAsync(cancellationToken).ConfigureAwait(false)).HasExited)
+            {
+                activity = "scheduled-deferred";
                 return Show("ScheduledUpdateAvailable");
+            }
 
             var result = await coordinator.InstallAsync(release, NoProgress.Instance, cancellationToken,
                 async token => (await ChatGptProcesses.ReadAsync(token).ConfigureAwait(false)).HasExited)
                 .ConfigureAwait(false);
-            return Show(result is PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent
-                ? "ScheduledUpdateInstalled" : "ScheduledUpdateAvailable");
+            var installed = result is PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent;
+            activity = installed ? "scheduled-installed" : result == PackageOperationStatus.Busy
+                ? "scheduled-deferred" : "scheduled-failed";
+            return Show(installed ? "ScheduledUpdateInstalled" : "ScheduledUpdateAvailable");
         }
         catch (Exception error) when (error is IOException or InvalidDataException or HttpRequestException or COMException
             or UnauthorizedAccessException or OperationCanceledException)
         {
+            activity ??= "scheduled-failed";
             return 1;
+        }
+        finally
+        {
+            if (activity is not null)
+                await AppActivityLog.RecordAsync("updates", activity).ConfigureAwait(false);
         }
     }
 

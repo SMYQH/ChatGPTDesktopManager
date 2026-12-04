@@ -127,7 +127,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                     var settings = await store.ReadAsync(token).ConfigureAwait(false);
                     return services.CreateCoordinator(settings.Downloads.CacheDirectory, settings.Downloads.ResumeAfterRestart);
                 }, store.AcquirePackageOperation, services.CreateUninstall(),
-                    token => WindowsPackageServices.ReadEnvironmentAsync(store, token));
+                    token => WindowsPackageServices.ReadEnvironmentAsync(store, token), AppActivityLog.Log);
             }
             if (section == ShellSection.Install)
                 return new InstallPage(_installViewModel, showRemoval: true);
@@ -141,7 +141,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             var updates = new StackPanel { Spacing = 24 };
             updates.Children.Add(new InstallPage(_installViewModel, showRemoval: false));
             updates.Children.Add(new UpdateSchedulePage());
-            updates.Children.Add(new ManagedUpdatePolicyPage(new ManagedUpdatePolicyViewModel(policy)));
+            updates.Children.Add(new ManagedUpdatePolicyPage(new ManagedUpdatePolicyViewModel(policy, AppActivityLog.Log)));
             return updates;
         }
 
@@ -153,7 +153,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             var library = new ThemeLibrary(importer, new LocalThemeStore(directory, importer));
             _renderer ??= new WindowsChatGptRendererSession(AppDataDirectory);
             var session = new ThemeApplicationService(_renderer);
-            var model = new AppearanceViewModel(library, session);
+            var model = new AppearanceViewModel(library, session, AppActivityLog.Log);
             session.ConnectionLost += (_, _) => DispatcherQueue.TryEnqueue(model.ReportConnectionLost);
             model.PropertyChanged += (_, args) =>
             {
@@ -173,7 +173,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             var package = global::Windows.ApplicationModel.Package.Current.Id.Version;
             var version = new Version(package.Major, package.Minor, package.Build, package.Revision);
             var manager = new ManagerUpdateCoordinator(new GitHubManagerReleaseCatalog(), version);
-            return new SettingsPage(new SettingsViewModel(manager), () =>
+            return new SettingsPage(new SettingsViewModel(manager, AppActivityLog.Log), () =>
                 Navigation.SelectedItem = Navigation.MenuItems[(int)ShellSection.Diagnostics]);
         }
 

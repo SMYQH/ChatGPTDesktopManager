@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using ChatGPTDesktopManager.App.Services;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Application.Updates;
 using ChatGPTDesktopManager.Core.Packages;
@@ -13,6 +15,7 @@ public sealed class InstallViewModel : ObservableObject
     private readonly Func<IDisposable> _acquireOperation;
     private readonly UninstallChatGpt _uninstall;
     private readonly Func<CancellationToken, Task<PackageEnvironment>>? _readEnvironment;
+    private readonly IDiagnosticLog? _diagnostics;
     private ChatGptReleaseStatus? _release;
     private PackageEnvironment? _environment;
     private CancellationToken _activeOperation;
@@ -25,12 +28,13 @@ public sealed class InstallViewModel : ObservableObject
 
     public InstallViewModel(Func<CancellationToken, Task<ChatGptUpdateCoordinator>> createCoordinator,
         Func<IDisposable> acquireOperation, UninstallChatGpt uninstall,
-        Func<CancellationToken, Task<PackageEnvironment>>? readEnvironment = null)
+        Func<CancellationToken, Task<PackageEnvironment>>? readEnvironment = null, IDiagnosticLog? diagnostics = null)
     {
         _createCoordinator = createCoordinator;
         _acquireOperation = acquireOperation;
         _uninstall = uninstall;
         _readEnvironment = readEnvironment;
+        _diagnostics = diagnostics;
         CheckCommand = new AsyncRelayCommand(CheckAsync, () => !IsBusy);
         InstallCommand = new AsyncRelayCommand(InstallAsync, () => !IsBusy && _release?.CanInstall == true);
         StopCommand = new RelayCommand(Stop, CanStop);
@@ -92,17 +96,18 @@ public sealed class InstallViewModel : ObservableObject
         if (IsBusy || !IsInstalled)
             return;
 
-        await RunAsync(async () =>
+        await RunAsync("remove", async () =>
         {
             using var operation = await Task.Run(_acquireOperation);
             var result = await _uninstall.ExecuteAsync(removeData, confirmed, CancellationToken.None);
             if (result == PackageOperationStatus.Completed)
                 SetRelease(_release is null ? null : _release with { Installed = null });
             StatusKey = "Package" + result;
+            return GetOutcome(result);
         }, CancellationToken.None);
     }
 
-    private Task CheckAsync(CancellationToken cancellationToken) => RunAsync(async () =>
+    private Task CheckAsync(CancellationToken cancellationToken) => RunAsync("check", async () =>
     {
         StatusKey = "InstallChecking";
         if (_readEnvironment is not null)
@@ -115,7 +120,7 @@ public sealed class InstallViewModel : ObservableObject
                 SetRelease(null);
                 StatusKey = environment.WindowsSupported
                     ? "InstallArchitectureUnsupported" : "InstallWindowsVersionUnsupported";
-                return;
+                return "failed";
             }
         }
 
@@ -132,12 +137,13 @@ public sealed class InstallViewModel : ObservableObject
             _ when release.Available is null => "InstallNoRelease",
             _ => "PackageAlreadyCurrent"
         };
+        return release.Failure == ChatGptReleaseCheckFailure.None ? "completed" : "failed";
     }, cancellationToken);
 
-    private Task InstallAsync(CancellationToken cancellationToken) => RunAsync(async () =>
+    private Task InstallAsync(CancellationToken cancellationToken) => RunAsync("deploy", async () =>
     {
         if (_release?.Available is not { } release)
-            return;
+            return "failed";
         IsDownloadPaused = false;
         StatusKey = "InstallWorking";
         Percent = 0;
@@ -155,9 +161,9 @@ public sealed class InstallViewModel : ObservableObject
         if (result is PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent)
             SetRelease(_release with { Installed = release.Version });
         if (result == PackageOperationStatus.Cancelled)
-            ReportStopped();
-        else
-            StatusKey = "Package" + result;
+            return ReportStopped();
+        StatusKey = "Package" + result;
+        return GetOutcome(result);
     }, cancellationToken);
 
     private bool CanStop() =>
@@ -173,34 +179,40 @@ public sealed class InstallViewModel : ObservableObject
         StopCommand.NotifyCanExecuteChanged();
     }
 
-    private void ReportStopped()
+    private string ReportStopped()
     {
         if (_pauseRequested)
             IsDownloadPaused = true;
         StatusKey = _pauseRequested ? "InstallPaused" : "PackageCancelled";
+        return _pauseRequested ? "paused" : "cancelled";
     }
 
-    private async Task RunAsync(Func<Task> operation, CancellationToken cancellationToken)
+    private async Task RunAsync(string action, Func<Task<string>> operation, CancellationToken cancellationToken)
     {
         if (IsBusy)
             return;
         _activeOperation = cancellationToken;
         _pauseRequested = false;
         IsBusy = true;
+        string outcome;
         try
         {
-            await operation();
+            outcome = await operation();
         }
         catch (OperationCanceledException)
         {
             if (cancellationToken.IsCancellationRequested)
-                ReportStopped();
+                outcome = ReportStopped();
             else
+            {
                 StatusKey = "InstallTimeout";
+                outcome = "failed";
+            }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or HttpRequestException or COMException or UnauthorizedAccessException)
         {
             StatusKey = "PackageFailed";
+            outcome = "failed";
         }
         finally
         {
@@ -208,7 +220,15 @@ public sealed class InstallViewModel : ObservableObject
             CanPauseDownload = false;
             IsBusy = false;
         }
+        await AppActivityLog.RecordAsync(_diagnostics, "install", action + "-" + outcome);
     }
+
+    private static string GetOutcome(PackageOperationStatus result) => result switch
+    {
+        PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent or PackageOperationStatus.NotInstalled => "completed",
+        PackageOperationStatus.Cancelled => "cancelled",
+        _ => "failed"
+    };
 
     private void SetRelease(ChatGptReleaseStatus? release)
     {

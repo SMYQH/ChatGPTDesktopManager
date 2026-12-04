@@ -134,3 +134,9 @@ dotnet build src/ChatGPTDesktopManager.sln
 ## 计划内验证
 
 每个任务只执行其明确列出的测试和构建；基础阶段不做性能基准。x64/ARM64 构建和 UI 手工检查必须记录在阶段验收中。
+
+## Diagnostics verification
+
+Diagnostics records allowlisted outcomes for package checks, pause, deployment and removal, manager release checks, update schedules and scheduled runs, local update-policy changes, and appearance sessions. Logs store only the timestamp, feature, and approved event name. The running manager and the scheduled process coordinate appends, rotation, and export through an exclusive file lock. The concurrent-writer test verified interleaved writes through two instances against a temporary log.
+
+An isolated x64 WinUI test used a temporary log and a simulated clipboard. Invoking Copy diagnostics exported only the approved records, discarded a fixture with a free-text field, showed localized failure feedback, and renewed the success message after a repeated copy. The Windows clipboard and installed scheduled task still need runtime verification.

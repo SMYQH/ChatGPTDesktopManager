@@ -15,6 +15,7 @@ public sealed class DiagnosticsViewModel : ObservableObject
     {
         CopyLogCommand = new AsyncRelayCommand(async cancellationToken =>
         {
+            CopyStatus = DiagnosticCopyStatus.None;
             try
             {
                 var export = await log.ExportSanitizedAsync(cancellationToken);

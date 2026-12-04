@@ -7,6 +7,7 @@ namespace ChatGPTDesktopManager.Windows.Diagnostics;
 public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
 {
     private const int MaxFileBytes = 128 * 1024;
+    private const int SharingViolation = unchecked((int)0x80070020);
     private readonly string _directory = Path.GetFullPath(directory);
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -21,6 +22,7 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
             try
             {
                 Directory.CreateDirectory(_directory);
+                using var access = await AcquireFileAccessAsync(cancellationToken).ConfigureAwait(false);
                 var current = Path.Combine(_directory, "activity.log");
                 var line = Format(entry.Timestamp, entry.Feature, entry.EventName) + "\n";
 
@@ -42,6 +44,10 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                if (!Directory.Exists(_directory))
+                    return "";
+
+                using var access = await AcquireFileAccessAsync(cancellationToken).ConfigureAwait(false);
                 var export = new StringBuilder();
                 foreach (var name in new[] { "activity.previous.log", "activity.log" })
                 {
@@ -75,6 +81,23 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
             }
         }, cancellationToken);
 
+    private async Task<FileStream> AcquireFileAccessAsync(CancellationToken cancellationToken)
+    {
+        var path = Path.Combine(_directory, "activity.lock");
+        for (var retry = 0; ; retry++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException error) when (error.HResult == SharingViolation && retry < 20)
+            {
+                await Task.Delay(25, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
     private static string Format(DateTimeOffset timestamp, string feature, string name) =>
         string.Create(CultureInfo.InvariantCulture, $"{timestamp:O}\t{feature}\t{name}");
 
@@ -84,6 +107,14 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
             ("app", "started") => true,
             ("install" or "updates" or "policy" or "appearance" or "community",
                 "started" or "completed" or "cancelled" or "failed") => true,
+            ("install", "check-completed" or "check-failed" or "check-cancelled"
+                or "deploy-completed" or "deploy-failed" or "deploy-cancelled" or "deploy-paused"
+                or "remove-completed" or "remove-failed" or "remove-cancelled") => true,
+            ("policy", "disable-completed" or "disable-failed" or "disable-cancelled"
+                or "restore-completed" or "restore-failed" or "restore-cancelled") => true,
+            ("updates", "manager-check-completed" or "manager-check-failed"
+                or "schedule-save-completed" or "schedule-save-failed" or "notification-registration-failed"
+                or "scheduled-no-update" or "scheduled-deferred" or "scheduled-installed" or "scheduled-failed") => true,
             _ => false
         };
 }

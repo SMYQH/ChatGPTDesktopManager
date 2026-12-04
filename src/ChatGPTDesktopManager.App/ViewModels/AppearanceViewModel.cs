@@ -1,11 +1,13 @@
 using ChatGPTDesktopManager.App.Services;
 using ChatGPTDesktopManager.Application.Appearance;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Core.Appearance;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace ChatGPTDesktopManager.App.ViewModels;
 
-public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationService? session = null) : ObservableObject
+public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationService? session = null,
+    IDiagnosticLog? diagnostics = null) : ObservableObject
 {
     private IReadOnlyList<ThemeManifest> _themes = [];
     private ThemeManifest? _selected;
@@ -84,10 +86,12 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             return;
 
         IsBusy = true;
+        string outcome;
         try
         {
             StatusKey = await action(session);
-            await AppActivityLog.RecordAsync("appearance", StatusKey is "ThemeUnavailable" or "ThemeChangeFailed" ? "failed" : "completed");
+            outcome = StatusKey is "ThemeStarted" or "ThemeApplied" or "ThemePaused" or "ThemeRestored"
+                ? "completed" : "failed";
         }
         finally
         {
@@ -95,6 +99,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             OnPropertyChanged(nameof(PortStatus));
             OnPropertyChanged(nameof(SessionState));
         }
+        await AppActivityLog.RecordAsync(diagnostics, "appearance", outcome);
     }
 
     public async Task RefreshAsync(CancellationToken cancellationToken)

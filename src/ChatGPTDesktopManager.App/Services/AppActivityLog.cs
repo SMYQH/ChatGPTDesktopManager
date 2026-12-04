@@ -7,11 +7,16 @@ internal static class AppActivityLog
 {
     public static IDiagnosticLog Log { get; } = new LocalDiagnosticLog(Path.Combine(UpdateSettings.DataDirectory, "Diagnostics"));
 
-    public static async Task RecordAsync(string feature, string activity)
+    public static Task RecordAsync(string feature, string activity) => RecordAsync(Log, feature, activity);
+
+    public static async Task RecordAsync(IDiagnosticLog? log, string feature, string activity)
     {
+        if (log is null)
+            return;
+
         try
         {
-            await Log.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, feature, activity), CancellationToken.None)
+            await log.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, feature, activity), CancellationToken.None)
                 .ConfigureAwait(false);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

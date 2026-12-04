@@ -1,5 +1,6 @@
 using System.Net.Http;
 using ChatGPTDesktopManager.App.ViewModels;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Application.Updates;
 using ChatGPTDesktopManager.Core.Packages;
@@ -8,6 +9,33 @@ namespace ChatGPTDesktopManager.App.Tests;
 
 public sealed class InstallViewModelTests
 {
+    [Fact]
+    public async Task Records_package_workflow_outcomes_without_catalog_details()
+    {
+        var packages = new PackageWorkflow(false)
+        {
+            CatalogError = new HttpRequestException("https://example.invalid/?token=private"),
+            InstalledVersion = new Version(26, 11, 1, 0)
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, packages, "cache");
+        var log = new RecordingLog();
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator),
+            () => new MemoryStream(), new UninstallChatGpt(packages), diagnostics: log);
+
+        await model.CheckCommand.ExecuteAsync(null);
+        packages.CatalogError = null;
+        await model.CheckCommand.ExecuteAsync(null);
+        await model.UninstallAsync(removeData: true, confirmed: false);
+
+        Assert.Equal(["check-failed", "check-completed", "remove-cancelled"], log.Entries.Select(entry => entry.EventName));
+        Assert.All(log.Entries, entry =>
+        {
+            Assert.Equal("install", entry.Feature);
+            Assert.Null(entry.SafeSummary);
+        });
+    }
+
     [Theory]
     [InlineData(true, true, "InstallSourceUnreachable")]
     [InlineData(false, true, "InstallWindowsVersionUnsupported")]
@@ -155,5 +183,18 @@ public sealed class InstallViewModelTests
 
         public Task<PackageOperationStatus> UninstallAsync(bool removeAppData, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class RecordingLog : IDiagnosticLog
+    {
+        public List<DiagnosticEvent> Entries { get; } = [];
+
+        public Task WriteAsync(DiagnosticEvent entry, CancellationToken cancellationToken)
+        {
+            Entries.Add(entry);
+            return Task.CompletedTask;
+        }
+
+        public Task<string> ExportSanitizedAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

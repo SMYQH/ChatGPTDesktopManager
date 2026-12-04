@@ -47,6 +47,7 @@ public sealed partial class UpdateSchedulePage : Page
             return;
 
         SetEnabled(false);
+        var outcome = "completed";
         try
         {
             await UpdateSettings.SaveModeAsync(_choices[Mode.SelectedIndex], CancellationToken.None);
@@ -56,11 +57,13 @@ public sealed partial class UpdateSchedulePage : Page
             or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
         {
             Status.Text = Strings.Get("ScheduleFailed");
+            outcome = "failed";
         }
         finally
         {
             SetEnabled(true);
         }
+        await AppActivityLog.RecordAsync("updates", "schedule-save-" + outcome);
     }
 
     private void SetEnabled(bool enabled) => Mode.IsEnabled = Save.IsEnabled = enabled && _canSchedule;

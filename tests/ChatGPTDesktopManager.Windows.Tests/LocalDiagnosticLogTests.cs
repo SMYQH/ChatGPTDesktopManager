@@ -6,6 +6,36 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 public sealed class LocalDiagnosticLogTests
 {
     [Fact]
+    public async Task Concurrent_instances_keep_only_approved_operation_outcomes()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Path.Combine(Path.GetTempPath(), "desktop-manager-log-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var main = new LocalDiagnosticLog(directory);
+            var scheduled = new LocalDiagnosticLog(directory);
+            var timestamp = DateTimeOffset.UtcNow;
+            var operations = Enumerable.Range(0, 20).SelectMany(offset => new[]
+            {
+                main.WriteAsync(new DiagnosticEvent(timestamp.AddSeconds(offset), "install", "check-completed"), token),
+                scheduled.WriteAsync(new DiagnosticEvent(timestamp.AddSeconds(offset), "updates", "scheduled-deferred"), token)
+            });
+            await Task.WhenAll(operations);
+            await main.WriteAsync(new DiagnosticEvent(timestamp, "install", "check-private-token"), token);
+
+            var lines = (await main.ExportSanitizedAsync(token)).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(20, lines.Count(line => line.EndsWith("\tinstall\tcheck-completed", StringComparison.Ordinal)));
+            Assert.Equal(20, lines.Count(line => line.EndsWith("\tupdates\tscheduled-deferred", StringComparison.Ordinal)));
+            Assert.Equal(40, lines.Length);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Persists_diagnostic_metadata_without_untrusted_text()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
