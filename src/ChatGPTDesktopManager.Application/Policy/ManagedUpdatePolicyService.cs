@@ -9,11 +9,11 @@ public sealed class ManagedUpdatePolicyService(
 
     public UpdatePolicyStatus Status { get; private set; }
     public ManagedPolicyOutcome? LastOutcome { get; private set; }
+    public bool? IsLocallyDisabled { get; private set; }
 
     public async Task<UpdatePolicyStatus> ReadAsync(CancellationToken cancellationToken)
     {
-        var enabled = await commands.GetLocalSettingAsync(cancellationToken).ConfigureAwait(false);
-        if (enabled == false)
+        if (await ReadLocalDisableAsync(cancellationToken).ConfigureAwait(false))
         {
             if (Status is not (UpdatePolicyStatus.PendingRestart
                 or UpdatePolicyStatus.EffectiveConfirmed or UpdatePolicyStatus.Overridden))
@@ -35,13 +35,15 @@ public sealed class ManagedUpdatePolicyService(
         LastOutcome = await commands.RunAsync(ManagedPolicyOperation.Disable, cancellationToken).ConfigureAwait(false);
         if (LastOutcome == ManagedPolicyOutcome.Changed)
         {
+            IsLocallyDisabled = true;
             _appliedAt = clock.GetUtcNow();
             Status = UpdatePolicyStatus.PendingRestart;
             return Status;
         }
-        if (LastOutcome == ManagedPolicyOutcome.Unchanged)
+        if (LastOutcome is ManagedPolicyOutcome.Unchanged or ManagedPolicyOutcome.Cancelled)
             return await ReadAsync(cancellationToken).ConfigureAwait(false);
-        return LastOutcome == ManagedPolicyOutcome.Cancelled ? Status : Status = UpdatePolicyStatus.Failed;
+        await ReadLocalDisableAsync(cancellationToken).ConfigureAwait(false);
+        return Status = UpdatePolicyStatus.Failed;
     }
 
     public async Task<UpdatePolicyStatus> RestoreAsync(CancellationToken cancellationToken)
@@ -53,12 +55,15 @@ public sealed class ManagedUpdatePolicyService(
             Status = UpdatePolicyStatus.Unmanaged;
             return await ReadAsync(cancellationToken).ConfigureAwait(false);
         }
-        return LastOutcome == ManagedPolicyOutcome.Cancelled ? Status : Status = UpdatePolicyStatus.Failed;
+        if (LastOutcome == ManagedPolicyOutcome.Cancelled)
+            return await ReadAsync(cancellationToken).ConfigureAwait(false);
+        await ReadLocalDisableAsync(cancellationToken).ConfigureAwait(false);
+        return Status = UpdatePolicyStatus.Failed;
     }
 
     public async Task<UpdatePolicyStatus> ConfirmAsync(bool managedShown, CancellationToken cancellationToken)
     {
-        if (await commands.GetLocalSettingAsync(cancellationToken).ConfigureAwait(false) != false)
+        if (!await ReadLocalDisableAsync(cancellationToken).ConfigureAwait(false))
             return await ReadAsync(cancellationToken).ConfigureAwait(false);
         if (_appliedAt is not { } appliedAt)
             return Status;
@@ -66,5 +71,13 @@ public sealed class ManagedUpdatePolicyService(
             return Status = UpdatePolicyStatus.PendingRestart;
 
         return Status = managedShown ? UpdatePolicyStatus.EffectiveConfirmed : UpdatePolicyStatus.Overridden;
+    }
+
+    private async Task<bool> ReadLocalDisableAsync(CancellationToken cancellationToken)
+    {
+        IsLocallyDisabled = null;
+        var disabled = await commands.GetLocalSettingAsync(cancellationToken).ConfigureAwait(false) == false;
+        IsLocallyDisabled = disabled;
+        return disabled;
     }
 }

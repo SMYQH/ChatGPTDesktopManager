@@ -20,6 +20,8 @@ The x64 host is Windows 10 IoT Enterprise LTSC 2021 (19044). Its AppX service re
 
 A separate unpackaged WinUI probe using the same source constructed the shell and navigated Home, Install, Updates, Appearance, and Diagnostics. Windows resolved resources for both `en-US` and `zh-Hans`. Settings needs package identity to display the installed version. The probe did not exercise Settings, accessibility, or package activation.
 
+A focused unpackaged probe verified the native update-policy switch's localized label and UI Automation toggle pattern. It exercised pending approval, cancellation, conflict, and restoration through simulated policy commands. It left the actual system policy untouched.
+
 Outstanding runtime checks include standard-user installation and removal, ordinary launch, URI activation, scheduled notification delivery and opening, and UAC on a Windows dev machine with a supported registration path. Native ARM64 execution also needs an ARM64 host. No policy file was modified during the spike.
 
 ## Sources
@@ -31,4 +33,5 @@ Outstanding runtime checks include standard-user installation and removal, ordin
 - [MSIX capabilities and supported platforms](https://learn.microsoft.com/windows/msix/supported-platforms)
 - [URI activation](https://learn.microsoft.com/windows/apps/develop/launch/handle-uri-activation)
 - [App notifications with the Windows App SDK](https://learn.microsoft.com/windows/apps/develop/notifications/app-notifications/app-notifications-quickstart)
+- [WinUI toggle switch](https://learn.microsoft.com/windows/apps/design/controls/toggles)
 - [Sign an MSIX package](https://learn.microsoft.com/windows/msix/package/signing-package-overview)

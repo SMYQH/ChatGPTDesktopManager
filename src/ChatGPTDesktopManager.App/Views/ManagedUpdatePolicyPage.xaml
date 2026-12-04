@@ -6,11 +6,11 @@
         <TextBlock x:Uid="PolicyTitle" Style="{StaticResource SubtitleTextBlockStyle}"
                    AutomationProperties.HeadingLevel="2" />
         <TextBlock x:Uid="PolicyDescription" TextWrapping="Wrap" />
+        <ToggleSwitch x:Name="DisableUpdates" x:Uid="PolicyToggle" Toggled="OnPolicyToggled"
+                      IsEnabled="False" />
         <TextBlock x:Name="PolicyStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-        <StackPanel x:Name="PolicyActions" Spacing="8">
-            <Button x:Uid="PolicyRefresh" Command="{x:Bind ViewModel.RefreshCommand}" />
-            <Button x:Uid="PolicyDisable" Command="{x:Bind ViewModel.DisableCommand}" />
-            <Button x:Uid="PolicyRestore" Command="{x:Bind ViewModel.RestoreCommand}" />
+        <StackPanel Spacing="8">
+            <Button x:Name="RefreshButton" x:Uid="PolicyRefresh" Command="{x:Bind ViewModel.RefreshCommand}" />
             <Button x:Name="ManagedPresent" x:Uid="PolicyManagedPresent" Click="OnManagedPresent" />
             <Button x:Name="ManagedAbsent" x:Uid="PolicyManagedAbsent" Click="OnManagedAbsent" />
         </StackPanel>

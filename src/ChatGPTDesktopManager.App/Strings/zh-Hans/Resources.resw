@@ -43,10 +43,11 @@
   <data name="PackageUninstallTitle" xml:space="preserve"><value>卸载 ChatGPT</value></data>
   <data name="PackageUninstallMessage" xml:space="preserve"><value>卸载时保留本地数据。如果 Windows 无法保留数据，ChatGPT 将保持安装。</value></data>
   <data name="PolicyTitle.Text" xml:space="preserve"><value>ChatGPT 应用内更新</value></data>
-  <data name="PolicyDescription.Text" xml:space="preserve"><value>修改本机更新策略需要管理员批准。其他工具仍可更新 ChatGPT。请及时安装安全更新。</value></data>
+  <data name="PolicyDescription.Text" xml:space="preserve"><value>更改需要管理员批准。关闭此开关可恢复管理器保存的原策略。其他工具仍可更新 ChatGPT。请及时安装安全更新。</value></data>
   <data name="PolicyRefresh.Content" xml:space="preserve"><value>读取本机策略</value></data>
-  <data name="PolicyDisable.Content" xml:space="preserve"><value>关闭应用内更新</value></data>
-  <data name="PolicyRestore.Content" xml:space="preserve"><value>恢复之前的策略</value></data>
+  <data name="PolicyToggle.Header" xml:space="preserve"><value>关闭应用内更新</value></data>
+  <data name="PolicyToggle.OnContent" xml:space="preserve"><value>本机策略已阻止更新</value></data>
+  <data name="PolicyToggle.OffContent" xml:space="preserve"><value>本机未阻止更新</value></data>
   <data name="PolicyManagedPresent.Content" xml:space="preserve"><value>显示「受管理」</value></data>
   <data name="PolicyManagedAbsent.Content" xml:space="preserve"><value>未显示「受管理」</value></data>
   <data name="PolicyUnknown" xml:space="preserve"><value>读取策略以查看本机设置。</value></data>

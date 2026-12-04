@@ -6,39 +6,48 @@ namespace ChatGPTDesktopManager.App.ViewModels;
 
 public sealed class ManagedUpdatePolicyViewModel : ObservableObject
 {
+    private readonly ManagedUpdatePolicyService _service;
     private bool _busy;
+    private bool? _isLocallyDisabled;
     private string _statusKey = "PolicyUnknown";
 
     public ManagedUpdatePolicyViewModel(ManagedUpdatePolicyService service)
     {
+        _service = service;
         RefreshCommand = new AsyncRelayCommand(() => RunAsync(() => service.ReadAsync(CancellationToken.None)));
-        DisableCommand = new AsyncRelayCommand(() => RunAsync(() => service.DisableAsync(CancellationToken.None), true));
-        RestoreCommand = new AsyncRelayCommand(() => RunAsync(() => service.RestoreAsync(CancellationToken.None), true));
+        DisableCommand = new AsyncRelayCommand(() => RunAsync(() => service.DisableAsync(CancellationToken.None), true),
+            () => !IsBusy && IsLocallyDisabled is false);
+        RestoreCommand = new AsyncRelayCommand(() => RunAsync(() => service.RestoreAsync(CancellationToken.None), true),
+            () => !IsBusy && IsLocallyDisabled is true);
         ConfirmManagedCommand = new AsyncRelayCommand<bool?>(managed =>
             RunAsync(() => service.ConfirmAsync(managed is true, CancellationToken.None)),
             _ => service.Status is UpdatePolicyStatus.PendingRestart or UpdatePolicyStatus.Overridden);
+    }
 
-        async Task RunAsync(Func<Task<UpdatePolicyStatus>> operation, bool includeOutcome = false)
+    private async Task RunAsync(Func<Task<UpdatePolicyStatus>> operation, bool includeOutcome = false)
+    {
+        if (IsBusy)
+            return;
+        IsBusy = true;
+        try
         {
-            if (IsBusy)
-                return;
-            IsBusy = true;
-            try
-            {
-                var status = await operation();
-                StatusKey = includeOutcome && service.LastOutcome is { } outcome
-                    && outcome is not (ManagedPolicyOutcome.Changed or ManagedPolicyOutcome.Unchanged)
-                    ? "PolicyOutcome" + outcome : "Policy" + status;
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-            {
-                StatusKey = "PolicyFailed";
-            }
-            finally
-            {
-                IsBusy = false;
-                ConfirmManagedCommand?.NotifyCanExecuteChanged();
-            }
+            var status = await operation();
+            IsLocallyDisabled = _service.IsLocallyDisabled;
+            StatusKey = includeOutcome && _service.LastOutcome is { } outcome
+                && outcome is not (ManagedPolicyOutcome.Changed or ManagedPolicyOutcome.Unchanged)
+                ? "PolicyOutcome" + outcome : "Policy" + status;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            IsLocallyDisabled = null;
+            StatusKey = "PolicyFailed";
+        }
+        finally
+        {
+            IsBusy = false;
+            DisableCommand.NotifyCanExecuteChanged();
+            RestoreCommand.NotifyCanExecuteChanged();
+            ConfirmManagedCommand.NotifyCanExecuteChanged();
         }
     }
 
@@ -46,6 +55,12 @@ public sealed class ManagedUpdatePolicyViewModel : ObservableObject
     public IAsyncRelayCommand DisableCommand { get; }
     public IAsyncRelayCommand RestoreCommand { get; }
     public IAsyncRelayCommand<bool?> ConfirmManagedCommand { get; }
+
+    public bool? IsLocallyDisabled
+    {
+        get => _isLocallyDisabled;
+        private set => SetProperty(ref _isLocallyDisabled, value);
+    }
 
     public bool IsBusy
     {

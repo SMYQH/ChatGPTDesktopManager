@@ -99,3 +99,9 @@
 - 编辑失败时源文件保持不变。
 - 恢复回原先值或原先未设置状态，且发现并发变更时不覆盖。
 - UAC 拒绝、云策略覆盖或用户未重启均不会被报告为成功。
+
+## Implementation checkpoint
+
+The native WinUI switch reflects the last verified local policy. Turning it on requests a local block. Turning it off restores the policy previously saved by this manager. The displayed state stays at the last verified value during approval. Tests and an isolated UI Automation probe verified that cancellation and conflicts leave the switch in the correct state. The probe verified both supported localizations and used simulated policy commands.
+
+Installed verification still requires a signed manager and a compatible ChatGPT test environment. Exercise UAC, verify that ChatGPT shows Managed after restart, and restore the original policy byte for byte. See the [platform decision](../../decisions/0001-platform-target-and-packaging.md).

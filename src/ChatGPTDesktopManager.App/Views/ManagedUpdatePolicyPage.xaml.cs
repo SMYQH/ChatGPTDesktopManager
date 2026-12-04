@@ -25,10 +25,22 @@ public sealed partial class ManagedUpdatePolicyPage : UserControl
     private void UpdateStatus()
     {
         PolicyStatus.Text = Strings.Get(ViewModel.StatusKey);
-        foreach (var action in PolicyActions.Children.OfType<Button>())
-            action.IsEnabled = !ViewModel.IsBusy;
+        DisableUpdates.IsOn = ViewModel.IsLocallyDisabled is true;
+        DisableUpdates.IsEnabled = !ViewModel.IsBusy && ViewModel.IsLocallyDisabled is not null;
+        RefreshButton.IsEnabled = !ViewModel.IsBusy;
         ManagedPresent.IsEnabled = !ViewModel.IsBusy && ViewModel.ConfirmManagedCommand.CanExecute(true);
         ManagedAbsent.IsEnabled = !ViewModel.IsBusy && ViewModel.ConfirmManagedCommand.CanExecute(false);
+    }
+
+    private async void OnPolicyToggled(object sender, RoutedEventArgs args)
+    {
+        if (ViewModel.IsLocallyDisabled is not bool current || DisableUpdates.IsOn == current)
+            return;
+
+        var command = DisableUpdates.IsOn ? ViewModel.DisableCommand : ViewModel.RestoreCommand;
+        DisableUpdates.IsOn = current;
+        if (command.CanExecute(null))
+            await command.ExecuteAsync(null);
     }
 
     private async void OnManagedPresent(object sender, RoutedEventArgs args)

@@ -43,10 +43,11 @@
   <data name="PackageUninstallTitle" xml:space="preserve"><value>Uninstall ChatGPT</value></data>
   <data name="PackageUninstallMessage" xml:space="preserve"><value>Uninstall while keeping local data. If Windows cannot preserve the data, ChatGPT stays installed.</value></data>
   <data name="PolicyTitle.Text" xml:space="preserve"><value>ChatGPT in-app updates</value></data>
-  <data name="PolicyDescription.Text" xml:space="preserve"><value>Change the local update policy with administrator approval. Other tools can still update ChatGPT. Install security updates promptly.</value></data>
+  <data name="PolicyDescription.Text" xml:space="preserve"><value>Changes need administrator approval. Turning the switch off restores the policy saved by this manager. Other tools can still update ChatGPT. Install security updates promptly.</value></data>
   <data name="PolicyRefresh.Content" xml:space="preserve"><value>Read local policy</value></data>
-  <data name="PolicyDisable.Content" xml:space="preserve"><value>Disable in-app updates</value></data>
-  <data name="PolicyRestore.Content" xml:space="preserve"><value>Restore previous policy</value></data>
+  <data name="PolicyToggle.Header" xml:space="preserve"><value>Disable in-app updates</value></data>
+  <data name="PolicyToggle.OnContent" xml:space="preserve"><value>Local policy blocks updates</value></data>
+  <data name="PolicyToggle.OffContent" xml:space="preserve"><value>No local block</value></data>
   <data name="PolicyManagedPresent.Content" xml:space="preserve"><value>Managed appears</value></data>
   <data name="PolicyManagedAbsent.Content" xml:space="preserve"><value>Managed does not appear</value></data>
   <data name="PolicyUnknown" xml:space="preserve"><value>Read the policy to see the local setting.</value></data>
