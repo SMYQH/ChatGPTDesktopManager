@@ -1,0 +1,109 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using ChatGPTDesktopManager.Core.Packages;
+using Microsoft.Win32.SafeHandles;
+
+namespace ChatGPTDesktopManager.Windows.Packages;
+
+public sealed record ChatGptProcessState(IReadOnlyList<DateTimeOffset> StartTimes, bool HasUnknownProcess)
+{
+    public bool HasExited => !HasUnknownProcess && StartTimes.Count == 0;
+}
+
+public static class ChatGptProcesses
+{
+    public static Task<ChatGptProcessState> ReadAsync(CancellationToken cancellationToken) =>
+        Task.Run(() => Read(cancellationToken), cancellationToken);
+
+    private static ChatGptProcessState Read(CancellationToken cancellationToken)
+    {
+        var times = new List<DateTimeOffset>();
+        var unknown = false;
+        var processes = Process.GetProcessesByName("ChatGPT");
+        try
+        {
+            foreach (var process in processes)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    using var handle = OpenProcess(0x1000, false, process.Id);
+                    if (handle.IsInvalid)
+                    {
+                        unknown |= !process.HasExited;
+                        continue;
+                    }
+
+                    var length = 256u;
+                    var family = new StringBuilder((int)length);
+                    var result = GetPackageFamilyName(handle, ref length, family);
+                    if (result == 15700) // APPMODEL_ERROR_NO_PACKAGE
+                        continue;
+                    if (result != 0)
+                    {
+                        unknown |= !process.HasExited;
+                        continue;
+                    }
+                    if (family.ToString() == PackageRelease.OfficialFamily)
+                        times.Add(process.StartTime);
+                }
+                catch (Win32Exception)
+                {
+                    unknown = true;
+                }
+                catch (InvalidOperationException)
+                {
+                    // The process already exited.
+                }
+            }
+        }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
+        return new ChatGptProcessState(times, unknown);
+    }
+
+    internal static bool IsSameOfficialProcess(int processId, DateTime started, string expectedPath)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            if (process.HasExited || process.StartTime.ToUniversalTime() != started)
+                return false;
+
+            using var handle = OpenProcess(0x1000, false, processId);
+            if (handle.IsInvalid)
+                return false;
+            var capacity = 256u;
+            var family = new StringBuilder((int)capacity);
+            if (GetPackageFamilyName(handle, ref capacity, family) != 0 || family.ToString() != PackageRelease.OfficialFamily)
+                return false;
+
+            capacity = 32768;
+            var path = new StringBuilder((int)capacity);
+            return QueryFullProcessImageNameW(handle, 0, path, ref capacity)
+                && string.Equals(path.ToString(), expectedPath, StringComparison.OrdinalIgnoreCase)
+                && !process.HasExited;
+        }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags,
+        StringBuilder executablePath, ref uint size);
+
+    [DllImport("kernel32.dll", SetLastError = true, ExactSpelling = true)]
+    private static extern SafeProcessHandle OpenProcess(uint access,
+        [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, int processId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetPackageFamilyName(SafeProcessHandle process, ref uint length, StringBuilder family);
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page x:Class="ChatGPTDesktopManager.App.Views.InstallPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Spacing="16">
+        <TextBlock x:Name="Summary" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Uid="PackageCheck" Command="{x:Bind ViewModel.CheckCommand}" />
+            <Button x:Uid="PackageInstall" Command="{x:Bind ViewModel.InstallCommand}"
+                    Style="{StaticResource AccentButtonStyle}" />
+            <Button x:Uid="PackageCancel" Command="{x:Bind ViewModel.CancelCommand}" />
+        </StackPanel>
+        <ProgressBar x:Uid="PackageProgress" x:Name="PackageProgress" Value="{x:Bind ViewModel.Percent, Mode=OneWay}"
+                     Visibility="Collapsed" />
+        <TextBlock x:Name="OperationStatus" TextWrapping="Wrap" />
+        <StackPanel x:Name="RemovalOptions" Spacing="8" Visibility="Collapsed">
+            <CheckBox x:Uid="PackageCleanup" x:Name="Cleanup" />
+            <Button x:Uid="PackageUninstall" x:Name="UninstallButton" Click="OnUninstall" />
+        </StackPanel>
+    </StackPanel>
+</Page>

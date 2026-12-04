@@ -1,0 +1,203 @@
+using ChatGPTDesktopManager.App.Navigation;
+using ChatGPTDesktopManager.App.Services;
+using ChatGPTDesktopManager.App.ViewModels;
+using ChatGPTDesktopManager.Application.Appearance;
+using ChatGPTDesktopManager.Application.Policy;
+using ChatGPTDesktopManager.Application.Updates;
+using ChatGPTDesktopManager.Core.Appearance;
+using ChatGPTDesktopManager.Windows.Appearance;
+using ChatGPTDesktopManager.Windows.Packages;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+
+namespace ChatGPTDesktopManager.App.Views;
+
+public sealed partial class ShellPage : Page, IAppNavigationService
+{
+    private readonly ShellViewModel _viewModel;
+    private readonly Microsoft.UI.WindowId _windowId;
+    private static string AppDataDirectory => UpdateSettings.DataDirectory;
+    private WindowsChatGptRendererSession? _renderer;
+    private InstallViewModel? _installViewModel;
+    private readonly Dictionary<ShellSection, UIElement> _pages = new();
+    private readonly TextBlock _header = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly InfoBar _themeNotice = new() { Severity = InfoBarSeverity.Warning, IsClosable = false };
+    public event Action<bool>? ThemeRiskChanged;
+    public bool ThemeRisk => File.Exists(Path.Combine(AppDataDirectory, "renderer-restart.pending"));
+
+    private readonly InfoBar _protocolNotice = new() { Severity = InfoBarSeverity.Informational };
+
+    public ShellPage(Microsoft.UI.WindowId windowId)
+    {
+        _viewModel = new ShellViewModel(this);
+        _windowId = windowId;
+        InitializeComponent();
+
+        _header.Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources["TitleTextBlockStyle"];
+        AutomationProperties.SetHeadingLevel(_header, AutomationHeadingLevel.Level1);
+        _protocolNotice.Title = Strings.Get("ProtocolReceived");
+        Body.Children.Add(_header);
+        Body.Children.Add(_protocolNotice);
+        _themeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
+        _themeNotice.Message = Strings.Get("ThemePortWarning.Text");
+        _themeNotice.IsOpen = ThemeRisk;
+        Body.Children.Add(_themeNotice);
+
+        foreach (var section in _viewModel.Sections)
+        {
+            var label = Strings.Get(section.ToString());
+            var item = new NavigationViewItem
+            {
+                Content = label,
+                Tag = section,
+                Icon = new SymbolIcon(GetSymbol(section))
+            };
+            AutomationProperties.SetName(item, label);
+            Navigation.MenuItems.Add(item);
+        }
+
+        Navigate(ShellSection.Home);
+        Navigation.SelectedItem = Navigation.MenuItems[0];
+    }
+
+    public bool CanClose()
+    {
+        if (_pages.GetValueOrDefault(ShellSection.Appearance) is AppearancePage current && current.ViewModel.IsBusy)
+            return false;
+        if (!ThemeRisk)
+            return true;
+
+        Navigation.SelectedItem = Navigation.MenuItems[(int)ShellSection.Appearance];
+        if (_pages.GetValueOrDefault(ShellSection.Appearance) is AppearancePage appearance)
+            appearance.RequireRestoreBeforeExit();
+        return false;
+    }
+
+    public AppearanceViewModel? AppearanceModel =>
+        (_pages.GetValueOrDefault(ShellSection.Appearance) as AppearancePage)?.ViewModel;
+
+    public void OpenAppearance() =>
+        Navigation.SelectedItem = Navigation.MenuItems[(int)ShellSection.Appearance];
+
+    public Task RestoreAppearanceFromTrayAsync()
+    {
+        OpenAppearance();
+        return _pages.GetValueOrDefault(ShellSection.Appearance) is AppearancePage appearance
+            ? appearance.ConfirmRestoreAsync(XamlRoot) : Task.CompletedTask;
+    }
+
+    public void OpenThemeLink()
+    {
+        Navigation.SelectedItem = Navigation.MenuItems[(int)ShellSection.Appearance];
+        _protocolNotice.IsOpen = true;
+    }
+
+    public void Navigate(ShellSection destination)
+    {
+        _header.Text = Strings.Get(destination.ToString());
+        if (!_pages.TryGetValue(destination, out var page))
+        {
+            page = CreateSection(destination);
+            _pages.Add(destination, page);
+        }
+
+        if (Body.Children.Count > 3)
+            Body.Children.RemoveAt(3);
+        Body.Children.Add(page);
+        BodyScroll.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    private void OnSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (args.SelectedItem is NavigationViewItem { Tag: ShellSection section })
+            _viewModel.NavigateCommand.Execute(section);
+    }
+
+    private UIElement CreateSection(ShellSection section)
+    {
+        if (section is ShellSection.Install or ShellSection.Updates)
+        {
+            if (_installViewModel is null)
+            {
+                var services = new WindowsPackageServices();
+                _installViewModel = new InstallViewModel(services, UpdateSettings.Store);
+            }
+            if (section == ShellSection.Install)
+                return new InstallPage(_installViewModel, showRemoval: true);
+
+            var policy = new ManagedUpdatePolicyService(new ElevatedManagedPolicyCommands(), async (applied, token) =>
+            {
+                var running = await ChatGptProcesses.ReadAsync(token);
+                return !running.HasUnknownProcess && running.StartTimes.Count > 0
+                    && running.StartTimes.All(start => start > applied);
+            }, TimeProvider.System);
+            var updates = new StackPanel { Spacing = 24 };
+            updates.Children.Add(new InstallPage(_installViewModel, showRemoval: false));
+            updates.Children.Add(new UpdateSchedulePage());
+            updates.Children.Add(new ManagedUpdatePolicyPage(new ManagedUpdatePolicyViewModel(policy)));
+            return updates;
+        }
+
+        if (section == ShellSection.Appearance)
+        {
+            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ChatGPTDesktopManager", "Themes");
+            var importer = new SafeThemeArchiveImporter();
+            var library = new ThemeLibrary(importer, new LocalThemeStore(directory, importer));
+            _renderer ??= new WindowsChatGptRendererSession(AppDataDirectory);
+            var session = new ThemeApplicationService(_renderer);
+            var model = new AppearanceViewModel(library, session);
+            model.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName != nameof(AppearanceViewModel.PortStatus))
+                    return;
+
+                _themeNotice.IsOpen = ThemeRisk;
+                ThemeRiskChanged?.Invoke(_themeNotice.IsOpen);
+            };
+            return new AppearancePage(model, new ThemeFilePicker(_windowId));
+        }
+
+        if (section == ShellSection.Settings)
+        {
+            var package = global::Windows.ApplicationModel.Package.Current.Id.Version;
+            var version = new Version(package.Major, package.Minor, package.Build, package.Revision);
+            var manager = new ManagerUpdateCoordinator(new GitHubManagerReleaseCatalog(), version);
+            return new SettingsPage(new SettingsViewModel(manager), () =>
+                Navigation.SelectedItem = Navigation.MenuItems[(int)ShellSection.Diagnostics]);
+        }
+
+        if (section == ShellSection.Diagnostics)
+        {
+            return new DiagnosticsPage(new DiagnosticsViewModel(AppActivityLog.Log, new WinUiClipboardService()));
+        }
+
+        var text = new TextBlock
+        {
+            Text = Strings.Get(section == ShellSection.Home ? "AppDescription" : "SectionPending"),
+            TextWrapping = TextWrapping.Wrap
+        };
+        return new Border
+        {
+            Background = (Microsoft.UI.Xaml.Media.Brush)Microsoft.UI.Xaml.Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+            BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Microsoft.UI.Xaml.Application.Current.Resources["CardStrokeColorDefaultBrush"],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(20),
+            Child = text
+        };
+    }
+
+    private static Symbol GetSymbol(ShellSection section) => section switch
+    {
+        ShellSection.Home => Symbol.Home,
+        ShellSection.Install => Symbol.Download,
+        ShellSection.Updates => Symbol.Refresh,
+        ShellSection.Appearance => Symbol.Pictures,
+        ShellSection.Settings => Symbol.Setting,
+        ShellSection.Diagnostics => Symbol.Document,
+        _ => throw new ArgumentOutOfRangeException(nameof(section))
+    };
+}

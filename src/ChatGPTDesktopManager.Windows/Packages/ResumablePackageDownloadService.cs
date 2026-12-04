@@ -1,0 +1,213 @@
+using System.Buffers;
+using System.Net;
+using System.Net.Http.Headers;
+using ChatGPTDesktopManager.Application.Packages;
+using ChatGPTDesktopManager.Core.Packages;
+
+namespace ChatGPTDesktopManager.Windows.Packages;
+
+public sealed class ResumablePackageDownloadService : IPackageDownloadService
+{
+    private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(30);
+    private readonly string _root;
+    private readonly IPackageVerifier _verifier;
+    private readonly HttpClient _http;
+    private readonly bool _resumeAfterRestart;
+    private readonly SemaphoreSlim _downloadGate = new(1, 1);
+
+    public ResumablePackageDownloadService(string cacheDirectory, IPackageVerifier verifier, bool resumeAfterRestart = true)
+        : this(cacheDirectory, verifier, OfficialPackageHttpClient.Shared, resumeAfterRestart) { }
+
+    internal ResumablePackageDownloadService(string cacheDirectory, IPackageVerifier verifier, HttpClient http, bool resumeAfterRestart = true)
+    {
+        _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(cacheDirectory));
+        _verifier = verifier;
+        _http = http;
+        _resumeAfterRestart = resumeAfterRestart;
+    }
+
+    public Task DownloadAsync(PackageRelease release, string destinationPath, IProgress<DownloadProgress> progress,
+        CancellationToken cancellationToken) => Task.Run(async () =>
+    {
+        await _downloadGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await DownloadCoreAsync(release, destinationPath, progress, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _downloadGate.Release();
+        }
+    }, cancellationToken);
+
+    private async Task DownloadCoreAsync(PackageRelease release, string destinationPath, IProgress<DownloadProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        var target = Path.GetFullPath(destinationPath, _root);
+        if (!string.Equals(Path.GetDirectoryName(target), _root, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(Path.GetExtension(target), ".msix", StringComparison.OrdinalIgnoreCase)
+            || Path.GetFileNameWithoutExtension(target).EndsWith(".partial", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected an MSIX file directly inside the cache directory.", nameof(destinationPath));
+
+        for (var dir = new DirectoryInfo(_root); dir is not null; dir = dir.Parent)
+            RejectReparsePoint(dir.FullName);
+        Directory.CreateDirectory(_root);
+        RejectReparsePoint(target);
+        var partial = target + ".partial.msix";
+        var metadata = partial + ".etag";
+        RejectReparsePoint(partial);
+        RejectReparsePoint(metadata);
+
+        if (File.Exists(target))
+        {
+            if ((await _verifier.VerifyAsync(target, release, cancellationToken).ConfigureAwait(false)).IsValid)
+            {
+                progress.Report(new DownloadProgress(release.Size, release.Size, false));
+                return;
+            }
+
+            throw new IOException("An unrelated or invalid package already exists at the destination.");
+        }
+
+        var etag = EntityTagHeaderValue.TryParse(release.EntityTag, out var tag)
+            && !tag.IsWeak && tag.Tag != "*" ? tag : null;
+        var resumeId = !_resumeAfterRestart || etag is null ? null : $"{release.Architecture}|{release.Version}|{release.Size}|{etag.Tag}";
+        var offset = await ReadResumeOffsetAsync(partial, metadata, resumeId, release.Size,
+            cancellationToken).ConfigureAwait(false);
+        var resumable = resumeId is not null;
+        try
+        {
+            if (offset < release.Size)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, release.DownloadUri);
+                if (etag is not null)
+                    request.Headers.IfMatch.Add(etag);
+                if (offset > 0)
+                    request.Headers.Range = new RangeHeaderValue(offset, null);
+
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
+                    cancellationToken).ConfigureAwait(false);
+                var append = ValidateResponse(response, release, etag, offset);
+                offset = append ? offset : 0;
+
+                if (!append)
+                    File.Delete(metadata);
+                await using var file = new FileStream(partial, append ? FileMode.Open : FileMode.Create, FileAccess.Write,
+                    FileShare.None, 1, useAsync: true);
+                if (file.Length != offset)
+                    throw new InvalidDataException("The partial file changed.");
+                file.Position = offset;
+                if (resumeId is not null && !append)
+                    await File.WriteAllTextAsync(metadata, resumeId, cancellationToken).ConfigureAwait(false);
+
+                progress.Report(new DownloadProgress(offset, release.Size, resumable));
+                await using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                await CopyBodyAsync(body, file, offset, release.Size, resumable, progress, cancellationToken).ConfigureAwait(false);
+            }
+
+            var result = await _verifier.VerifyAsync(partial, release, cancellationToken).ConfigureAwait(false);
+            if (!result.IsValid)
+                throw new InvalidDataException($"Package validation failed: {result.Failure}.");
+
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(partial, target);
+            File.Delete(metadata);
+            progress.Report(new DownloadProgress(release.Size, release.Size, false));
+        }
+        catch (Exception error) when (error is InvalidDataException || !resumable)
+        {
+            File.Delete(metadata);
+            File.Delete(partial);
+            throw;
+        }
+    }
+
+    private static async Task<long> ReadResumeOffsetAsync(string path, string metadata, string? id, long size,
+        CancellationToken cancellationToken)
+    {
+        if (id is not null && File.Exists(path) && File.Exists(metadata) && new FileInfo(metadata).Length <= 4096
+            && await File.ReadAllTextAsync(metadata, cancellationToken).ConfigureAwait(false) == id)
+        {
+            var length = new FileInfo(path).Length;
+            if (length > 0 && length <= size)
+                return length;
+        }
+
+        return 0;
+    }
+
+    private static bool ValidateResponse(HttpResponseMessage response, PackageRelease release,
+        EntityTagHeaderValue? etag, long offset)
+    {
+        if (response.RequestMessage?.RequestUri != release.DownloadUri
+            || response.Content.Headers.ContentEncoding.Count > 0)
+            throw new InvalidDataException("Unexpected package response.");
+        if (response.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.RequestedRangeNotSatisfiable)
+            throw new InvalidDataException("The remote package revision changed.");
+        response.EnsureSuccessStatusCode();
+
+        if (etag is not null && !etag.Equals(response.Headers.ETag))
+            throw new InvalidDataException("The remote package revision changed.");
+        if (response.StatusCode == HttpStatusCode.OK
+            && response.Content.Headers.ContentLength == release.Size
+            && response.Content.Headers.ContentRange is null)
+            return false;
+        if (response.StatusCode == HttpStatusCode.PartialContent && offset > 0
+            && response.Content.Headers.ContentLength == release.Size - offset
+            && response.Content.Headers.ContentRange is { Unit: "bytes" } range
+            && range.From == offset && range.To == release.Size - 1 && range.Length == release.Size)
+            return true;
+
+        throw new InvalidDataException("Unexpected package length or range.");
+    }
+
+    private static async Task CopyBodyAsync(Stream body, Stream file, long offset, long size,
+        bool resumable, IProgress<DownloadProgress> progress, CancellationToken cancellationToken)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        long lastReport = offset;
+        try
+        {
+            while (true)
+            {
+                idle.CancelAfter(ReadTimeout);
+                var count = await body.ReadAsync(buffer.AsMemory(), idle.Token).ConfigureAwait(false);
+                idle.CancelAfter(Timeout.InfiniteTimeSpan);
+                if (count == 0)
+                    break;
+                if (count > size - offset)
+                    throw new InvalidDataException("The package response exceeded its declared length.");
+
+                await file.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+                offset += count;
+                if (offset - lastReport >= 1024 * 1024)
+                {
+                    progress.Report(new DownloadProgress(offset, size, resumable));
+                    lastReport = offset;
+                }
+            }
+
+            if (offset != size)
+                throw new IOException("The package download ended early.");
+            await file.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static void RejectReparsePoint(string path)
+    {
+        try
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("The cache path contains a reparse point.");
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // A new file or directory is allowed.
+        }
+    }
+}

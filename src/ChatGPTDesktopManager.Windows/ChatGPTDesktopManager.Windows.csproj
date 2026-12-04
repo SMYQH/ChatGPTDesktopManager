@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19044.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ChatGPTDesktopManager.Application/ChatGPTDesktopManager.Application.csproj" />
+    <ProjectReference Include="../ChatGPTDesktopManager.Core/ChatGPTDesktopManager.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Tomlyn" Version="0.20.0" />
+  </ItemGroup>
+</Project>

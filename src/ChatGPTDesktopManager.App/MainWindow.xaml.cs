@@ -1,0 +1,89 @@
+using ChatGPTDesktopManager.App.Services;
+using ChatGPTDesktopManager.App.Views;
+using ChatGPTDesktopManager.Application.Appearance;
+using ChatGPTDesktopManager.Core.Appearance;
+using ChatGPTDesktopManager.Windows.Tray;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+
+// To learn more about WinUI, the WinUI project structure,
+// and more about our project templates, see: http://aka.ms/winui-project-info.
+
+namespace ChatGPTDesktopManager.App;
+
+/// <summary>
+/// The application window. This hosts a Frame that displays pages. Add your
+/// UI and logic to MainPage.xaml / MainPage.xaml.cs instead of here so you
+/// can use Page features such as navigation events and the Loaded lifecycle.
+/// </summary>
+public sealed partial class MainWindow : Window
+{
+    private readonly ShellPage _shell;
+    private SystemTrayIconService? _tray;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
+
+        AppWindow.SetIcon("Assets/AppIcon.ico");
+
+        // Navigate the root frame to the main page on startup.
+        Title = Strings.Get("AppTitle");
+        AppTitleBar.Title = Title;
+
+        _shell = new ShellPage(AppWindow.Id);
+        RootFrame.Content = _shell;
+        AppWindow.Closing += (_, args) => args.Cancel = !_shell.CanClose();
+        _shell.ThemeRiskChanged += ToggleTray;
+        Closed += (_, _) => _tray?.Dispose();
+        ToggleTray(_shell.ThemeRisk);
+    }
+    private void ToggleTray(bool show)
+    {
+        if (!show)
+        {
+            _tray?.Hide();
+            return;
+        }
+
+        _tray ??= new SystemTrayIconService(WinRT.Interop.WindowNative.GetWindowHandle(this),
+            Strings.Get("AppTitle"), () => DispatcherQueue.TryEnqueue(ShowFromTray), TrayCommands);
+        _tray.Show();
+    }
+
+    private void ShowFromTray()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+            presenter.Restore();
+        Activate();
+    }
+
+    private IReadOnlyList<TrayCommand> TrayCommands()
+    {
+        var model = _shell.AppearanceModel;
+        var available = model is { IsBusy: false, PortStatus: CdpPortStatus.Open };
+        return
+        [
+            new(Strings.Get("TrayOpen"), true, () => DispatcherQueue.TryEnqueue(ShowFromTray)),
+            new(Strings.Get("ThemePause.Content"), available && model?.SessionState == ThemeApplicationState.Applied,
+                () => DispatcherQueue.TryEnqueue(async () => await model!.PauseAsync())),
+            new(Strings.Get("ThemeResume.Content"), available && model?.SessionState == ThemeApplicationState.Paused,
+                () => DispatcherQueue.TryEnqueue(async () => await model!.ResumeAsync())),
+            new(Strings.Get("ThemeRestore.Content"), model?.IsBusy != true, () => DispatcherQueue.TryEnqueue(async () =>
+            {
+                ShowFromTray();
+                await _shell.RestoreAppearanceFromTrayAsync();
+            })),
+            new(Strings.Get("TrayExit"), true, () => DispatcherQueue.TryEnqueue(() =>
+            {
+                ShowFromTray();
+                Close();
+            }))
+        ];
+    }
+
+    public void OpenThemeLink() => _shell.OpenThemeLink();
+}

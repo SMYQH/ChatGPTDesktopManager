@@ -1,0 +1,40 @@
+using ChatGPTDesktopManager.Application.Diagnostics;
+using ChatGPTDesktopManager.Windows.Diagnostics;
+
+namespace ChatGPTDesktopManager.Windows.Tests;
+
+public sealed class LocalDiagnosticLogTests
+{
+    [Fact]
+    public async Task Persists_diagnostic_metadata_without_untrusted_text()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var log = new LocalDiagnosticLog(directory);
+            var timestamp = DateTimeOffset.UtcNow;
+            await log.WriteAsync(new DiagnosticEvent(timestamp, "install", "completed",
+                "https://example.invalid/?access_token=credential .body{color:red} private text"), cancellationToken);
+            await log.WriteAsync(new DiagnosticEvent(timestamp, "private text", "private text", null), cancellationToken);
+
+            var text = await log.ExportSanitizedAsync(cancellationToken);
+            Assert.Contains(timestamp.ToString("O"), text);
+            Assert.Contains("install", text);
+            Assert.Contains("completed", text);
+            foreach (var file in Directory.EnumerateFiles(directory).Append(null))
+            {
+                var content = file is null ? text : await File.ReadAllTextAsync(file, cancellationToken);
+                Assert.DoesNotContain("credential", content);
+                Assert.DoesNotContain("access_token", content);
+                Assert.DoesNotContain("color:red", content);
+                Assert.DoesNotContain("private text", content);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+}

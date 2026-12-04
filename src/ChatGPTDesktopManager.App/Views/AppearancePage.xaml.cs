@@ -1,0 +1,191 @@
+using System.Runtime.InteropServices;
+using ChatGPTDesktopManager.App.Services;
+using ChatGPTDesktopManager.App.ViewModels;
+using ChatGPTDesktopManager.Application.Appearance;
+using ChatGPTDesktopManager.Core.Appearance;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
+
+namespace ChatGPTDesktopManager.App.Views;
+
+public sealed partial class AppearancePage : Page
+{
+    private readonly ThemeFilePicker _picker;
+    private CancellationTokenSource? _preview;
+    private bool _pickerOpen;
+    private bool _loadedOnce;
+    private bool _dialogOpen;
+
+    public AppearancePage(AppearanceViewModel viewModel, ThemeFilePicker picker)
+    {
+        ViewModel = viewModel;
+        _picker = picker;
+        InitializeComponent();
+        AutomationProperties.SetName(ThemeList, Strings.Get("ThemeLibraryLabel.Text"));
+        AutomationProperties.SetName(WallpaperPreview, Strings.Get("ThemePreviewLabel"));
+        ViewModel.PropertyChanged += (_, _) => RefreshStatus();
+        Loaded += OnLoaded;
+        Unloaded += (_, _) =>
+        {
+            _preview?.Cancel();
+            ClearPreview();
+        };
+        RefreshStatus();
+    }
+
+    public AppearanceViewModel ViewModel { get; }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (!_loadedOnce)
+        {
+            _loadedOnce = true;
+            await ViewModel.RefreshAsync(CancellationToken.None);
+        }
+        await ShowPreviewAsync();
+    }
+
+    private async void OnImportArchive(object sender, RoutedEventArgs e) => await ImportAsync(wallpaper: false);
+
+    private async void OnImportWallpaper(object sender, RoutedEventArgs e) => await ImportAsync(wallpaper: true);
+
+    private async Task ImportAsync(bool wallpaper)
+    {
+        if (_pickerOpen || ViewModel.IsBusy)
+            return;
+
+        _pickerOpen = true;
+        RefreshStatus();
+        try
+        {
+            if (await _picker.OpenAsync(wallpaper) is { } file)
+            {
+                await using var content = file.Content;
+                await ViewModel.ImportAsync(content, file.Name, wallpaper, CancellationToken.None);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or COMException)
+        {
+            RefreshStatus();
+            Status.Text = Strings.Get("ThemeInvalid");
+        }
+        finally
+        {
+            _pickerOpen = false;
+            ArchiveButton.IsEnabled = WallpaperButton.IsEnabled = !ViewModel.IsBusy;
+        }
+    }
+
+    private async void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsLoaded)
+            await ShowPreviewAsync();
+    }
+
+    private async Task ShowPreviewAsync()
+    {
+        _preview?.Cancel();
+        using var request = new CancellationTokenSource();
+        _preview = request;
+        ClearPreview();
+
+        try
+        {
+            var theme = await ViewModel.PreviewAsync(request.Token);
+            if (theme is null || theme.WallpaperBytes.IsEmpty || request.IsCancellationRequested)
+                return;
+
+            using var content = new MemoryStream(theme.WallpaperBytes.ToArray(), writable: false);
+            using var stream = content.AsRandomAccessStream();
+            var image = new BitmapImage { DecodePixelWidth = 600 };
+            await image.SetSourceAsync(stream);
+            if (request.IsCancellationRequested)
+                return;
+
+            WallpaperPreview.Source = image;
+            PreviewFrame.Visibility = Visibility.Visible;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+        }
+        catch (Exception error) when (error is COMException or IOException or ArgumentException)
+        {
+            if (!request.IsCancellationRequested)
+                Status.Text = Strings.Get("ThemeImagePreviewFailed");
+        }
+        finally
+        {
+            if (ReferenceEquals(_preview, request))
+                _preview = null;
+        }
+    }
+
+    private async void OnStartSession(object sender, RoutedEventArgs e)
+    {
+        if (await ConfirmAsync("ThemeConsentTitle", "ThemeConsentMessage", "ThemeStart.Content"))
+            await ViewModel.StartSessionAsync(consent: true);
+    }
+
+    private async void OnApply(object sender, RoutedEventArgs e) => await ViewModel.ApplyAsync();
+    private async void OnPause(object sender, RoutedEventArgs e) => await ViewModel.PauseAsync();
+    private async void OnResume(object sender, RoutedEventArgs e) => await ViewModel.ResumeAsync();
+
+    private async void OnRestore(object sender, RoutedEventArgs e) => await ConfirmRestoreAsync();
+
+    public async Task ConfirmRestoreAsync(XamlRoot? owner = null)
+    {
+        if (await ConfirmAsync("ThemeRestoreTitle", "ThemeRestoreMessage", "ThemeRestoreConfirm", owner))
+            await ViewModel.RestoreAsync();
+    }
+
+    public void RequireRestoreBeforeExit() => Status.Text = Strings.Get("ThemeMustRestoreBeforeExit");
+
+    private async Task<bool> ConfirmAsync(string title, string content, string primary, XamlRoot? owner = null)
+    {
+        var root = owner ?? XamlRoot;
+        if (root is null || _dialogOpen || ViewModel.IsBusy)
+            return false;
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = Strings.Get(title),
+            Content = new TextBlock { Text = Strings.Get(content), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = Strings.Get(primary),
+            CloseButtonText = Strings.Get("ThemeCancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        _dialogOpen = true;
+        try
+        {
+            return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        }
+        finally
+        {
+            _dialogOpen = false;
+        }
+    }
+
+    private void ClearPreview()
+    {
+        WallpaperPreview.Source = null;
+        PreviewFrame.Visibility = Visibility.Collapsed;
+    }
+
+    private void RefreshStatus()
+    {
+        Status.Text = Strings.Get(ViewModel.StatusKey);
+        var open = ViewModel.PortStatus == CdpPortStatus.Open;
+        var risk = ViewModel.PortStatus != CdpPortStatus.Closed;
+        var available = !ViewModel.IsBusy;
+        StartButton.IsEnabled = available && !risk;
+        ApplyButton.IsEnabled = available && open && ViewModel.Selected is not null;
+        PauseButton.IsEnabled = available && open && ViewModel.SessionState == ThemeApplicationState.Applied;
+        ResumeButton.IsEnabled = available && open && ViewModel.SessionState == ThemeApplicationState.Paused;
+        RestoreButton.IsEnabled = available && risk;
+        PortWarning.Visibility = risk ? Visibility.Visible : Visibility.Collapsed;
+        ArchiveButton.IsEnabled = WallpaperButton.IsEnabled = !_pickerOpen && !ViewModel.IsBusy;
+    }
+}

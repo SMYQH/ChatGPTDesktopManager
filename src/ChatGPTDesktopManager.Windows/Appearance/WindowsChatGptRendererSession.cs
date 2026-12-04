@@ -1,0 +1,187 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Net.Http;
+using System.Net.WebSockets;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using ChatGPTDesktopManager.Application.Appearance;
+using ChatGPTDesktopManager.Core.Appearance;
+using ChatGPTDesktopManager.Core.Packages;
+using ChatGPTDesktopManager.Windows.Packages;
+using Windows.Management.Deployment;
+
+namespace ChatGPTDesktopManager.Windows.Appearance;
+
+public sealed class WindowsChatGptRendererSession(string stateDirectory) : IChatGptRendererSession, IDisposable
+{
+    private readonly string _pending = Path.Combine(Path.GetFullPath(stateDirectory), "renderer-restart.pending");
+    private LoopbackCdpConnection? _connection;
+    private Func<bool>? _ownerMatches;
+
+    public CdpPortStatus PortStatus => _connection is not null && _ownerMatches?.Invoke() == true
+        ? CdpPortStatus.Open
+        : File.Exists(_pending) ? CdpPortStatus.ClosureUnconfirmed : CdpPortStatus.Closed;
+
+    public async Task<RendererConnectionResult> StartAsync(CancellationToken cancellationToken)
+    {
+        if (PortStatus != CdpPortStatus.Closed)
+            return new(CdpCapability.AppMustExit, PortStatus);
+
+        try
+        {
+            var app = await ChatGptProcesses.ReadAsync(cancellationToken).ConfigureAwait(false);
+            if (!app.HasExited)
+                return new(CdpCapability.AppMustExit, CdpPortStatus.Closed);
+
+            var executable = await Task.Run(FindOfficialExecutable, cancellationToken).ConfigureAwait(false);
+            if (executable is null)
+                return new(CdpCapability.UnsupportedDefaultProfile, CdpPortStatus.Closed);
+
+            return await StartVerifiedAsync(executable, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException || error.HResult == unchecked((int)0x80070005))
+        {
+            return new(CdpCapability.AccessDenied, PortStatus);
+        }
+        catch (Exception error) when (IsRendererError(error))
+        {
+            return new(CdpCapability.NoVerifiedListener, PortStatus);
+        }
+    }
+
+    private async Task<RendererConnectionResult> StartVerifiedAsync(string executable, CancellationToken cancellationToken)
+    {
+        var port = ChatGptDebugLauncher.SelectLoopbackPort();
+        var activation = await Task.Run(() =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_pending)!);
+            using (var journal = new FileStream(_pending, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+            {
+                journal.WriteByte(1);
+                journal.Flush(flushToDisk: true);
+            }
+            var before = DateTime.UtcNow;
+            return (ProcessId: ChatGptDebugLauncher.Activate(port), Before: before);
+        }, cancellationToken).ConfigureAwait(false);
+
+        using var process = Process.GetProcessById(activation.ProcessId);
+        var started = process.StartTime.ToUniversalTime();
+        if (started < activation.Before || !ChatGptProcesses.IsSameOfficialProcess(activation.ProcessId, started, executable))
+            return new(CdpCapability.NoVerifiedListener, PortStatus);
+
+        bool OwnerMatches() => ChatGptProcesses.IsSameOfficialProcess(activation.ProcessId, started, executable)
+            && VerifiedDebugListener.IsOwnedLoopbackListener(port, activation.ProcessId);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            while (!OwnerMatches())
+            {
+                if (process.HasExited)
+                    return new(CdpCapability.NoVerifiedListener, PortStatus);
+                await Task.Delay(250, timeout.Token).ConfigureAwait(false);
+            }
+
+            _connection = await LoopbackCdpConnection.ConnectAsync(port, OwnerMatches, timeout.Token)
+                .ConfigureAwait(false);
+            _ownerMatches = OwnerMatches;
+            return new(CdpCapability.Started, CdpPortStatus.Open);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new(CdpCapability.NoVerifiedListener, PortStatus);
+        }
+    }
+
+    public async Task<bool> SetThemeAsync(ValidatedTheme? theme, CancellationToken cancellationToken)
+    {
+        if (_connection is not { } connection)
+            return false;
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var css = theme is null ? "" : await Task.Run(() => BuildCss(theme), timeout.Token).ConfigureAwait(false);
+            await connection.SetStyleAsync(css, timeout.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            Dispose();
+            return false;
+        }
+        catch (Exception error) when (IsRendererError(error))
+        {
+            return false;
+        }
+    }
+
+    public async Task<RendererRestoreResult> RestoreAsync(CancellationToken cancellationToken)
+    {
+        if (!File.Exists(_pending))
+            return new(true, CdpPortStatus.Closed);
+
+        try
+        {
+            var process = await ChatGptProcesses.ReadAsync(cancellationToken).ConfigureAwait(false);
+            if (!process.HasExited)
+            {
+                var cleared = _connection is not null && await SetThemeAsync(null, cancellationToken).ConfigureAwait(false);
+                return new(cleared, CdpPortStatus.ClosureUnconfirmed);
+            }
+
+            Dispose();
+            await Task.Run(() => File.Delete(_pending), cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await Task.Run(() => ChatGptDebugLauncher.Activate(null), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (IsRendererError(error))
+            {
+                return new(true, CdpPortStatus.Closed) { RestartFailed = true };
+            }
+
+            return new(true, CdpPortStatus.Closed);
+        }
+        catch (Exception error) when (IsRendererError(error))
+        {
+            return new(false, CdpPortStatus.ClosureUnconfirmed);
+        }
+    }
+
+    internal static string BuildCss(ValidatedTheme theme)
+    {
+        theme.Manifest.Validate();
+        var wallpaper = theme.Manifest.Wallpaper;
+        if (wallpaper is null || theme.WallpaperBytes.IsEmpty)
+            return theme.Manifest.Css;
+
+        var mime = wallpaper.EndsWith(".png", StringComparison.Ordinal) ? "image/png" : "image/jpeg";
+        var data = Convert.ToBase64String(theme.WallpaperBytes.Span);
+        return theme.Manifest.Css + "\nbody { background-image: url(\"data:" + mime + ";base64," + data
+            + "\"); background-position: center; background-size: cover; background-attachment: fixed; }";
+    }
+
+    private static string? FindOfficialExecutable()
+    {
+        var packages = new PackageManager().FindPackagesForUser("", PackageRelease.OfficialFamily);
+        var package = packages.SingleOrDefault(package => !package.IsResourcePackage && !package.IsFramework
+            && package.Id.Name == PackageRelease.OfficialIdentity
+            && string.Equals(package.Id.Publisher, PackageRelease.OfficialPublisher, StringComparison.OrdinalIgnoreCase));
+        return package is null ? null : Path.Combine(package.InstalledLocation.Path, "app", "ChatGPT.exe");
+    }
+
+    private static bool IsRendererError(Exception error) =>
+        error is IOException or HttpRequestException or WebSocketException or JsonException or InvalidDataException
+            or COMException or Win32Exception or KeyNotFoundException or InvalidOperationException
+            or UnauthorizedAccessException or ArgumentException;
+
+    public void Dispose()
+    {
+        _connection?.Dispose();
+        _connection = null;
+        _ownerMatches = null;
+    }
+}

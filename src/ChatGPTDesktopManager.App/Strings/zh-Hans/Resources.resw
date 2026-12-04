@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <data name="AppTitle" xml:space="preserve"><value>ChatGPT 桌面管理器</value></data>
+  <data name="AppDescription" xml:space="preserve"><value>管理 Windows 上的 ChatGPT 安装、更新和外观。</value></data>
+  <data name="ProtocolReceived" xml:space="preserve"><value>社区来源当前不可用。请从此设备导入兼容的 ZIP 主题或壁纸。</value></data>
+  <data name="Home" xml:space="preserve"><value>主页</value></data>
+  <data name="Install" xml:space="preserve"><value>安装</value></data>
+  <data name="Updates" xml:space="preserve"><value>更新</value></data>
+  <data name="Appearance" xml:space="preserve"><value>外观</value></data>
+  <data name="Settings" xml:space="preserve"><value>设置</value></data>
+  <data name="Diagnostics" xml:space="preserve"><value>诊断</value></data>
+  <data name="SectionPending" xml:space="preserve"><value>此功能正在开发。</value></data>
+  <data name="DiagnosticsDescription.Text" xml:space="preserve"><value>复制近期活动记录。记录不含账号信息或应用内容。</value></data>
+  <data name="DiagnosticsCopyButton.Content" xml:space="preserve"><value>复制诊断日志</value></data>
+  <data name="DiagnosticCopied" xml:space="preserve"><value>已复制诊断日志。</value></data>
+  <data name="DiagnosticEmpty" xml:space="preserve"><value>没有近期诊断记录。</value></data>
+  <data name="DiagnosticFailed" xml:space="preserve"><value>无法复制诊断日志。</value></data>
+  <data name="InstallReady" xml:space="preserve"><value>检查 Windows 官方最新版本。</value></data>
+  <data name="InstallChecking" xml:space="preserve"><value>正在检查版本…</value></data>
+  <data name="InstallAvailable" xml:space="preserve"><value>有可用的官方版本。</value></data>
+  <data name="InstallNoRelease" xml:space="preserve"><value>没有适用于本设备的版本。</value></data>
+  <data name="InstallWorking" xml:space="preserve"><value>正在下载并验证安装包…</value></data>
+  <data name="InstallTimeout" xml:space="preserve"><value>请求超时，请重试。</value></data>
+  <data name="PackageCompleted" xml:space="preserve"><value>操作已完成。</value></data>
+  <data name="PackageAlreadyCurrent" xml:space="preserve"><value>ChatGPT 已是最新版本。</value></data>
+  <data name="PackageNotInstalled" xml:space="preserve"><value>未安装 ChatGPT。</value></data>
+  <data name="PackageBusy" xml:space="preserve"><value>请关闭 ChatGPT 后重试。</value></data>
+  <data name="PackageAccessDenied" xml:space="preserve"><value>Windows 阻止了此账号部署应用。</value></data>
+  <data name="PackagePreservationUnavailable" xml:space="preserve"><value>Windows 无法在保留数据的同时卸载此包。ChatGPT 仍已安装。</value></data>
+  <data name="PackageInvalidPackage" xml:space="preserve"><value>安装包验证失败。</value></data>
+  <data name="PackageCancelled" xml:space="preserve"><value>操作已取消。</value></data>
+  <data name="PackageFailed" xml:space="preserve"><value>操作失败。请检查网络或重试。</value></data>
+  <data name="PackageVersions" xml:space="preserve"><value>已安装：{0}    可用：{1}</value></data>
+  <data name="PackageUnknown" xml:space="preserve"><value>未知</value></data>
+  <data name="PackageCheck.Content" xml:space="preserve"><value>检查更新</value></data>
+  <data name="PackageInstall.Content" xml:space="preserve"><value>下载并安装</value></data>
+  <data name="PackageCancel.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="PackageProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>下载进度</value></data>
+  <data name="PackageCleanup.Content" xml:space="preserve"><value>同时删除 ChatGPT 本地数据</value></data>
+  <data name="PackageUninstall.Content" xml:space="preserve"><value>卸载 ChatGPT</value></data>
+  <data name="PackageCleanupTitle" xml:space="preserve"><value>卸载 ChatGPT 并删除本地数据？</value></data>
+  <data name="PackageCleanupMessage" xml:space="preserve"><value>Windows 将删除此账号下的应用及其本地包数据。你可能需要重新登录。</value></data>
+  <data name="PackageUninstallTitle" xml:space="preserve"><value>卸载 ChatGPT</value></data>
+  <data name="PackageUninstallMessage" xml:space="preserve"><value>卸载时保留本地数据。如果 Windows 无法保留数据，ChatGPT 将保持安装。</value></data>
+  <data name="PolicyTitle.Text" xml:space="preserve"><value>ChatGPT 应用内更新</value></data>
+  <data name="PolicyDescription.Text" xml:space="preserve"><value>修改本机更新策略需要管理员批准。其他工具仍可更新 ChatGPT。请及时安装安全更新。</value></data>
+  <data name="PolicyRefresh.Content" xml:space="preserve"><value>读取本机策略</value></data>
+  <data name="PolicyDisable.Content" xml:space="preserve"><value>关闭应用内更新</value></data>
+  <data name="PolicyRestore.Content" xml:space="preserve"><value>恢复之前的策略</value></data>
+  <data name="PolicyManagedPresent.Content" xml:space="preserve"><value>显示「受管理」</value></data>
+  <data name="PolicyManagedAbsent.Content" xml:space="preserve"><value>未显示「受管理」</value></data>
+  <data name="PolicyUnknown" xml:space="preserve"><value>读取策略以查看本机设置。</value></data>
+  <data name="PolicyUnmanaged" xml:space="preserve"><value>本机策略未关闭应用内更新。</value></data>
+  <data name="PolicyLocalDisabled" xml:space="preserve"><value>本机策略已关闭应用内更新。请在 ChatGPT 的「设置 > 通用」中查看是否显示「受管理」。</value></data>
+  <data name="PolicyPendingRestart" xml:space="preserve"><value>请保存工作，完全退出 ChatGPT 后重新打开。在「设置 > 通用」中查看应用内更新是否显示「受管理」。</value></data>
+  <data name="PolicyEffectiveConfirmed" xml:space="preserve"><value>你已确认 ChatGPT 重启后显示「受管理」。</value></data>
+  <data name="PolicyOverridden" xml:space="preserve"><value>重启后未显示「受管理」。请检查组织策略、应用版本和网络。</value></data>
+  <data name="PolicyFailed" xml:space="preserve"><value>无法读取或更改本机策略。</value></data>
+  <data name="PolicyOutcomeNoBackup" xml:space="preserve"><value>没有此管理器保存的旧策略。</value></data>
+  <data name="PolicyOutcomeConflict" xml:space="preserve"><value>本机策略已由其他程序修改。管理器保留了当前文件。</value></data>
+  <data name="PolicyOutcomeAccessDenied" xml:space="preserve"><value>需要管理员批准并使用已签名的管理器。</value></data>
+  <data name="PolicyOutcomeCancelled" xml:space="preserve"><value>已取消管理员批准。</value></data>
+  <data name="PolicyOutcomeInvalidDocument" xml:space="preserve"><value>策略文件无效或无法安全编辑。</value></data>
+  <data name="PolicyOutcomeFailed" xml:space="preserve"><value>无法更改本机策略。</value></data>
+  <data name="ThemeOriginal" xml:space="preserve"><value>官方外观</value></data>
+  <data name="ThemeLibraryLabel.Text" xml:space="preserve"><value>本地主题</value></data>
+  <data name="ThemeLibraryDescription.Text" xml:space="preserve"><value>导入 ZIP 主题或 PNG、JPEG 壁纸。选择项目即可预览。</value></data>
+  <data name="ThemeImportArchive.Content" xml:space="preserve"><value>导入主题</value></data>
+  <data name="ThemeImportWallpaper.Content" xml:space="preserve"><value>导入壁纸</value></data>
+  <data name="ThemePreviewLabel" xml:space="preserve"><value>壁纸预览</value></data>
+  <data name="ThemePreviewDescription" xml:space="preserve"><value>所选壁纸的预览。</value></data>
+  <data name="ThemeEmpty" xml:space="preserve"><value>还没有本地主题。</value></data>
+  <data name="ThemeReady" xml:space="preserve"><value>选择要预览的主题。</value></data>
+  <data name="ThemeImported" xml:space="preserve"><value>已保存到本地主题库。</value></data>
+  <data name="ThemeInvalid" xml:space="preserve"><value>无法导入主题或壁纸。请检查文件格式，确认主题是否已存在。</value></data>
+  <data name="ThemeReadFailed" xml:space="preserve"><value>无法读取本地主题。</value></data>
+  <data name="ThemeImagePreviewFailed" xml:space="preserve"><value>无法显示壁纸预览。</value></data>
+  <data name="ThemeWallpaperName" xml:space="preserve"><value>壁纸</value></data>
+  <data name="ThemeZipFilter" xml:space="preserve"><value>ZIP 主题压缩包</value></data>
+  <data name="ThemeImageFilter" xml:space="preserve"><value>PNG 和 JPEG 图像</value></data>
+  <data name="ThemeSessionTitle.Text" xml:space="preserve"><value>应用内外观</value></data>
+  <data name="ThemeStart.Content" xml:space="preserve"><value>启用应用内主题</value></data>
+  <data name="ThemeApply.Content" xml:space="preserve"><value>应用所选主题</value></data>
+  <data name="ThemePause.Content" xml:space="preserve"><value>暂停主题</value></data>
+  <data name="ThemeResume.Content" xml:space="preserve"><value>继续显示主题</value></data>
+  <data name="ThemeRestore.Content" xml:space="preserve"><value>恢复官方外观</value></data>
+  <data name="ThemeConsentTitle" xml:space="preserve"><value>启用本机调试端口？</value></data>
+  <data name="ThemeConsentMessage" xml:space="preserve"><value>此电脑上的其他进程可以连接到 ChatGPT 未经身份验证的调试端口。继续前请保存工作并完全退出 ChatGPT。要关闭调试端口，请再次退出 ChatGPT，然后选择恢复官方外观。</value></data>
+  <data name="ThemePortWarning.Text" xml:space="preserve"><value>调试端口可能仍然开放。端口开放时，其他本机进程可以连接。</value></data>
+  <data name="ThemeRestoreTitle" xml:space="preserve"><value>恢复官方外观？</value></data>
+  <data name="ThemeRestoreMessage" xml:space="preserve"><value>请保存工作并完全退出 ChatGPT，然后选择恢复。确认调试会话结束后，管理器会正常重新打开 ChatGPT。</value></data>
+  <data name="ThemeMustRestoreBeforeExit" xml:space="preserve"><value>请先恢复官方外观并确认调试端口已关闭，再退出管理器。</value></data>
+  <data name="ThemeStarted" xml:space="preserve"><value>已启用应用内主题。请选择本地主题并应用。</value></data>
+  <data name="ThemeAppMustExit" xml:space="preserve"><value>请保存工作并完全退出 ChatGPT，包括托盘图标。然后重试或恢复官方外观。</value></data>
+  <data name="ThemeUnavailable" xml:space="preserve"><value>无法在当前用户配置下验证兼容的 ChatGPT 渲染器。</value></data>
+  <data name="ThemeAccessDenied" xml:space="preserve"><value>Windows 拒绝访问 ChatGPT 应用。</value></data>
+  <data name="ThemeApplied" xml:space="preserve"><value>已将主题应用到连接的 ChatGPT 窗口。</value></data>
+  <data name="ThemePaused" xml:space="preserve"><value>主题已暂停。调试端口仍然开放。</value></data>
+  <data name="ThemeChangeFailed" xml:space="preserve"><value>ChatGPT 未确认更改。如果会话已结束，请恢复官方外观。</value></data>
+  <data name="ThemeRestored" xml:space="preserve"><value>已恢复官方外观。管理器启动的调试会话已关闭。</value></data>
+  <data name="ThemeRestartFailed" xml:space="preserve"><value>调试会话已关闭。请从开始菜单打开 ChatGPT。</value></data>
+  <data name="ThemeRestorePending" xml:space="preserve"><value>无法确认端口是否关闭。请保存工作、完全退出 ChatGPT，然后再次选择恢复。</value></data>
+  <data name="ThemeRestoreConfirm" xml:space="preserve"><value>恢复</value></data>
+  <data name="ThemeCancel" xml:space="preserve"><value>取消</value></data>
+  <data name="SettingsDownloads.Text" xml:space="preserve"><value>下载缓存</value></data>
+  <data name="SettingsFolder.Header" xml:space="preserve"><value>缓存目录</value></data>
+  <data name="SettingsResume.Content" xml:space="preserve"><value>重启后继续未完成的下载</value></data>
+  <data name="SettingsSave.Content" xml:space="preserve"><value>保存下载设置</value></data>
+  <data name="SettingsSaved" xml:space="preserve"><value>已保存下载设置。</value></data>
+  <data name="SettingsCacheFailed" xml:space="preserve"><value>无法使用该缓存目录。请检查路径、可用空间和正在进行的下载。</value></data>
+  <data name="SettingsManager.Text" xml:space="preserve"><value>管理器更新</value></data>
+  <data name="SettingsManagerCheck.Content" xml:space="preserve"><value>检查管理器更新</value></data>
+  <data name="SettingsManagerUnavailable" xml:space="preserve"><value>配置的来源当前没有管理器版本。</value></data>
+  <data name="SettingsManagerCurrent" xml:space="preserve"><value>管理器已是最新版本。</value></data>
+  <data name="SettingsManagerAvailable" xml:space="preserve"><value>管理器版本 {0} 已发布。请查看发行说明，确认签名包和安装步骤。</value></data>
+  <data name="SettingsManagerFailed" xml:space="preserve"><value>无法检查管理器更新。</value></data>
+  <data name="SettingsOpenRelease.Content" xml:space="preserve"><value>打开发行页面</value></data>
+  <data name="SettingsDiagnostics.Content" xml:space="preserve"><value>打开诊断</value></data>
+  <data name="ScheduleTitle.Text" xml:space="preserve"><value>ChatGPT 桌面版更新计划</value></data>
+  <data name="ScheduleManual" xml:space="preserve"><value>手动</value></data>
+  <data name="ScheduleNotifyDaily" xml:space="preserve"><value>每日检查并通知</value></data>
+  <data name="ScheduleDownloadAndInstallDaily" xml:space="preserve"><value>每日检查并在 ChatGPT 退出后安装</value></data>
+  <data name="ScheduleSave.Content" xml:space="preserve"><value>保存更新计划</value></data>
+  <data name="ScheduleSignedRequired" xml:space="preserve"><value>每日计划需要已签名的管理器安装。</value></data>
+  <data name="ScheduleDescription" xml:space="preserve"><value>每日检查于已登录时的中午运行。无法自动安装时，Windows 会显示通知。</value></data>
+  <data name="ScheduleSaved" xml:space="preserve"><value>已保存更新计划。</value></data>
+  <data name="ScheduleFailed" xml:space="preserve"><value>无法更改更新计划。</value></data>
+  <data name="ScheduledUpdateAvailable" xml:space="preserve"><value>ChatGPT 桌面版有可用更新。请打开管理器的更新页面查看。</value></data>
+  <data name="ScheduledUpdateInstalled" xml:space="preserve"><value>ChatGPT 桌面应用已更新。</value></data>
+  <data name="TrayOpen" xml:space="preserve"><value>打开管理器</value></data>
+  <data name="TrayExit" xml:space="preserve"><value>退出</value></data>
+</root>

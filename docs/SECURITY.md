@@ -1,0 +1,9 @@
+# Security
+
+The manager checks Windows package trust, package identity, publisher, version and architecture before deploying a ChatGPT update. Its download client accepts the fixed official origins. Local and community theme archives share a restrictive parser, size limits and image validation.
+
+Using in-app appearance requests a local, unauthenticated Chromium debugger. Other software on the same computer can connect while it is open. Save your work and fully exit ChatGPT (including the tray process), then use **Restore official appearance** to confirm closure and launch ChatGPT normally. Local import and preview can run independently of the debugger.
+
+The manager keeps its activity log local. Exports contain timestamps and allowlisted event names. Chat content, profile files, tokens, renderer URLs and absolute paths are excluded. Standard ChatGPT packages may delete app data through Windows deployment. The manager requires explicit cleanup confirmation for that operation.
+
+Report suspected vulnerabilities privately to the repository maintainer. Include the manager version, Windows build, architecture and a minimal reproduction with personal data removed.

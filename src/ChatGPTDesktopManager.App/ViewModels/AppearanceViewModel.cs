@@ -1,0 +1,160 @@
+using ChatGPTDesktopManager.App.Services;
+using ChatGPTDesktopManager.Application.Appearance;
+using ChatGPTDesktopManager.Core.Appearance;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace ChatGPTDesktopManager.App.ViewModels;
+
+public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationService? session = null) : ObservableObject
+{
+    private IReadOnlyList<ThemeManifest> _themes = [];
+    private ThemeManifest? _selected;
+    private string _statusKey = "ThemeEmpty";
+    private bool _busy;
+
+    public IReadOnlyList<ThemeManifest> Themes
+    {
+        get => _themes;
+        private set => SetProperty(ref _themes, value);
+    }
+
+    public ThemeManifest? Selected
+    {
+        get => _selected;
+        set => SetProperty(ref _selected, value);
+    }
+
+    public string StatusKey
+    {
+        get => _statusKey;
+        private set => SetProperty(ref _statusKey, value);
+    }
+
+    public bool IsBusy
+    {
+        get => _busy;
+        private set => SetProperty(ref _busy, value);
+    }
+
+    public CdpPortStatus PortStatus => session?.PortStatus ?? CdpPortStatus.Closed;
+    public ThemeApplicationState SessionState => session?.State ?? ThemeApplicationState.NoTheme;
+
+    public Task StartSessionAsync(bool consent) =>
+        RunSessionAsync(async active => (await active.StartAsync(consent, CancellationToken.None)) switch
+        {
+            CdpCapability.Started => "ThemeStarted",
+            CdpCapability.AppMustExit => "ThemeAppMustExit",
+            CdpCapability.AccessDenied => "ThemeAccessDenied",
+            _ => "ThemeUnavailable"
+        });
+
+    public Task ApplyAsync() => RunSessionAsync(async active =>
+    {
+        var theme = await PreviewAsync(CancellationToken.None);
+        return theme is not null && await active.ApplyAsync(theme, CancellationToken.None)
+            ? "ThemeApplied" : "ThemeChangeFailed";
+    });
+
+    public Task PauseAsync() => RunSessionAsync(async active =>
+        await active.PauseAsync(CancellationToken.None) ? "ThemePaused" : "ThemeChangeFailed");
+
+    public Task ResumeAsync() => RunSessionAsync(async active =>
+        await active.ResumeAsync(CancellationToken.None) ? "ThemeApplied" : "ThemeChangeFailed");
+
+    public Task RestoreAsync() => RunSessionAsync(async active =>
+    {
+        var result = await active.RestoreOfficialAsync(CancellationToken.None);
+        return result.PortStatus != CdpPortStatus.Closed ? "ThemeRestorePending"
+            : result.RestartFailed ? "ThemeRestartFailed" : "ThemeRestored";
+    });
+
+    private async Task RunSessionAsync(Func<ThemeApplicationService, Task<string>> action)
+    {
+        if (IsBusy || session is null)
+            return;
+
+        IsBusy = true;
+        try
+        {
+            StatusKey = await action(session);
+            await AppActivityLog.RecordAsync("appearance", StatusKey is "ThemeUnavailable" or "ThemeChangeFailed" ? "failed" : "completed");
+        }
+        finally
+        {
+            IsBusy = false;
+            OnPropertyChanged(nameof(PortStatus));
+            OnPropertyChanged(nameof(SessionState));
+        }
+    }
+
+    public async Task RefreshAsync(CancellationToken cancellationToken)
+    {
+        if (IsBusy)
+            return;
+
+        IsBusy = true;
+        try
+        {
+            await LoadThemesAsync(Selected?.Id, cancellationToken);
+            StatusKey = Themes.Count == 0 ? "ThemeEmpty" : "ThemeReady";
+        }
+        catch (Exception error) when (IsFileError(error))
+        {
+            StatusKey = "ThemeReadFailed";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task ImportAsync(Stream content, string name, bool wallpaper, CancellationToken cancellationToken)
+    {
+        if (IsBusy)
+            return;
+
+        IsBusy = true;
+        try
+        {
+            var theme = wallpaper
+                ? await library.ImportWallpaperAsync(content, name, cancellationToken)
+                : await library.ImportArchiveAsync(content, cancellationToken);
+            await LoadThemesAsync(theme.Id, cancellationToken);
+            StatusKey = "ThemeImported";
+        }
+        catch (Exception error) when (IsFileError(error))
+        {
+            StatusKey = "ThemeInvalid";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<ValidatedTheme?> PreviewAsync(CancellationToken cancellationToken)
+    {
+        if (Selected is not { } theme)
+            return null;
+
+        try
+        {
+            return await library.LoadAsync(theme.Id, cancellationToken);
+        }
+        catch (Exception error) when (IsFileError(error))
+        {
+            StatusKey = "ThemeReadFailed";
+            return null;
+        }
+    }
+
+    private async Task LoadThemesAsync(string? selectedId, CancellationToken cancellationToken)
+    {
+        var themes = await library.ListAsync(cancellationToken);
+        Themes = themes;
+        Selected = themes.FirstOrDefault(theme => theme.Id == selectedId);
+    }
+
+    private static bool IsFileError(Exception error) =>
+        error is IOException or InvalidDataException or UnauthorizedAccessException;
+}

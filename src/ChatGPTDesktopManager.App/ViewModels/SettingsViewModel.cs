@@ -1,0 +1,73 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using ChatGPTDesktopManager.App.Services;
+using ChatGPTDesktopManager.Application.Updates;
+using ChatGPTDesktopManager.Windows.Packages;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace ChatGPTDesktopManager.App.ViewModels;
+
+public sealed class SettingsViewModel(ManagerUpdateCoordinator manager) : ObservableObject
+{
+    private bool _busy;
+    private string _cacheDirectory = "";
+    private bool _resume = true;
+    private string _cacheMessage = "";
+    private string _managerMessage = "";
+    private Uri? _release;
+
+    public string CacheDirectory { get => _cacheDirectory; set => SetProperty(ref _cacheDirectory, value); }
+    public bool Resume { get => _resume; set => SetProperty(ref _resume, value); }
+    public string CacheMessage { get => _cacheMessage; private set => SetProperty(ref _cacheMessage, value); }
+    public string ManagerMessage { get => _managerMessage; private set => SetProperty(ref _managerMessage, value); }
+    public Uri? Release { get => _release; private set => SetProperty(ref _release, value); }
+    public bool IsBusy { get => _busy; private set => SetProperty(ref _busy, value); }
+
+    public Task LoadAsync() => RunAsync(async () =>
+    {
+        var preferences = await UpdateSettings.Store.ReadAsync(CancellationToken.None);
+        CacheDirectory = preferences.Downloads.CacheDirectory;
+        Resume = preferences.Downloads.ResumeAfterRestart;
+    }, () => CacheMessage = Strings.Get("SettingsCacheFailed"));
+
+    public Task SaveAsync() => RunAsync(async () =>
+    {
+        var cache = new LocalDownloadCacheManager(UpdateSettings.Store);
+        await cache.SavePreferencesAsync(new DownloadPreferences(CacheDirectory, Resume), CancellationToken.None);
+        CacheMessage = Strings.Get("SettingsSaved");
+    }, () => CacheMessage = Strings.Get("SettingsCacheFailed"));
+
+    public Task CheckManagerAsync() => RunAsync(async () =>
+    {
+        Release = null;
+        var result = await manager.CheckAsync(CancellationToken.None);
+        ManagerMessage = result.Status == ManagerUpdateStatus.Available
+            ? string.Format(CultureInfo.CurrentCulture, Strings.Get("SettingsManagerAvailable"), result.Release!.Version)
+            : Strings.Get("SettingsManager" + result.Status);
+        if (result.Status == ManagerUpdateStatus.Available)
+            Release = result.Release!.ReleasePage;
+    }, () => ManagerMessage = Strings.Get("SettingsManagerFailed"));
+
+    private async Task RunAsync(Func<Task> operation, Action onFailure)
+    {
+        if (IsBusy)
+            return;
+
+        IsBusy = true;
+        try
+        {
+            await operation();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+            or HttpRequestException or JsonException or COMException or OperationCanceledException
+            or KeyNotFoundException or InvalidOperationException)
+        {
+            onFailure();
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+}

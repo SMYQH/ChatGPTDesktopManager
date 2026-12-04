@@ -1,0 +1,134 @@
+# ChatGPT Desktop Manager 社区主题与公开发行实施计划
+
+> **执行代理：** 开始实施时，必须逐任务使用 superpowers:subagent-driven-development 或 superpowers:executing-plans。任务用复选框跟踪。
+
+**目标：** 在安全本地主题链之上增加受限社区来源，并发布不含旧项目的 AGPL-3.0 源码与 Windows 发行物。
+
+**架构：** 社区 catalog 只提供固定来源元数据和校验值；下载结果必须经过 ThemeArchiveImporter。发布工作流构建 x64/ARM64、校验发行包并阻止 bak/ 文件进入版本库或资产。
+
+**技术栈：** C#/.NET 10、WinUI 3、Windows App SDK、GitHub Actions、MSIX；签名服务与证书方案待预算决策。
+
+**设计稿：** [docs/superpowers/specs/2026-12-05-chatgpt-desktop-manager-design.md](../specs/2026-12-05-chatgpt-desktop-manager-design.md)
+
+## 全局约束
+
+- 只支持 Windows；优先服务个人用户。
+- 新项目采用 AGPL-3.0；旧项目仅留本机，绝不推送到 GitHub。
+- 不复用或发布旧项目代码、资产、脚本、二进制、测试或管理器状态。
+- 社区主题不得接受任意 URL；固定来源、元数据和哈希均需核验。
+- 不兼容或迁移旧主题包；社区来源必须提供新 importer 支持的 schema，否则关闭在线入口。
+- 社区包下载后必须调用本地安全主题导入器，不得直接应用。
+- 不发布未经用户批准的代码签名证书、证书费用或可信度声明。
+- 源码发布与已签名二进制发布分开；签名预算未决时不得宣称安装包已签名。
+- 首版考虑资源使用；不做性能基线、对比或验收。
+- 本计划只构建和审核发行流程，不授权实际公开发布或推送 GitHub。
+
+## 重点失效条件
+
+1. 社区源域名、HTTPS、manifest 版本或包哈希变化。停止下载，不跟随任意重定向。
+2. catalog 指向的包通过哈希但包含恶意内容。仍须由主题导入器完整校验。
+3. 工作流意外获得写仓库权限或发布权限。CI 只用构建和测试所需的最小权限。
+4. bak/ 误加入版本库、源码归档或二进制压缩包。发行检查必须阻断。
+5. MSIX 无可用签名证书。可保留源码/未签名内部构建，不得冒充可信公开安装包。
+
+---
+
+### 任务 1：固定社区 catalog 契约与来源决策
+
+**文件：**
+- 新建：docs/decisions/0002-community-theme-source.md
+- 新建：src/ChatGPTDesktopManager.Core/Community/CommunityThemeEntry.cs
+- 新建：src/ChatGPTDesktopManager.Application/Community/ICommunityThemeCatalog.cs
+- 新建：tests/ChatGPTDesktopManager.Core.Tests/CommunityThemeEntryTests.cs
+
+**接口：**
+- CommunityThemeEntry 包含稳定 id、版本、显示名、固定来源标识、下载 URI、SHA-256、审核状态、兼容 schema。
+- ICommunityThemeCatalog.GetEntriesAsync(CancellationToken cancellationToken) : Task<IReadOnlyList<CommunityThemeEntry>>。
+- catalog 网络来源由应用配置决定；entry 不能覆盖 host allowlist。
+
+- [ ] **步骤 1：** 写测试：拒绝非 HTTPS、非允许主机、重复 id、无哈希、未知 schema 和异常版本。
+- [ ] **步骤 2：** 运行 Core.Tests，确认测试失败。
+- [ ] **步骤 3：** 只读检查旧项目所列 DreamSkin.cc、固定 API 主机和 dreamskin://apply?version=… 流程；用官方源确认域名所有权、HTTPS、审核元数据、实际字节数、SHA-256 和新主题 schema。不得复用旧 handler 或接受旧包格式。
+- [ ] **步骤 4：** 在 decision 记录固定来源和失效策略。URI 只能携带已校验版本 ID；不得携带任意 URL、路径、命令或静默应用参数。来源或新 schema 不可验证时保留本地导入，关闭在线入口。
+- [ ] **步骤 5：** 重跑测试并提交 catalog 契约。
+
+### 任务 2：社区下载接入安全导入链
+
+**文件：**
+- 新建：src/ChatGPTDesktopManager.Application/Community/CommunityThemeDownloadService.cs
+- 新建：src/ChatGPTDesktopManager.Windows/Community/CommunityUriActivationHandler.cs
+- 新建：src/ChatGPTDesktopManager.App/ViewModels/CommunityThemesViewModel.cs
+- 新建：src/ChatGPTDesktopManager.App/Views/CommunityThemesPage.xaml
+- 新建：tests/ChatGPTDesktopManager.Application.Tests/CommunityThemeDownloadServiceTests.cs
+
+**接口：**
+- CommunityThemeDownloadService.DownloadAndValidateAsync(CommunityThemeEntry entry, CancellationToken cancellationToken) : Task<ValidatedTheme>。
+- CommunityUriActivationHandler 只接受 schema-valid 的版本 ID，并显示原生确认；不得从 URI 读取任意 host、路径或 shell command。
+- 服务先验证来源、版本和完整包哈希，再调用 Appearance 模块的 IThemeArchiveImporter。
+- 下载成功不等于应用主题；用户仍须在本地预览后单独确认应用。
+
+- [ ] **步骤 1：** 写测试：hash 不符、重定向到外域、大小超限、catalog 过期或主题 schema 不兼容均拒绝；无失败包进入主题库。
+- [ ] **步骤 2：** 运行 Application.Tests，确认失败。
+- [ ] **步骤 3：** 实现版本 ID 激活、原生确认、下载、固定 host 校验、摘要比对和安全导入委托；拒绝重定向；社区模块不持有 CDP 接口。
+- [ ] **步骤 4：** 覆盖成功预览、下载取消、catalog 不可用和恶意压缩包；测试全过。
+- [ ] **步骤 5：** 提交社区列表和下载流程。
+
+### 任务 3：防止本机旧项目进入 GitHub 与发行包
+
+**文件：**
+- 修改：.gitignore
+- 新建：scripts/Verify-PublicRelease.ps1
+- 新建：tests/release-guard/Verify-PublicRelease.Tests.ps1
+- 检查：LICENSE
+
+**接口：**
+- Verify-PublicRelease.ps1 接受 RepoRoot、ArtifactPath；任一 bak/ 已跟踪文件、发行归档含 bak/、缺少 AGPL-3.0 LICENSE 或缺少忽略规则时返回非零。
+- 脚本只读 Git 索引和发行归档，不删除、移动或读取用户 bak/ 内容。
+
+- [ ] **步骤 1：** 写行为测试：临时 Git 仓库含已跟踪 bak 文件时失败；仅有忽略规则时通过；发行 ZIP 含 bak 路径时失败；缺 LICENSE 时失败。
+- [ ] **步骤 2：** 运行 PowerShell 行为测试，确认至少三种违规 fixture 被拒绝。
+- [ ] **步骤 3：** 实现检查脚本；保留根忽略规则 /bak/；不把任何原项目代码复制到测试 fixture。
+- [ ] **步骤 4：** 对当前仓库运行脚本，确认 bak/ 未跟踪且忽略生效；对合成违规 fixture 再运行，确认非零退出。
+- [ ] **步骤 5：** 提交发布保护脚本。
+
+### 任务 4：Windows CI 构建和测试矩阵
+
+**文件：**
+- 新建：.github/workflows/ci.yml
+- 修改：scripts/Verify-PublicRelease.ps1
+
+**接口：**
+- CI 在 Windows runner 构建 x64 与 ARM64，并运行适用测试。
+- 未经用户批准，工作流不创建 release、不推送包、不请求代码签名秘密。
+
+- [ ] **步骤 1：** 写工作流验收检查：两种架构都构建；测试失败会阻断；release protection 失败会阻断；权限最小化。
+- [ ] **步骤 2：** 用当前 GitHub Actions 官方文档核对 Windows matrix、.NET SDK、artifact 和 permissions 语法；记录所用 action 版本策略。
+- [ ] **步骤 3：** 创建 CI workflow；固定第三方 actions 的安全引用策略；无发布凭据。
+- [ ] **步骤 4：** 在分支运行 x64/ARM64 构建、相关测试及 release guard；确认失败任务阻断总结果。
+- [ ] **步骤 5：** 提交 CI 工作流。
+
+### 任务 5：AGPL 公开发行与签名决策
+
+**文件：**
+- 新建：docs/RELEASING.md
+- 新建：docs/SECURITY.md
+- 修改：Readme.md
+- 新建：.github/workflows/release.yml（仅在签名和发布权限获用户批准后启用）
+- 检查：LICENSE 中完整 AGPL-3.0 文本与项目版权声明
+
+**接口：**
+- 发行物包括架构、版本、哈希、签名状态、最低系统版本和更新说明。
+- 签名工作流只读取受保护 secret；不把证书或密码写入仓库、artifact 或日志。
+
+- [ ] **步骤 1：** 写发行文档验收：AGPL-3.0 源码义务、依赖许可证与 notices、x64/ARM64、hash 校验、签名状态和用户数据说明均明确。
+- [ ] **步骤 2：** 在决策记录中对比证书类型、成本、托管方式与 SmartScreen 体验；未经用户确认不购买、不创建或不上传证书。
+- [ ] **步骤 3：** 完成 README、SECURITY、RELEASING 和第三方许可证清单；确认公开源码只含新项目文件。
+- [ ] **步骤 4：** 生成仅供本地评审的发行候选包；运行 release guard、文件清单和哈希核验；不发布、不推送。
+- [ ] **步骤 5：** 由用户另行授权后，才配置正式发布和签名 workflow。
+
+## 阶段验收
+
+- 社区包从固定来源下载，并经哈希与本地新 schema 导入器双重校验；不兼容旧主题包格式。
+- CI 构建 x64/ARM64；测试、架构检查或 bak/ 检查失败会阻断候选发行物。
+- 根许可证为 AGPL-3.0；Git 索引与发行归档都不含 bak/。
+- 未批准的签名费用、证书配置和 GitHub 发布不会发生。

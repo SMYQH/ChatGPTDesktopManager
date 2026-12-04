@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page x:Class="ChatGPTDesktopManager.App.Views.AppearancePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Spacing="16">
+        <TextBlock x:Uid="ThemeLibraryDescription" TextWrapping="Wrap" />
+        <Border Padding="16" CornerRadius="8" BorderThickness="1"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            <StackPanel Spacing="12">
+                <TextBlock x:Uid="ThemeLibraryLabel" Style="{StaticResource SubtitleTextBlockStyle}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="ArchiveButton" x:Uid="ThemeImportArchive" Click="OnImportArchive" />
+                    <Button x:Name="WallpaperButton" x:Uid="ThemeImportWallpaper" Click="OnImportWallpaper" />
+                </StackPanel>
+                <ListView x:Name="ThemeList" MaxHeight="260"
+                          ItemsSource="{x:Bind ViewModel.Themes, Mode=OneWay}"
+                          DisplayMemberPath="Name"
+                          SelectedItem="{x:Bind ViewModel.Selected, Mode=TwoWay}"
+                          SelectionChanged="OnSelectionChanged" />
+                <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+        </Border>
+        <Border Padding="16" CornerRadius="8" BorderThickness="1"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            <StackPanel Spacing="12">
+                <TextBlock x:Uid="ThemeSessionTitle" Style="{StaticResource SubtitleTextBlockStyle}" />
+                <TextBlock x:Name="PortWarning" x:Uid="ThemePortWarning" TextWrapping="Wrap"
+                           Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                <Button x:Name="StartButton" x:Uid="ThemeStart" Click="OnStartSession" />
+                <Button x:Name="ApplyButton" x:Uid="ThemeApply" Click="OnApply" Style="{StaticResource AccentButtonStyle}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="PauseButton" x:Uid="ThemePause" Click="OnPause" />
+                    <Button x:Name="ResumeButton" x:Uid="ThemeResume" Click="OnResume" />
+                </StackPanel>
+                <Button x:Name="RestoreButton" x:Uid="ThemeRestore" Click="OnRestore" />
+            </StackPanel>
+        </Border>
+        <Border x:Name="PreviewFrame" Visibility="Collapsed" CornerRadius="8"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+            <Image x:Name="WallpaperPreview" Stretch="Uniform" MaxHeight="300" HorizontalAlignment="Left" />
+        </Border>
+    </StackPanel>
+</Page>

@@ -1,0 +1,43 @@
+# Local-only source projects. Do not publish.
+/bak/
+
+# Build output and local development files.
+[Bb]in/
+[Oo]bj/
+.vs/
+.venv/
+AppPackages/
+*.user
+*.pfx
+/artifacts/
+
+# Offline vendor documentation snapshots remain in the project skill locally.
+/.agents/skills/chatgpt-desktop-manager/references/dotnet-desktop-options.md
+/.agents/skills/chatgpt-desktop-manager/references/dotnet-desktop-sdk.md
+/.agents/skills/chatgpt-desktop-manager/references/winui3-readme.md
+/.agents/skills/chatgpt-desktop-manager/references/fluent2-develop.html
+/.agents/skills/chatgpt-desktop-manager/references/fluentui-v9-theming.mdx
+/.agents/skills/chatgpt-desktop-manager/references/fluentui-v9-design-consistency.mdx
+/.agents/skills/chatgpt-desktop-manager/references/tauri-process-model.md
+/.agents/skills/chatgpt-desktop-manager/references/tauri-webview-versions.md
+/.agents/skills/chatgpt-desktop-manager/references/chatgpt-managed-app-updates.md
+/.agents/skills/chatgpt-desktop-manager/references/chatgpt-managed-configuration.md
+/.agents/skills/chatgpt-desktop-manager/references/chatgpt-windows-deployment.md
+/.agents/skills/chatgpt-desktop-manager/references/dotnet-modular-monolith.html
+/.agents/skills/chatgpt-desktop-manager/references/mvvm-observableobject.html
+/.agents/skills/chatgpt-desktop-manager/references/mvvm-relaycommand.html
+/.agents/skills/chatgpt-desktop-manager/references/mvvm-asyncrelaycommand.html
+/.agents/skills/chatgpt-desktop-manager/references/dotnet-new.html
+/.agents/skills/chatgpt-desktop-manager/references/dotnet-sln.html
+/.agents/skills/chatgpt-desktop-manager/references/dotnet-test.html
+/.agents/skills/chatgpt-desktop-manager/references/winui3-page-template.html
+/.agents/skills/chatgpt-desktop-manager/references/xunit-v3-getting-started.html
+/.agents/skills/chatgpt-desktop-manager/references/xunit-v3-whats-new.html
+/.agents/skills/chatgpt-desktop-manager/references/github-actions-workflow-syntax.html
+/.agents/skills/chatgpt-desktop-manager/references/msix-overview.html
+/.agents/skills/chatgpt-desktop-manager/references/msix-signing-overview.html
+/.agents/skills/chatgpt-desktop-manager/references/cdp-overview.html
+/.agents/skills/chatgpt-desktop-manager/references/cdp-css-domain.html
+/.agents/skills/chatgpt-desktop-manager/references/cdp-page-domain.html
+/.agents/skills/chatgpt-desktop-manager/references/windows-clipboard.html
+/.agents/skills/chatgpt-desktop-manager/references/windows-datapackage.html

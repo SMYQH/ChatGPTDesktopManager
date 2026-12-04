@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page x:Class="ChatGPTDesktopManager.App.Views.UpdateSchedulePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Padding="16" CornerRadius="8" BorderThickness="1"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+        <StackPanel Spacing="12">
+            <TextBlock x:Uid="ScheduleTitle" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBlock x:Name="Description" TextWrapping="Wrap" />
+            <ComboBox x:Name="Mode" />
+            <Button x:Uid="ScheduleSave" x:Name="Save" Click="OnSave" />
+            <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+    </Border>
+</Page>

@@ -1,0 +1,92 @@
+using System.Net;
+using System.Net.Http.Headers;
+using ChatGPTDesktopManager.Application.Packages;
+using ChatGPTDesktopManager.Core.Packages;
+using ChatGPTDesktopManager.Windows.Packages;
+
+namespace ChatGPTDesktopManager.Windows.Tests;
+
+public sealed class ResumablePackageDownloadServiceTests
+{
+    [Theory]
+    [InlineData(HttpStatusCode.PartialContent, 4, "revision", true)]
+    [InlineData(HttpStatusCode.OK, 0, "revision", true)]
+    [InlineData(HttpStatusCode.PartialContent, 3, "revision", false)]
+    [InlineData(HttpStatusCode.PartialContent, 4, "changed", false)]
+    public async Task Only_resumes_compatible_entity_and_range(HttpStatusCode responseStatus,
+        int rangeStart, string tag, bool succeeds)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var destination = Path.Combine(directory.FullName, "ChatGPT-x64.msix");
+        try
+        {
+            using var http = new HttpClient(new Handler(responseStatus, rangeStart, tag));
+            var download = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+            var release = new PackageRelease(new Version(26, 1123, 13983, 0), PackageArchitecture.X64,
+                PackageRelease.GetOfficialUri(PackageArchitecture.X64), 8, PackageRelease.OfficialPublisher,
+                PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+            var progress = new RecordedProgress();
+            await Assert.ThrowsAsync<IOException>(() => download.DownloadAsync(release, destination, progress, cancellationToken));
+            Assert.False(File.Exists(destination));
+            Assert.True(File.Exists(destination + ".partial.msix"));
+
+            if (succeeds)
+            {
+                progress.Values.Clear();
+                await download.DownloadAsync(release, destination, progress, cancellationToken);
+                Assert.Equal("12345678", await File.ReadAllTextAsync(destination, cancellationToken));
+                Assert.Equal(8, progress.Values[^1]);
+                Assert.Equal(progress.Values.Order(), progress.Values);
+            }
+            else
+            {
+                await Assert.ThrowsAsync<InvalidDataException>(() =>
+                    download.DownloadAsync(release, destination, progress, cancellationToken));
+                Assert.False(File.Exists(destination));
+            }
+            Assert.False(File.Exists(destination + ".partial.msix"));
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                download.DownloadAsync(release, "../escape.msix", progress, cancellationToken));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private sealed class PassingVerifier : IPackageVerifier
+    {
+        public Task<PackageVerificationResult> VerifyAsync(string packagePath, PackageRelease expectedRelease,
+            CancellationToken cancellationToken) => Task.FromResult(new PackageVerificationResult(PackageVerificationFailure.None));
+    }
+
+    private sealed class RecordedProgress : IProgress<DownloadProgress>
+    {
+        public List<long> Values { get; } = [];
+        public void Report(DownloadProgress value) => Values.Add(value.ReceivedBytes);
+    }
+
+    private sealed class Handler(HttpStatusCode status, int rangeStart, string tag) : HttpMessageHandler
+    {
+        private int _calls;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var first = _calls++ == 0;
+            Assert.Equal(first ? null : 4L, request.Headers.Range?.Ranges.Single().From);
+            Assert.Equal("\"revision\"", request.Headers.IfMatch.Single().Tag);
+            var body = first ? "1234" : status == HttpStatusCode.OK ? "12345678" : "5678";
+            var response = new HttpResponseMessage(first ? HttpStatusCode.OK : status)
+            {
+                RequestMessage = request,
+                Content = new StringContent(body)
+            };
+            response.Headers.ETag = new EntityTagHeaderValue(first ? "\"revision\"" : $"\"{tag}\"");
+            response.Content.Headers.ContentLength = first || status == HttpStatusCode.OK ? 8 : 4;
+            if (!first && status == HttpStatusCode.PartialContent)
+                response.Content.Headers.ContentRange = new ContentRangeHeaderValue(rangeStart, 7, 8);
+            return Task.FromResult(response);
+        }
+    }
+}

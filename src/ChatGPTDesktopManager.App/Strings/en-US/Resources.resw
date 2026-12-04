@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <data name="AppTitle" xml:space="preserve"><value>ChatGPT Desktop Manager</value></data>
+  <data name="AppDescription" xml:space="preserve"><value>Manage ChatGPT installation, updates, and appearance on Windows.</value></data>
+  <data name="ProtocolReceived" xml:space="preserve"><value>The community source is unavailable. Import a compatible ZIP or wallpaper from this device.</value></data>
+  <data name="Home" xml:space="preserve"><value>Home</value></data>
+  <data name="Install" xml:space="preserve"><value>Installation</value></data>
+  <data name="Updates" xml:space="preserve"><value>Updates</value></data>
+  <data name="Appearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Diagnostics" xml:space="preserve"><value>Diagnostics</value></data>
+  <data name="SectionPending" xml:space="preserve"><value>This section is under development.</value></data>
+  <data name="DiagnosticsDescription.Text" xml:space="preserve"><value>Copy recent activity without account details or app content.</value></data>
+  <data name="DiagnosticsCopyButton.Content" xml:space="preserve"><value>Copy diagnostics</value></data>
+  <data name="DiagnosticCopied" xml:space="preserve"><value>Diagnostics copied.</value></data>
+  <data name="DiagnosticEmpty" xml:space="preserve"><value>There are no recent diagnostic events.</value></data>
+  <data name="DiagnosticFailed" xml:space="preserve"><value>Could not copy diagnostics.</value></data>
+  <data name="InstallReady" xml:space="preserve"><value>Check for the latest official Windows release.</value></data>
+  <data name="InstallChecking" xml:space="preserve"><value>Checking for a release…</value></data>
+  <data name="InstallAvailable" xml:space="preserve"><value>An official release is available.</value></data>
+  <data name="InstallNoRelease" xml:space="preserve"><value>No release is available for this device.</value></data>
+  <data name="InstallWorking" xml:space="preserve"><value>Downloading and verifying the package…</value></data>
+  <data name="InstallTimeout" xml:space="preserve"><value>The request timed out. Try again.</value></data>
+  <data name="PackageCompleted" xml:space="preserve"><value>Operation completed.</value></data>
+  <data name="PackageAlreadyCurrent" xml:space="preserve"><value>ChatGPT is up to date.</value></data>
+  <data name="PackageNotInstalled" xml:space="preserve"><value>ChatGPT is not installed.</value></data>
+  <data name="PackageBusy" xml:space="preserve"><value>Close ChatGPT and try again.</value></data>
+  <data name="PackageAccessDenied" xml:space="preserve"><value>Windows blocked deployment for this account.</value></data>
+  <data name="PackagePreservationUnavailable" xml:space="preserve"><value>Windows cannot remove this package while preserving its data. ChatGPT is still installed.</value></data>
+  <data name="PackageInvalidPackage" xml:space="preserve"><value>Package verification failed.</value></data>
+  <data name="PackageCancelled" xml:space="preserve"><value>Operation canceled.</value></data>
+  <data name="PackageFailed" xml:space="preserve"><value>Operation failed. Check your connection or try again.</value></data>
+  <data name="PackageVersions" xml:space="preserve"><value>Installed: {0}    Available: {1}</value></data>
+  <data name="PackageUnknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="PackageCheck.Content" xml:space="preserve"><value>Check for updates</value></data>
+  <data name="PackageInstall.Content" xml:space="preserve"><value>Download and install</value></data>
+  <data name="PackageCancel.Content" xml:space="preserve"><value>Cancel</value></data>
+  <data name="PackageProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Download progress</value></data>
+  <data name="PackageCleanup.Content" xml:space="preserve"><value>Also remove local ChatGPT data</value></data>
+  <data name="PackageUninstall.Content" xml:space="preserve"><value>Uninstall ChatGPT</value></data>
+  <data name="PackageCleanupTitle" xml:space="preserve"><value>Remove ChatGPT and its local data?</value></data>
+  <data name="PackageCleanupMessage" xml:space="preserve"><value>Windows will remove the app and its local package data for this Windows account. You may need to sign in again.</value></data>
+  <data name="PackageUninstallTitle" xml:space="preserve"><value>Uninstall ChatGPT</value></data>
+  <data name="PackageUninstallMessage" xml:space="preserve"><value>Uninstall while keeping local data. If Windows cannot preserve the data, ChatGPT stays installed.</value></data>
+  <data name="PolicyTitle.Text" xml:space="preserve"><value>ChatGPT in-app updates</value></data>
+  <data name="PolicyDescription.Text" xml:space="preserve"><value>Change the local update policy with administrator approval. Other tools can still update ChatGPT. Install security updates promptly.</value></data>
+  <data name="PolicyRefresh.Content" xml:space="preserve"><value>Read local policy</value></data>
+  <data name="PolicyDisable.Content" xml:space="preserve"><value>Disable in-app updates</value></data>
+  <data name="PolicyRestore.Content" xml:space="preserve"><value>Restore previous policy</value></data>
+  <data name="PolicyManagedPresent.Content" xml:space="preserve"><value>Managed appears</value></data>
+  <data name="PolicyManagedAbsent.Content" xml:space="preserve"><value>Managed does not appear</value></data>
+  <data name="PolicyUnknown" xml:space="preserve"><value>Read the policy to see the local setting.</value></data>
+  <data name="PolicyUnmanaged" xml:space="preserve"><value>The local policy does not disable in-app updates.</value></data>
+  <data name="PolicyLocalDisabled" xml:space="preserve"><value>The local policy disables updates. Check Settings > General in ChatGPT for the Managed row.</value></data>
+  <data name="PolicyPendingRestart" xml:space="preserve"><value>Save your work, fully quit ChatGPT, and reopen it. In Settings > General, check whether In-app updates shows Managed.</value></data>
+  <data name="PolicyEffectiveConfirmed" xml:space="preserve"><value>You confirmed that ChatGPT shows Managed after restart.</value></data>
+  <data name="PolicyOverridden" xml:space="preserve"><value>Managed did not appear after restart. Check organization policy, app version, and connectivity.</value></data>
+  <data name="PolicyFailed" xml:space="preserve"><value>Could not read or change the local policy.</value></data>
+  <data name="PolicyOutcomeNoBackup" xml:space="preserve"><value>No previous policy from this manager is available.</value></data>
+  <data name="PolicyOutcomeConflict" xml:space="preserve"><value>The policy changed outside the manager. The manager kept the current file.</value></data>
+  <data name="PolicyOutcomeAccessDenied" xml:space="preserve"><value>Administrator approval and a signed manager installation are required.</value></data>
+  <data name="PolicyOutcomeCancelled" xml:space="preserve"><value>Administrator approval was canceled.</value></data>
+  <data name="PolicyOutcomeInvalidDocument" xml:space="preserve"><value>The policy is invalid or cannot be edited safely.</value></data>
+  <data name="PolicyOutcomeFailed" xml:space="preserve"><value>Could not change the local policy.</value></data>
+  <data name="ThemeOriginal" xml:space="preserve"><value>Original appearance</value></data>
+  <data name="ThemeLibraryLabel.Text" xml:space="preserve"><value>Local themes</value></data>
+  <data name="ThemeLibraryDescription.Text" xml:space="preserve"><value>Import a theme ZIP or a PNG or JPEG wallpaper. Select an item to preview it.</value></data>
+  <data name="ThemeImportArchive.Content" xml:space="preserve"><value>Import theme</value></data>
+  <data name="ThemeImportWallpaper.Content" xml:space="preserve"><value>Import wallpaper</value></data>
+  <data name="ThemePreviewLabel" xml:space="preserve"><value>Wallpaper preview</value></data>
+  <data name="ThemePreviewDescription" xml:space="preserve"><value>A preview of the selected wallpaper.</value></data>
+  <data name="ThemeEmpty" xml:space="preserve"><value>No local themes yet.</value></data>
+  <data name="ThemeReady" xml:space="preserve"><value>Select a theme to preview it.</value></data>
+  <data name="ThemeImported" xml:space="preserve"><value>Saved to your local library.</value></data>
+  <data name="ThemeInvalid" xml:space="preserve"><value>The theme or wallpaper could not be imported. Check the file format and whether the theme already exists.</value></data>
+  <data name="ThemeReadFailed" xml:space="preserve"><value>The local theme could not be read.</value></data>
+  <data name="ThemeImagePreviewFailed" xml:space="preserve"><value>The wallpaper preview could not be displayed.</value></data>
+  <data name="ThemeWallpaperName" xml:space="preserve"><value>Wallpaper</value></data>
+  <data name="ThemeZipFilter" xml:space="preserve"><value>Theme ZIP archives</value></data>
+  <data name="ThemeImageFilter" xml:space="preserve"><value>PNG and JPEG images</value></data>
+  <data name="ThemeSessionTitle.Text" xml:space="preserve"><value>In-app appearance</value></data>
+  <data name="ThemeStart.Content" xml:space="preserve"><value>Enable in-app themes</value></data>
+  <data name="ThemeApply.Content" xml:space="preserve"><value>Apply selected theme</value></data>
+  <data name="ThemePause.Content" xml:space="preserve"><value>Pause theme</value></data>
+  <data name="ThemeResume.Content" xml:space="preserve"><value>Resume theme</value></data>
+  <data name="ThemeRestore.Content" xml:space="preserve"><value>Restore official appearance</value></data>
+  <data name="ThemeConsentTitle" xml:space="preserve"><value>Enable the local debugger?</value></data>
+  <data name="ThemeConsentMessage" xml:space="preserve"><value>Other processes on this computer can connect to ChatGPT's unauthenticated debugger. Save your work and fully quit ChatGPT before continuing. To close the debugger, quit ChatGPT again and use Restore official appearance.</value></data>
+  <data name="ThemePortWarning.Text" xml:space="preserve"><value>The debugger may still be open. Other local processes can connect while it is open.</value></data>
+  <data name="ThemeRestoreTitle" xml:space="preserve"><value>Restore the official appearance?</value></data>
+  <data name="ThemeRestoreMessage" xml:space="preserve"><value>Save your work and fully quit ChatGPT, then select Restore. The manager reopens ChatGPT normally after confirming the debug session has ended.</value></data>
+  <data name="ThemeMustRestoreBeforeExit" xml:space="preserve"><value>Restore the official appearance and confirm the debugger is closed before exiting.</value></data>
+  <data name="ThemeStarted" xml:space="preserve"><value>In-app themes are ready. Select a local theme and apply it.</value></data>
+  <data name="ThemeAppMustExit" xml:space="preserve"><value>Save your work and fully quit ChatGPT, including its tray icon. Then retry or restore the official appearance.</value></data>
+  <data name="ThemeUnavailable" xml:space="preserve"><value>A compatible ChatGPT renderer could not be verified with the current profile.</value></data>
+  <data name="ThemeAccessDenied" xml:space="preserve"><value>Windows denied access to the ChatGPT app.</value></data>
+  <data name="ThemeApplied" xml:space="preserve"><value>Theme applied to the connected ChatGPT window.</value></data>
+  <data name="ThemePaused" xml:space="preserve"><value>Theme paused. The debugger is still open.</value></data>
+  <data name="ThemeChangeFailed" xml:space="preserve"><value>ChatGPT did not confirm the change. Restore the official appearance if the session ended.</value></data>
+  <data name="ThemeRestored" xml:space="preserve"><value>Official appearance restored. The managed debug session is closed.</value></data>
+  <data name="ThemeRestartFailed" xml:space="preserve"><value>Debug session closed. Open ChatGPT from Start to continue.</value></data>
+  <data name="ThemeRestorePending" xml:space="preserve"><value>Closure is unconfirmed. Save your work, fully quit ChatGPT, and select Restore again.</value></data>
+  <data name="ThemeRestoreConfirm" xml:space="preserve"><value>Restore</value></data>
+  <data name="ThemeCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="SettingsDownloads.Text" xml:space="preserve"><value>Download cache</value></data>
+  <data name="SettingsFolder.Header" xml:space="preserve"><value>Cache directory</value></data>
+  <data name="SettingsResume.Content" xml:space="preserve"><value>Resume partial downloads after restart</value></data>
+  <data name="SettingsSave.Content" xml:space="preserve"><value>Save download settings</value></data>
+  <data name="SettingsSaved" xml:space="preserve"><value>Download settings saved.</value></data>
+  <data name="SettingsCacheFailed" xml:space="preserve"><value>Could not use that cache directory. Check the path, available space, and active downloads.</value></data>
+  <data name="SettingsManager.Text" xml:space="preserve"><value>Manager updates</value></data>
+  <data name="SettingsManagerCheck.Content" xml:space="preserve"><value>Check for manager updates</value></data>
+  <data name="SettingsManagerUnavailable" xml:space="preserve"><value>No manager release is available from the configured source.</value></data>
+  <data name="SettingsManagerCurrent" xml:space="preserve"><value>The manager is up to date.</value></data>
+  <data name="SettingsManagerAvailable" xml:space="preserve"><value>Manager version {0} is available. Review the release for signed packages and installation instructions.</value></data>
+  <data name="SettingsManagerFailed" xml:space="preserve"><value>Could not check for manager updates.</value></data>
+  <data name="SettingsOpenRelease.Content" xml:space="preserve"><value>Open release</value></data>
+  <data name="SettingsDiagnostics.Content" xml:space="preserve"><value>Open diagnostics</value></data>
+  <data name="ScheduleTitle.Text" xml:space="preserve"><value>ChatGPT desktop update schedule</value></data>
+  <data name="ScheduleManual" xml:space="preserve"><value>Manual</value></data>
+  <data name="ScheduleNotifyDaily" xml:space="preserve"><value>Check daily and notify</value></data>
+  <data name="ScheduleDownloadAndInstallDaily" xml:space="preserve"><value>Check daily and install when ChatGPT is closed</value></data>
+  <data name="ScheduleSave.Content" xml:space="preserve"><value>Save update schedule</value></data>
+  <data name="ScheduleSignedRequired" xml:space="preserve"><value>Daily scheduling requires a signed installation of the manager.</value></data>
+  <data name="ScheduleDescription" xml:space="preserve"><value>Daily checks run at noon while you are signed in. If automatic installation cannot proceed, Windows shows a notification.</value></data>
+  <data name="ScheduleSaved" xml:space="preserve"><value>Update schedule saved.</value></data>
+  <data name="ScheduleFailed" xml:space="preserve"><value>Could not change the update schedule.</value></data>
+  <data name="ScheduledUpdateAvailable" xml:space="preserve"><value>A ChatGPT desktop update is available. Open Updates in the manager to review it.</value></data>
+  <data name="ScheduledUpdateInstalled" xml:space="preserve"><value>The ChatGPT desktop app was updated.</value></data>
+  <data name="TrayOpen" xml:space="preserve"><value>Open manager</value></data>
+  <data name="TrayExit" xml:space="preserve"><value>Exit</value></data>
+</root>
