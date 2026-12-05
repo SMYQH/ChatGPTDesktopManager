@@ -6,6 +6,11 @@ on:
     branches: ['**']
     tags: ['v*.*.*']
   workflow_dispatch:
+    inputs:
+      verify_upgrade:
+        description: Verify a Setup upgrade from the published v0.0.1
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -94,12 +99,26 @@ jobs:
           $setup = Start-Process -FilePath $download -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Inno Setup compiler exit code $($setup.ExitCode)." }
           "INNO_COMPILER=$(Join-Path $tool 'ISCC.exe')" >> $env:GITHUB_ENV
+      - name: Prepare the branch upgrade candidate
+        if: inputs.verify_upgrade
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -ne 'branch') { throw 'Run the upgrade test from a branch.' }
+          $path = (Resolve-Path 'src/ChatGPTDesktopManager.App/ChatGPTDesktopManager.App.csproj').Path
+          [xml]$project = Get-Content -LiteralPath $path -Raw
+          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version')
+          if ([version]$version.InnerText -lt [version]'0.0.1') { throw 'Expected v0.0.1 or newer branch source.' }
+          if ([version]$version.InnerText -le [version]'0.0.1.0') {
+            $version.InnerText = '0.0.1.1'
+            $project.Save($path)
+          }
+          "Building upgrade candidate $($version.InnerText)."
       - name: Build Setup.exe and the portable test ZIP
         shell: pwsh
         run: ./scripts/Build-WindowsDelivery.ps1 -InnoCompiler $env:INNO_COMPILER -OutputDirectory artifacts/windows-delivery
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: windows-installer
+          name: ${{ inputs.verify_upgrade && 'windows-upgrade-installer' || 'windows-installer' }}
           path: |
             artifacts/windows-delivery/Setup.exe
             artifacts/windows-delivery/SHA256SUMS.txt
@@ -107,7 +126,7 @@ jobs:
           compression-level: 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: windows-portable
+          name: ${{ inputs.verify_upgrade && 'windows-upgrade-portable' || 'windows-portable' }}
           path: artifacts/windows-delivery/protable.zip
           if-no-files-found: error
           compression-level: 0
@@ -130,13 +149,24 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: windows-installer
+          name: ${{ inputs.verify_upgrade && 'windows-upgrade-installer' || 'windows-installer' }}
           path: artifacts/windows-delivery
       - name: Test native Setup installation and removal
         shell: pwsh
         env:
           EXPECTED_ARCHITECTURE: ${{ matrix.architecture }}
-        run: ./scripts/Test-WindowsInstallation.ps1 -Installer artifacts/windows-delivery/Setup.exe -Architecture $env:EXPECTED_ARCHITECTURE
+          VERIFY_UPGRADE: ${{ inputs.verify_upgrade }}
+        run: |
+          $options = @{ Installer = 'artifacts/windows-delivery/Setup.exe'; Architecture = $env:EXPECTED_ARCHITECTURE }
+          if ($env:VERIFY_UPGRADE -eq 'true') {
+            $previous = Join-Path $env:RUNNER_TEMP 'ChatGPTDesktopManager-v0.0.1-Setup.exe'
+            Invoke-WebRequest 'https://github.com/SMYQH/ChatGPTDesktopManager/releases/download/v0.0.1/Setup.exe' -OutFile $previous
+            if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '6ea6da3b3d931fd4b80960deae278f096a0b9ee1c5c2bf325cedf64edfc80f7b') {
+              throw 'The previous public Setup checksum does not match.'
+            }
+            $options.PreviousInstaller = $previous
+          }
+          ./scripts/Test-WindowsInstallation.ps1 @options
 
   release:
     if: github.ref_type == 'tag'

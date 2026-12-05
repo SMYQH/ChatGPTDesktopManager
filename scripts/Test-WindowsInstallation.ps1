@@ -4,7 +4,8 @@ param(
     [string] $Installer,
     [Parameter(Mandatory)]
     [ValidateSet('x64', 'ARM64')]
-    [string] $Architecture
+    [string] $Architecture,
+    [string] $PreviousInstaller
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,6 +18,13 @@ $checksum = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.T
 if ("$checksum  $($setup.Name)" -cnotin (Get-Content -LiteralPath (Join-Path $setup.DirectoryName 'SHA256SUMS.txt'))) {
     throw 'Setup does not match the delivery checksum.'
 }
+$firstSetup = $setup
+if ($PreviousInstaller) {
+    $firstSetup = Get-Item -LiteralPath $PreviousInstaller
+    if ($firstSetup.VersionInfo.FileVersionRaw -ge $setup.VersionInfo.FileVersionRaw) {
+        throw 'The previous installer must have a lower file version than the candidate.'
+    }
+}
 $program = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'ChatGPT Desktop Manager'
 $exe = Join-Path $program 'ChatGPTDesktopManager.App.exe'
 $registration = 'HKLM:\Software\ChatGPTDesktopManager'
@@ -27,6 +35,7 @@ foreach ($entry in @($program, $registration, $protocol, $shortcut, $dataDirecto
     if (Test-Path -LiteralPath $entry) { throw 'This installer test requires a clean Windows test machine.' }
 }
 $preferencesPath = Join-Path $dataDirectory 'updates.json'
+$themePath = Join-Path $dataDirectory 'Themes/fixture.zip'
 
 $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -41,15 +50,13 @@ if ($ownedTask -in $existingTasks -or $foreignTask -in $existingTasks) {
 }
 $createdTasks = [Collections.Generic.List[string]]::new()
 
-try {
-    $install = Start-Process -FilePath $setup.FullName -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
-    if ($install.ExitCode -ne 0) { throw "Setup exit code $($install.ExitCode)." }
+function Assert-InstalledManager([version] $Version) {
     if ((Get-ItemPropertyValue -LiteralPath $registration -Name InstallPath) -ne $program) {
         throw 'Setup registered an incorrect install path.'
     }
     $app = Get-Item -LiteralPath $exe
-    if ($app.VersionInfo.FileVersionRaw -ne $setup.VersionInfo.FileVersionRaw) {
-        throw 'Setup and its installed executable have different versions.'
+    if ($app.VersionInfo.FileVersionRaw -ne $Version) {
+        throw "Expected installed version $Version. Found $($app.VersionInfo.FileVersionRaw)."
     }
     $expectedMachine = @{ x64 = 0x8664; ARM64 = 0xaa64 }[$Architecture]
     $binary = [IO.BinaryReader]::new([IO.File]::OpenRead($exe))
@@ -68,6 +75,20 @@ try {
     if ((Get-Item -LiteralPath $protocol).GetValue('') -ne ('"' + $exe + '" "----ms-protocol:%1"')) {
         throw 'Setup did not register the expected protocol command.'
     }
+}
+
+function Assert-PreservedData([string] $Operation) {
+    foreach ($entry in $savedData.GetEnumerator()) {
+        if ((Get-FileHash -LiteralPath $entry.Key -Algorithm SHA256).Hash -ne $entry.Value) {
+            throw "$Operation changed manager data at $($entry.Key)."
+        }
+    }
+}
+
+try {
+    $install = Start-Process -FilePath $firstSetup.FullName -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+    if ($install.ExitCode -ne 0) { throw "Setup exit code $($install.ExitCode)." }
+    Assert-InstalledManager $firstSetup.VersionInfo.FileVersionRaw
     $probe = Start-Process -FilePath $exe -ArgumentList '--scheduled-chatgpt-update' -Wait -PassThru -WindowStyle Hidden
     if ($probe.ExitCode -ne 0) { throw "The installed app could not start in its default update mode ($($probe.ExitCode))." }
 
@@ -76,13 +97,27 @@ try {
         ChatGptMode = 0
     }
     $preferences | ConvertTo-Json | Set-Content -LiteralPath $preferencesPath -Encoding utf8
-    $preferencesHash = (Get-FileHash -LiteralPath $preferencesPath -Algorithm SHA256).Hash
-    $reinstall = Start-Process -FilePath $setup.FullName -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
-    if ($reinstall.ExitCode -ne 0) { throw "Setup reinstall exit code $($reinstall.ExitCode)." }
-    if ((Get-FileHash -LiteralPath $preferencesPath -Algorithm SHA256).Hash -ne $preferencesHash) {
-        throw 'Reinstall changed the existing manager preferences.'
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($themePath)) | Out-Null
+    $theme = [IO.Compression.ZipFile]::Open($themePath, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $writer = [IO.StreamWriter]::new($theme.CreateEntry('manifest.json').Open())
+        try { $writer.Write('{"schemaVersion":1,"id":"fixture","name":"Fixture","css":"","wallpaper":null}') }
+        finally { $writer.Dispose() }
     }
+    finally { $theme.Dispose() }
+    $savedData = @{}
+    foreach ($path in $preferencesPath, $themePath) {
+        $savedData[$path] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    }
+
+    $reinstall = Start-Process -FilePath $setup.FullName -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+    if ($reinstall.ExitCode -ne 0) { throw "Second Setup exit code $($reinstall.ExitCode)." }
+    Assert-InstalledManager $setup.VersionInfo.FileVersionRaw
+    Assert-PreservedData 'Second installation'
     & (Join-Path $PSScriptRoot 'Test-ManagerWindow.ps1') -Executable $exe
+    if ($PreviousInstaller) {
+        "Upgraded the native $Architecture manager from $($firstSetup.VersionInfo.FileVersionRaw) to $($setup.VersionInfo.FileVersionRaw)."
+    }
 
     $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -Disable
@@ -116,9 +151,7 @@ finally {
 foreach ($entry in @($exe, $registration, $protocol, $shortcut)) {
     if (Test-Path -LiteralPath $entry) { throw "Uninstall left a registered installation entry: $entry" }
 }
-if ((Get-FileHash -LiteralPath $preferencesPath -Algorithm SHA256).Hash -ne $preferencesHash) {
-    throw 'Uninstall changed the existing manager preferences.'
-}
+Assert-PreservedData 'Uninstall'
 "Setup installed and removed the native $Architecture manager, Start shortcut and protocol."
-'Reinstall and uninstall preserved the manager preferences byte for byte.'
+'The second installation and uninstall preserved preferences and the theme archive byte for byte.'
 'Uninstall removed the manager schedule and preserved the unrelated task.'
