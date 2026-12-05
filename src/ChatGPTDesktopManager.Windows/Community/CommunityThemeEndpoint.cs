@@ -53,52 +53,40 @@ public sealed class CommunityThemeEndpoint : ICommunityThemeCatalog, ICommunityT
 
     public async Task<CommunityCatalog> GetAsync(CancellationToken cancellationToken)
     {
-        await using var input = await OpenAsync(_catalogUri, cancellationToken).ConfigureAwait(false);
         var bytes = new byte[MaximumCatalogSize + 1];
-        var read = await input.ReadAtLeastAsync(bytes, bytes.Length, false, cancellationToken).ConfigureAwait(false);
-        if (read == bytes.Length)
-            throw new InvalidDataException("The community catalog is too large.");
+        var read = await ReadResponseAsync(_catalogUri, bytes, MaximumCatalogSize, cancellationToken).ConfigureAwait(false);
         return JsonSerializer.Deserialize<CommunityCatalog>(bytes.AsSpan(0, read), Json)
             ?? throw new InvalidDataException("The community catalog is missing.");
     }
 
-    public async Task<Stream> OpenAsync(Uri fixedPackageUri, CancellationToken cancellationToken)
+    public Task<int> ReadPackageAsync(Uri fixedPackageUri, Memory<byte> buffer, CancellationToken cancellationToken) =>
+        ReadResponseAsync(fixedPackageUri, buffer, CommunityThemeEntry.MaximumPackageBytes, cancellationToken);
+
+    private async Task<int> ReadResponseAsync(Uri uri, Memory<byte> buffer, int maximumBytes,
+        CancellationToken cancellationToken)
     {
-        if (fixedPackageUri.Scheme != "https" || fixedPackageUri.Authority != _catalogUri.Authority
-            || fixedPackageUri.UserInfo.Length > 0 || !fixedPackageUri.IsDefaultPort)
+        if (uri.Scheme != "https" || uri.Authority != _catalogUri.Authority
+            || uri.UserInfo.Length > 0 || !uri.IsDefaultPort)
             throw new InvalidDataException("Unexpected community endpoint.");
+        if (buffer.IsEmpty)
+            throw new ArgumentException("The response buffer needs one extra byte to detect overflow.", nameof(buffer));
 
         // Buffering is bounded by the independent limit even when the server omits Content-Length.
-        using var response = await _http.GetAsync(fixedPackageUri, HttpCompletionOption.ResponseHeadersRead,
+        using var response = await _http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead,
             cancellationToken).ConfigureAwait(false);
         if (response.StatusCode != HttpStatusCode.OK)
             throw new HttpRequestException("The community endpoint did not return an authorized response.");
 
-        var limit = fixedPackageUri == _catalogUri ? MaximumCatalogSize : 32 * 1024 * 1024;
+        var limit = Math.Min(maximumBytes, buffer.Length - 1);
         if (response.Content.Headers.ContentLength > limit)
             throw new InvalidDataException("The community endpoint exceeded the response limit.");
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
         await using var body = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        var content = new MemoryStream();
-        try
-        {
-            var buffer = new byte[8192];
-            for (var read = await body.ReadAsync(buffer, timeout.Token).ConfigureAwait(false); read != 0;
-                read = await body.ReadAsync(buffer, timeout.Token).ConfigureAwait(false))
-            {
-                if (content.Length + read > limit)
-                    throw new InvalidDataException("The community endpoint exceeded the response limit.");
-                content.Write(buffer, 0, read);
-            }
-            content.Position = 0;
-            return content;
-        }
-        catch
-        {
-            content.Dispose();
-            throw;
-        }
+        var read = await body.ReadAtLeastAsync(buffer[..(limit + 1)], limit + 1, false, timeout.Token).ConfigureAwait(false);
+        if (read > limit)
+            throw new InvalidDataException("The community endpoint exceeded the response limit.");
+        return read;
     }
 }

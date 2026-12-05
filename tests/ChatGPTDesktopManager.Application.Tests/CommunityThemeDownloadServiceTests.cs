@@ -95,12 +95,14 @@ public sealed class CommunityThemeDownloadServiceTests
         public int Writes { get; private set; }
         public TaskCompletionSource Opened { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<CommunityCatalog> GetAsync(CancellationToken token) => Task.FromResult(catalog);
-        public async Task<Stream> OpenAsync(Uri uri, CancellationToken token)
+        public async Task<int> ReadPackageAsync(Uri uri, Memory<byte> buffer, CancellationToken token)
         {
             Opened.SetResult();
             if (blockDownload)
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
-            return new MemoryStream(file);
+            var read = Math.Min(file.Length, buffer.Length);
+            file.AsMemory(0, read).CopyTo(buffer);
+            return read;
         }
         public Task<ValidatedTheme> ImportAsync(Stream archive, CancellationToken token) =>
             Task.FromResult(new ValidatedTheme(new(1, "theme", "Theme", "", null), ReadOnlyMemory<byte>.Empty));

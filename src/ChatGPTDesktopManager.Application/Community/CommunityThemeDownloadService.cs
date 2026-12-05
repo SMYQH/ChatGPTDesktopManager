@@ -14,7 +14,8 @@ public interface ICommunityThemeCatalog
 
 public interface ICommunityThemeTransport
 {
-    Task<Stream> OpenAsync(Uri fixedPackageUri, CancellationToken cancellationToken);
+    // Reserve the final byte of the buffer to detect a response longer than the declared package.
+    Task<int> ReadPackageAsync(Uri fixedPackageUri, Memory<byte> buffer, CancellationToken cancellationToken);
 }
 
 public sealed class CommunityThemeDownloadService(
@@ -52,9 +53,8 @@ public sealed class CommunityThemeDownloadService(
         if (entry is null || entry != selected)
             throw new InvalidDataException("The selected community version has changed or is unavailable.");
         cancellationToken.ThrowIfCancellationRequested();
-        await using var package = await transport.OpenAsync(entry.DownloadUri, cancellationToken).ConfigureAwait(false);
         var bytes = new byte[checked((int)entry.Size + 1)];
-        var read = await package.ReadAtLeastAsync(bytes, bytes.Length, false, cancellationToken).ConfigureAwait(false);
+        var read = await transport.ReadPackageAsync(entry.DownloadUri, bytes, cancellationToken).ConfigureAwait(false);
         if (read != entry.Size || !CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes.AsSpan(0, read)),
             Convert.FromHexString(entry.Sha256)))
             throw new InvalidDataException("The community theme failed integrity validation.");
