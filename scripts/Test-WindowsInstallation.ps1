@@ -33,7 +33,8 @@ $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 try { $sid = $identity.User.Value }
 finally { $identity.Dispose() }
 $ownedTask = "ChatGPTDesktopManager-$sid"
-$foreignTask = "$ownedTask-ci-fixture"
+$otherSid = if ($sid -eq 'S-1-5-18') { 'S-1-5-19' } else { 'S-1-5-18' }
+$foreignTask = "ChatGPTDesktopManager-$otherSid"
 $existingTasks = @(Get-ScheduledTask | Where-Object TaskPath -eq '\').TaskName
 if ($ownedTask -in $existingTasks -or $foreignTask -in $existingTasks) {
     throw 'This installer test requires unused fixture task names.'
@@ -84,9 +85,8 @@ try {
 
     $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -Disable
+    $action = New-ScheduledTaskAction -Execute $exe -Argument '--scheduled-chatgpt-update'
     foreach ($name in $ownedTask, $foreignTask) {
-        $argument = if ($name -ceq $ownedTask) { '--scheduled-chatgpt-update' } else { '--ci-fixture' }
-        $action = New-ScheduledTaskAction -Execute $exe -Argument $argument
         Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Principal $principal -Settings $settings | Out-Null
         $createdTasks.Add($name)
     }

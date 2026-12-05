@@ -34,7 +34,7 @@ public sealed class DailyChatGptSchedule(string executablePath)
             service.Connect();
             folder = service.GetFolder("\\");
             existing = FindTask((object)folder, name);
-            if (existing is not null && !OwnsTask(existing, executablePath))
+            if (existing is not null && !OwnsTask(existing, executablePath, sid))
             {
                 if (mode != ChatGptUpdateMode.Manual)
                     throw new DailyScheduleConflictException();
@@ -100,7 +100,7 @@ public sealed class DailyChatGptSchedule(string executablePath)
                     if (!name.StartsWith(TaskPrefix + "S-1-", StringComparison.Ordinal))
                         continue;
 
-                    if (OwnsTask((object)task, executablePath))
+                    if (OwnsTask((object)task, executablePath, name[TaskPrefix.Length..]))
                         DeleteTaskIfPresent((object)folder, name);
                 }
                 finally
@@ -129,12 +129,12 @@ public sealed class DailyChatGptSchedule(string executablePath)
         }
     }
 
-    private static bool OwnsTask(object task, string executablePath)
+    private static bool OwnsTask(object task, string executablePath, string sid)
     {
         object definition = ((dynamic)task).Definition;
         try
         {
-            return OwnsTaskDefinition(definition, executablePath);
+            return OwnsTaskDefinition(definition, executablePath, sid);
         }
         finally
         {
@@ -142,7 +142,7 @@ public sealed class DailyChatGptSchedule(string executablePath)
         }
     }
 
-    internal static bool OwnsTaskDefinition(object definition, string executablePath)
+    internal static bool OwnsTaskDefinition(object definition, string executablePath, string sid)
     {
         dynamic actions = ((dynamic)definition).Actions;
         dynamic? action = null;
@@ -154,12 +154,37 @@ public sealed class DailyChatGptSchedule(string executablePath)
             action = actions[1];
             return (int)action.Type == 0
                 && string.Equals((string)action.Path, executablePath, StringComparison.OrdinalIgnoreCase)
-                && (string)action.Arguments == UpdateArgument;
+                && (string)action.Arguments == UpdateArgument
+                && MatchesPrincipal(definition, sid);
         }
         finally
         {
             if (action is not null) Marshal.ReleaseComObject(action);
             Marshal.ReleaseComObject(actions);
+        }
+    }
+
+    private static bool MatchesPrincipal(object definition, string sid)
+    {
+        dynamic principal = ((dynamic)definition).Principal;
+        try
+        {
+            string? account = principal.UserId;
+            if (string.IsNullOrWhiteSpace(account))
+                return false;
+            if (account.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase))
+                return string.Equals(account, sid, StringComparison.OrdinalIgnoreCase);
+
+            return new NTAccount(account).Translate(typeof(SecurityIdentifier)).Value == sid;
+        }
+        catch (SystemException error) when (error is IdentityNotMappedException or ArgumentException
+            || error.GetType() == typeof(SystemException))
+        {
+            return false;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(principal);
         }
     }
 
