@@ -129,7 +129,7 @@ function Set-CaptureWindowSize([int] $Width) {
     }
 }
 
-function Get-WindowScreenshot([IntPtr] $Handle, [string] $Step) {
+function Get-WindowScreenshot([IntPtr] $Handle, [string] $Step, [switch] $SkipBlank) {
     $bounds = New-Object ManagerWindowCapture+Rect
     if (![ManagerWindowCapture]::GetWindowRect($Handle, [ref]$bounds)) {
         throw "Could not measure the window for $Step."
@@ -154,7 +154,10 @@ function Get-WindowScreenshot([IntPtr] $Handle, [string] $Step) {
                 break
             }
         }
-        if (!$varied) { throw "The screenshot for $Step is blank." }
+        if (!$varied) {
+            if ($SkipBlank) { return }
+            throw "The screenshot for $Step is blank."
+        }
         $bitmap.Save($png, [Drawing.Imaging.ImageFormat]::Png)
         return ,($png.ToArray())
     }
@@ -256,22 +259,28 @@ function Get-OfficialChatGptProcess {
 function Save-ChatGptScreenshot([string] $Step, [switch] $WaitForStableFrame) {
     $wait = [Diagnostics.Stopwatch]::StartNew()
     $previousHash = $null
+    $sawWindow = $false
     do {
+        $hash = $null
         $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
         if ($browser) {
+            $sawWindow = $true
             $null = [ManagerWindowCapture]::DwmFlush()
-            $image = Get-WindowScreenshot $browser.MainWindowHandle $Step
-            $hash = if ($WaitForStableFrame) { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($image)) }
-            if (!$WaitForStableFrame -or $hash -ceq $previousHash) {
-                [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step.png"), $image)
-                "Captured $Step."
-                return
+            $image = Get-WindowScreenshot $browser.MainWindowHandle $Step -SkipBlank
+            if ($image) {
+                $hash = if ($WaitForStableFrame) { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($image)) }
+                if (!$WaitForStableFrame -or $hash -ceq $previousHash) {
+                    [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step.png"), $image)
+                    "Captured $Step."
+                    return
+                }
             }
-            $previousHash = $hash
         }
+        $previousHash = $hash
         Start-Sleep -Milliseconds 250
     } while ($wait.Elapsed.TotalSeconds -lt 15)
     if ($previousHash) { throw "The ChatGPT screenshot for $Step did not settle." }
+    if ($sawWindow) { throw "The ChatGPT window did not render a usable screenshot for $Step." }
     throw "The ChatGPT window did not appear for $Step."
 }
 
