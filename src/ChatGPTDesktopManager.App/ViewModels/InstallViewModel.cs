@@ -100,7 +100,7 @@ public sealed class InstallViewModel : ObservableObject
         {
             using var operation = await Task.Run(_acquireOperation);
             var result = await _uninstall.ExecuteAsync(removeData, confirmed, CancellationToken.None);
-            if (result == PackageOperationStatus.Completed)
+            if (result is PackageOperationStatus.Completed or PackageOperationStatus.NotInstalled)
                 SetRelease(_release is null ? null : _release with { Installed = null });
             StatusKey = "Package" + result;
             return GetOutcome(result);
@@ -142,7 +142,7 @@ public sealed class InstallViewModel : ObservableObject
 
     private Task InstallAsync(CancellationToken cancellationToken) => RunAsync("deploy", async () =>
     {
-        if (_release?.Available is not { } release)
+        if (_release is not { Available: { } release } selected)
             return "failed";
         IsDownloadPaused = false;
         StatusKey = "InstallWorking";
@@ -158,12 +158,13 @@ public sealed class InstallViewModel : ObservableObject
         using var operation = await Task.Run(_acquireOperation, cancellationToken);
         var coordinator = await _createCoordinator(cancellationToken);
         var result = await coordinator.InstallAsync(release, update, cancellationToken);
-        if (result is PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent)
-            SetRelease(_release with { Installed = release.Version });
-        if (result == PackageOperationStatus.Cancelled)
+        if (result.Status is PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent
+            or PackageOperationStatus.NotInstalled)
+            SetRelease(selected with { Installed = result.Installed });
+        if (result.Status == PackageOperationStatus.Cancelled)
             return ReportStopped();
-        StatusKey = "Package" + result;
-        return GetOutcome(result);
+        StatusKey = "Package" + result.Status;
+        return GetOutcome(result.Status);
     }, cancellationToken);
 
     private bool CanStop() =>

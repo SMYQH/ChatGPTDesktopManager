@@ -22,7 +22,7 @@ public sealed class ChatGptUpdateCoordinatorTests
         var result = await coordinator.InstallAsync(release, releases,
             TestContext.Current.CancellationToken, releases.MayDeployAsync);
 
-        Assert.Equal(expected, result);
+        Assert.Equal(expected, result.Status);
         Assert.Equal(1, releases.EligibilityChecks);
         Assert.Equal(!startsDuringDownload, releases.Deployed);
     }
@@ -39,7 +39,29 @@ public sealed class ChatGptUpdateCoordinatorTests
 
         var result = await coordinator.InstallAsync(release, releases, TestContext.Current.CancellationToken);
 
-        Assert.Equal(PackageOperationStatus.InsufficientSpace, result);
+        Assert.Equal(PackageOperationStatus.InsufficientSpace, result.Status);
+        Assert.False(releases.Deployed);
+    }
+
+    [Theory]
+    [InlineData("26.12.5.0")]
+    [InlineData("26.12.6.0")]
+    public async Task Installed_release_at_least_as_new_skips_the_download(string installedVersion)
+    {
+        var releases = new PackageFlow(false, new InvalidOperationException("Download should not run."))
+        {
+            InstalledVersion = Version.Parse(installedVersion)
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, releases, releases,
+            releases, releases, releases, "cache");
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 2048, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity);
+
+        var result = await coordinator.InstallAsync(release, releases, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PackageOperationStatus.AlreadyCurrent, result.Status);
+        Assert.Equal(releases.InstalledVersion, result.Installed);
         Assert.False(releases.Deployed);
     }
 
@@ -50,6 +72,7 @@ public sealed class ChatGptUpdateCoordinatorTests
         private bool _verified;
         public bool Deployed { get; private set; }
         public int EligibilityChecks { get; private set; }
+        public Version? InstalledVersion { get; init; }
 
         public Task DownloadAsync(PackageRelease release, string path, IProgress<DownloadProgress> progress,
             CancellationToken cancellationToken)
@@ -86,7 +109,7 @@ public sealed class ChatGptUpdateCoordinatorTests
             throw new NotSupportedException();
 
         public Task<Version?> GetInstalledVersionAsync(CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            Task.FromResult(InstalledVersion);
 
         public Task<PackageOperationStatus> UninstallAsync(bool removeAppData, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

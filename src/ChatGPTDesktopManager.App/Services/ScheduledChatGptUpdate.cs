@@ -45,8 +45,14 @@ internal static class ScheduledChatGptUpdate
             var result = await coordinator.InstallAsync(release, NoProgress.Instance, cancellationToken,
                 async token => (await ChatGptProcesses.ReadAsync(token).ConfigureAwait(false)).HasExited)
                 .ConfigureAwait(false);
-            var installed = result is PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent;
-            activity = installed ? "scheduled-installed" : result == PackageOperationStatus.Busy
+            if (result.Status is PackageOperationStatus.AlreadyCurrent or PackageOperationStatus.NotInstalled)
+            {
+                activity = "scheduled-no-update";
+                return 0;
+            }
+
+            var installed = result.Status == PackageOperationStatus.Completed;
+            activity = installed ? "scheduled-installed" : result.Status == PackageOperationStatus.Busy
                 ? "scheduled-deferred" : "scheduled-failed";
             return Show(installed ? "ScheduledUpdateInstalled" : "ScheduledUpdateAvailable");
         }

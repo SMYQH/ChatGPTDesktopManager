@@ -13,6 +13,8 @@ public sealed record ChatGptReleaseStatus(Version? Installed, PackageRelease? Av
         && Available is not null && (Installed is null || Available.Version > Installed);
 }
 
+public sealed record ChatGptInstallResult(PackageOperationStatus Status, Version? Installed = null);
+
 public sealed class ChatGptUpdateCoordinator(
     PackageArchitecture architecture,
     IReleaseCatalog catalog,
@@ -54,11 +56,15 @@ public sealed class ChatGptUpdateCoordinator(
         }
     }
 
-    public async Task<PackageOperationStatus> InstallAsync(PackageRelease release, IProgress<DownloadProgress> progress,
+    public async Task<ChatGptInstallResult> InstallAsync(PackageRelease release, IProgress<DownloadProgress> progress,
         CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayInstall = null)
     {
         if (release.Architecture != architecture)
-            return PackageOperationStatus.InvalidPackage;
+            return new(PackageOperationStatus.InvalidPackage);
+
+        var installed = await installation.GetInstalledVersionAsync(cancellationToken).ConfigureAwait(false);
+        if (installed >= release.Version)
+            return new(PackageOperationStatus.AlreadyCurrent, installed);
 
         var architectureLabel = PackageRelease.GetArchitectureLabel(architecture);
         var destination = Path.Combine(downloadDirectory, $"ChatGPT-{architectureLabel}-{release.Version}.msix");
@@ -68,12 +74,20 @@ public sealed class ChatGptUpdateCoordinator(
         }
         catch (InsufficientPackageSpaceException)
         {
-            return PackageOperationStatus.InsufficientSpace;
+            return new(PackageOperationStatus.InsufficientSpace);
         }
 
-        var result = await verifier.VerifyAsync(destination, release, cancellationToken).ConfigureAwait(false);
-        return result.IsValid
-            ? await installer.InstallAsync(destination, release, cancellationToken, mayInstall).ConfigureAwait(false)
-            : PackageOperationStatus.InvalidPackage;
+        var verified = await verifier.VerifyAsync(destination, release, cancellationToken).ConfigureAwait(false);
+        if (!verified.IsValid)
+            return new(PackageOperationStatus.InvalidPackage);
+
+        var status = await installer.InstallAsync(destination, release, cancellationToken, mayInstall).ConfigureAwait(false);
+        if (status == PackageOperationStatus.AlreadyCurrent)
+        {
+            installed = await installation.GetInstalledVersionAsync(cancellationToken).ConfigureAwait(false);
+            return new(installed is null ? PackageOperationStatus.NotInstalled : status, installed);
+        }
+
+        return new(status, status == PackageOperationStatus.Completed ? release.Version : null);
     }
 }

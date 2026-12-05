@@ -96,6 +96,56 @@ public sealed class InstallViewModelTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Install_shows_the_newer_version_found_by_Windows(bool changedWhileDownloading)
+    {
+        var newer = new Version(26, 12, 6, 0);
+        var packages = new PackageWorkflow(false)
+        {
+            InstalledVersion = new Version(26, 12, 4, 0),
+            InstalledOnDeployment = changedWhileDownloading ? newer : null,
+            WaitForFirstDownloadCancellation = false
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, packages, "cache");
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator),
+            () => new MemoryStream(), new UninstallChatGpt(packages));
+        await model.CheckCommand.ExecuteAsync(null);
+        if (!changedWhileDownloading)
+            packages.InstalledVersion = newer;
+
+        await model.InstallCommand.ExecuteAsync(null);
+
+        Assert.Equal("PackageAlreadyCurrent", model.StatusKey);
+        Assert.Equal(newer.ToString(), model.Installed);
+        Assert.Equal(changedWhileDownloading ? 1 : 0, packages.DownloadAttempts);
+        Assert.False(model.InstallCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Uninstall_reports_the_package_already_removed_by_another_tool()
+    {
+        var packages = new PackageWorkflow(false)
+        {
+            InstalledVersion = new Version(26, 12, 4, 0),
+            UninstallResult = PackageOperationStatus.NotInstalled
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, packages, "cache");
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator),
+            () => new MemoryStream(), new UninstallChatGpt(packages));
+        await model.CheckCommand.ExecuteAsync(null);
+        packages.InstalledVersion = null;
+
+        await model.UninstallAsync(removeData: false, confirmed: false);
+
+        Assert.Equal("PackageNotInstalled", model.StatusKey);
+        Assert.True(model.IsInstallationKnown);
+        Assert.False(model.IsInstalled);
+    }
+
+    [Theory]
     [InlineData(true, "InstallPaused")]
     [InlineData(false, "PackageCancelled")]
     public async Task Stop_pauses_only_when_the_transfer_can_resume(bool canResume, string expectedStatus)
@@ -149,12 +199,16 @@ public sealed class InstallViewModelTests
         private int _attempts;
         public bool Deployed { get; private set; }
         public Version? InstalledVersion { get; set; }
+        public Version? InstalledOnDeployment { get; init; }
+        public PackageOperationStatus? UninstallResult { get; init; }
+        public bool WaitForFirstDownloadCancellation { get; init; } = true;
+        public int DownloadAttempts => _attempts;
         public Exception? CatalogError { get; set; }
 
         public async Task DownloadAsync(PackageRelease release, string path, IProgress<DownloadProgress> progress,
             CancellationToken cancellationToken)
         {
-            if (++_attempts == 1)
+            if (++_attempts == 1 && WaitForFirstDownloadCancellation)
             {
                 progress.Report(new DownloadProgress(1024, release.Size, canResume));
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
@@ -177,12 +231,17 @@ public sealed class InstallViewModelTests
         public Task<PackageOperationStatus> InstallAsync(string path, PackageRelease release,
             CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayInstall)
         {
+            if (InstalledOnDeployment is { } newer)
+            {
+                InstalledVersion = newer;
+                return Task.FromResult(PackageOperationStatus.AlreadyCurrent);
+            }
             Deployed = true;
             return Task.FromResult(PackageOperationStatus.Completed);
         }
 
         public Task<PackageOperationStatus> UninstallAsync(bool removeAppData, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            Task.FromResult(UninstallResult ?? throw new NotSupportedException());
     }
 
     private sealed class RecordingLog : IDiagnosticLog
