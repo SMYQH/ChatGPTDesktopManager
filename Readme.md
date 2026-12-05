@@ -8,7 +8,7 @@ A Windows manager for the desktop app that includes ChatGPT and Codex. The manag
 - **Check for manager updates.** Check the manager's own release catalog from Settings. A release page provides its own installation instructions.
 - **Uninstall.** Windows can remove ChatGPT data during uninstall. Explicitly confirm cleanup to proceed when Windows cannot preserve the standard package's app data.
 
-During a resumable transfer, use **Pause download**, then **Resume and install**. The manager reuses the partial package when the server still offers the same revision. With **Resume partial downloads after restart** disabled, Pause and Resume still work while the manager is running. **Cancel** is available during checks and transfers that cannot resume. Scheduled updates check that ChatGPT has exited again just before deployment.
+During a resumable transfer, use **Pause download**, then **Resume and install**. The manager reuses the partial package when the server still offers the same revision. If the connection drops or stalls after saving bytes, the manager tries once to fetch the remaining bytes. With **Resume partial downloads after restart** disabled, Pause and Resume still work while the manager is running. **Cancel** is available during checks and transfers that cannot resume. Scheduled updates check that ChatGPT has exited again just before deployment.
 
 A new download removes older manager-owned checkpoints for the same architecture. After it passes verification, it also removes older manager-owned verified packages. Newer cache entries survive a stale release offer. Keep any package you want to archive outside the cache.
 

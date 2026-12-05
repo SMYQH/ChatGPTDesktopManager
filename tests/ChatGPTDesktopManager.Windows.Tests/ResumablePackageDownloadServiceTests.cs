@@ -387,6 +387,105 @@ public sealed class ResumablePackageDownloadServiceTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData(nameof(HttpIOException))]
+    [InlineData(nameof(OperationCanceledException))]
+    public async Task Continues_an_interrupted_body_from_the_bytes_already_written(string? interruption)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var target = Path.Combine(directory.FullName, "ChatGPT-x64.msix");
+        byte[] payload = [1, 2, 3, 4, 5, 6, 7, 8];
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), payload.Length, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+
+        try
+        {
+            var requests = 0;
+            using var http = new HttpClient(new ResponseHandler(request =>
+            {
+                var first = ++requests == 1;
+                Assert.Equal(first ? null : 4L, request.Headers.Range?.Ranges.Single().From);
+                Assert.Equal("\"revision\"", Assert.Single(request.Headers.IfMatch).Tag);
+                var response = new HttpResponseMessage(first ? HttpStatusCode.OK : HttpStatusCode.PartialContent)
+                {
+                    RequestMessage = request,
+                    Content = first ? new StreamContent(InterruptAfter(payload[..4], interruption))
+                        : new ByteArrayContent(payload[4..])
+                };
+                response.Headers.ETag = new EntityTagHeaderValue("\"revision\"");
+                response.Content.Headers.ContentLength = first ? payload.Length : 4;
+                if (!first)
+                    response.Content.Headers.ContentRange = new ContentRangeHeaderValue(4, 7, 8);
+                return response;
+            }));
+            var download = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+            var progress = new RecordedProgress();
+
+            await download.DownloadAsync(release, target, progress, token);
+
+            Assert.Equal(2, requests);
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
+            Assert.Contains(4, progress.Values);
+            Assert.False(File.Exists(target + ".partial.msix.etag"));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "1234")]
+    [InlineData(HttpStatusCode.PartialContent, "12345")]
+    public async Task Keeps_checkpoint_when_the_single_retry_cannot_finish(HttpStatusCode retryStatus, string checkpoint)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var target = Path.Combine(directory.FullName, "ChatGPT-x64.msix");
+        var partial = target + ".partial.msix";
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 8, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+
+        try
+        {
+            var requests = 0;
+            using var http = new HttpClient(new ResponseHandler(request =>
+            {
+                Assert.InRange(++requests, 1, 2);
+                var first = requests == 1;
+                Assert.Equal(first ? null : 4L, request.Headers.Range?.Ranges.Single().From);
+                var status = first ? HttpStatusCode.OK : retryStatus;
+                var response = new HttpResponseMessage(status)
+                {
+                    RequestMessage = request,
+                    Content = new StringContent(first ? "1234" : status == HttpStatusCode.OK ? "12345678" : "5")
+                };
+                response.Headers.ETag = new EntityTagHeaderValue("\"revision\"");
+                response.Content.Headers.ContentLength = status == HttpStatusCode.OK ? 8 : 4;
+                if (status == HttpStatusCode.PartialContent)
+                    response.Content.Headers.ContentRange = new ContentRangeHeaderValue(4, 7, 8);
+                return response;
+            }));
+            var download = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+
+            await Assert.ThrowsAsync<EndOfStreamException>(() =>
+                download.DownloadAsync(release, target, new RecordedProgress(), token));
+
+            Assert.Equal(2, requests);
+            Assert.False(File.Exists(target));
+            Assert.Equal(checkpoint, await File.ReadAllTextAsync(partial, token));
+            Assert.True(File.Exists(partial + ".etag"));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.PartialContent, 4, "revision", null)]
     [InlineData(HttpStatusCode.OK, 0, "revision", null)]
     [InlineData(HttpStatusCode.PartialContent, 3, "revision", typeof(InvalidDataException))]
@@ -407,13 +506,12 @@ public sealed class ResumablePackageDownloadServiceTests
                 PackageRelease.GetOfficialUri(PackageArchitecture.X64), 8, PackageRelease.OfficialPublisher,
                 PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
             var progress = new RecordedProgress();
-            await Assert.ThrowsAsync<IOException>(() => download.DownloadAsync(release, destination, progress, cancellationToken));
-            Assert.False(File.Exists(destination));
-            Assert.True(File.Exists(destination + ".partial.msix"));
+            await File.WriteAllTextAsync(destination + ".partial.msix", "1234", cancellationToken);
+            var revision = FormattableString.Invariant($"{release.Architecture}|{release.Version}|{release.Size}|{release.EntityTag}");
+            await PackageResumeRecord.SaveAsync(destination + ".partial.msix.etag", revision, false, cancellationToken);
 
             if (expectedFailure is null)
             {
-                progress.Values.Clear();
                 await download.DownloadAsync(release, destination, progress, cancellationToken);
                 Assert.Equal("12345678", await File.ReadAllTextAsync(destination, cancellationToken));
                 Assert.Equal(8, progress.Values[^1]);
@@ -435,6 +533,19 @@ public sealed class ResumablePackageDownloadServiceTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    private static Stream InterruptAfter(byte[] bytes, string? interruption) => interruption switch
+    {
+        nameof(HttpIOException) => new InterruptedBody(bytes, new HttpIOException(HttpRequestError.ResponseEnded)),
+        nameof(OperationCanceledException) => new InterruptedBody(bytes, new OperationCanceledException()),
+        _ => new MemoryStream(bytes)
+    };
+
+    private sealed class InterruptedBody(byte[] bytes, Exception interruption) : MemoryStream(bytes)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Position == Length ? ValueTask.FromException<int>(interruption) : base.ReadAsync(buffer, cancellationToken);
     }
 
     private sealed class PassingVerifier : IPackageVerifier
@@ -478,22 +589,19 @@ public sealed class ResumablePackageDownloadServiceTests
 
     private sealed class Handler(HttpStatusCode status, int rangeStart, string tag) : HttpMessageHandler
     {
-        private int _calls;
-
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var first = _calls++ == 0;
-            Assert.Equal(first ? null : 4L, request.Headers.Range?.Ranges.Single().From);
+            Assert.Equal(4L, request.Headers.Range?.Ranges.Single().From);
             Assert.Equal("\"revision\"", request.Headers.IfMatch.Single().Tag);
-            var body = first ? "1234" : status == HttpStatusCode.OK ? "12345678" : "5678";
-            var response = new HttpResponseMessage(first ? HttpStatusCode.OK : status)
+            var body = status == HttpStatusCode.OK ? "12345678" : "5678";
+            var response = new HttpResponseMessage(status)
             {
                 RequestMessage = request,
                 Content = new StringContent(body)
             };
-            response.Headers.ETag = new EntityTagHeaderValue(first ? "\"revision\"" : $"\"{tag}\"");
-            response.Content.Headers.ContentLength = first || status == HttpStatusCode.OK ? 8 : 4;
-            if (!first && status == HttpStatusCode.PartialContent)
+            response.Headers.ETag = new EntityTagHeaderValue($"\"{tag}\"");
+            response.Content.Headers.ContentLength = status == HttpStatusCode.OK ? 8 : 4;
+            if (status == HttpStatusCode.PartialContent)
                 response.Content.Headers.ContentRange = new ContentRangeHeaderValue(rangeStart, 7, 8);
             return Task.FromResult(response);
         }

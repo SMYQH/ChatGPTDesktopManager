@@ -113,12 +113,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         {
             if (offset < release.Size)
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, release.DownloadUri);
-                if (etag is not null)
-                    request.Headers.IfMatch.Add(etag);
-                if (offset > 0)
-                    request.Headers.Range = new RangeHeaderValue(offset, null);
-
+                using var request = CreateRequest(release, etag, offset);
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
                     cancellationToken).ConfigureAwait(false);
                 var append = ValidateResponse(response, release, etag, offset);
@@ -139,8 +134,28 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 }
 
                 progress.Report(new DownloadProgress(offset, release.Size, resumable));
-                await using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                await CopyBodyAsync(body, file, offset, release.Size, resumable, progress, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await CopyBodyAsync(response.Content, file, offset, release.Size, resumable, progress, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is (EndOfStreamException or OperationCanceledException
+                    or HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded })
+                    && resumable && !cancellationToken.IsCancellationRequested
+                    && file.Position > offset && file.Position < release.Size)
+                {
+                    var resumeOffset = file.Position;
+                    using var retry = CreateRequest(release, etag, resumeOffset);
+                    using var continuation = await _http.SendAsync(retry, HttpCompletionOption.ResponseHeadersRead,
+                        cancellationToken).ConfigureAwait(false);
+                    // Preserve the checkpoint when the server offers a complete response to the range request.
+                    if (!ValidateResponse(continuation, release, etag, resumeOffset))
+                        throw;
+
+                    progress.Report(new DownloadProgress(resumeOffset, release.Size, true));
+                    await CopyBodyAsync(continuation.Content, file, resumeOffset, release.Size, true, progress, cancellationToken)
+                        .ConfigureAwait(false);
+                }
             }
 
             progress.Report(new DownloadProgress(release.Size, release.Size, resumable, PackageDownloadPhase.Verifying));
@@ -165,6 +180,16 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 File.Delete(partial);
             throw;
         }
+    }
+
+    private static HttpRequestMessage CreateRequest(PackageRelease release, EntityTagHeaderValue? etag, long offset)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, release.DownloadUri);
+        if (etag is not null)
+            request.Headers.IfMatch.Add(etag);
+        if (offset > 0)
+            request.Headers.Range = new RangeHeaderValue(offset, null);
+        return request;
     }
 
     private static bool ValidateResponse(HttpResponseMessage response, PackageRelease release,
@@ -192,9 +217,10 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         throw new InvalidDataException("Unexpected package length or range.");
     }
 
-    private async Task CopyBodyAsync(Stream body, Stream file, long offset, long size,
+    private async Task CopyBodyAsync(HttpContent content, Stream file, long offset, long size,
         bool resumable, IProgress<DownloadProgress> progress, CancellationToken cancellationToken)
     {
+        await using var body = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
         var lastReport = offset;
@@ -226,7 +252,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
             }
 
             if (offset != size)
-                throw new IOException("The package download ended early.");
+                throw new EndOfStreamException("The package download ended early.");
             await file.FlushAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
