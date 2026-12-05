@@ -54,7 +54,7 @@
 - [ ] **步骤 2：** 运行 Core.Tests 与 Windows.Tests，确认导入测试失败。
 - [ ] **步骤 3：** 定义新 schema；采用上面列明的初始安全上限。解包到隔离临时目录；验证路径、文件数、总字节、图片格式和引用完整性。新 schema 不承诺旧主题包兼容。
 - [ ] **步骤 4：** 测试 CSS allowlist；拒绝 @import、外部 URL、脚本表达式和危险属性；只允许针对当前 renderer 重新核验过的注册组件；拒绝时不写入主题库。
-- [ ] **步骤 5：** 运行相关测试并提交导入器。将上限和允许的 CSS 属性列入用户文档。
+- [x] **步骤 5：** 运行相关测试并提交导入器。将上限和允许的 CSS 属性列入用户文档。[主题格式和示例](../../THEMES.md)
 
 ### 任务 2：原 profile 下的 CDP 兼容性门
 
@@ -158,6 +158,8 @@
 - UI 不在页面启动时创建长驻轮询或无关页面。
 
 ## Implementation checkpoint
+
+The theme guide documents the manifest, allowed CSS and file limits. Both ZIP commands in the guide produced archives that imported and reloaded through the Windows theme library. The wallpaper example decoded a preview. All 21 focused manifest, archive and decoder tests passed. [Theme format and examples](../../THEMES.md)
 
 An isolated x64 WinUI walkthrough used a test file picker, a temporary theme library, and a simulated renderer. The empty library, corrupt ZIP, truncated PNG, and damaged saved theme showed their expected localized states. Valid portrait and landscape PNGs rendered in the preview, and selecting a CSS-only theme cleared it. Import and preview left the renderer idle. With the renderer unavailable, Apply stayed disabled.
 

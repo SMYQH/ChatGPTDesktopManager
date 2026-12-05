@@ -4,7 +4,7 @@ A Windows manager for the desktop app that includes ChatGPT and Codex. The manag
 
 - **Install and update ChatGPT.** Check the Windows build, package architecture, available storage and installed version. Download the official x64 or ARM64 MSIX and verify Windows trust and package metadata before installation. Manage resumable downloads and opt in to a daily update schedule.
 - **Manage in-app updates.** Disable or restore ChatGPT's built-in updater through the documented Windows system policy. Verify the change in ChatGPT after restarting it.
-- **Manage themes.** Import and preview a ZIP theme or PNG/JPEG wallpaper. Applying it inside ChatGPT requires a compatible renderer and an explicitly enabled local debugger. If Dream Skin is active, restore the official appearance there and exit it first. Save your work and fully exit ChatGPT before restoring and closing the debug session.
+- **Manage themes.** Import and preview a ZIP theme or PNG/JPEG wallpaper. Applying it inside ChatGPT requires a compatible renderer and an explicitly enabled local debugger. If Dream Skin is active, restore the official appearance there and exit it first. Save your work and fully exit ChatGPT before restoring and closing the debug session. [Theme format and example](docs/THEMES.md)
 - **Check for manager updates.** Check the manager's own release catalog from Settings. A release page provides its own installation instructions.
 - **Uninstall.** Windows can remove ChatGPT data during uninstall. Explicitly confirm cleanup to proceed when Windows cannot preserve the standard package's app data.
 
