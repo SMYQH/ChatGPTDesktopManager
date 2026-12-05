@@ -26,6 +26,18 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
+          architecture: ${{ matrix.architecture }}
+      - name: Verify native .NET SDK
+        shell: pwsh
+        env:
+          EXPECTED_SDK_RID: win-${{ matrix.architecture }}
+          DOTNET_NOLOGO: 'true'
+        run: |
+          $sdkRid = [string](dotnet msbuild src/ChatGPTDesktopManager.Core/ChatGPTDesktopManager.Core.csproj -nologo -getProperty:NETCoreSdkRuntimeIdentifier)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($sdkRid -ne $env:EXPECTED_SDK_RID) {
+            throw "Expected SDK $env:EXPECTED_SDK_RID. Found $sdkRid."
+          }
       - name: Verify source boundaries
         shell: pwsh
         run: |

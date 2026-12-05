@@ -105,11 +105,15 @@ The guard checks embedded source and Windows package archives inside a candidate
 - CI 在 Windows runner 构建 x64 与 ARM64，并运行适用测试。
 - 未经用户批准，工作流不创建 release、不推送包、不请求代码签名秘密。
 
-- [ ] **步骤 1：** 写工作流验收检查：两种架构都构建；测试失败会阻断；release protection 失败会阻断；权限最小化。
-- [ ] **步骤 2：** 用当前 GitHub Actions 官方文档核对 Windows matrix、.NET SDK、artifact 和 permissions 语法；记录所用 action 版本策略。
-- [ ] **步骤 3：** 创建 CI workflow；固定第三方 actions 的安全引用策略；无发布凭据。
+- [x] **步骤 1：** 写工作流验收检查：两种架构都构建；测试失败会阻断；release protection 失败会阻断；权限最小化。
+- [x] **步骤 2：** 用当前 GitHub Actions 官方文档核对 Windows matrix、.NET SDK、artifact 和 permissions 语法；记录所用 action 版本策略。
+- [x] **步骤 3：** 创建 CI workflow；固定第三方 actions 的安全引用策略；无发布凭据。
 - [ ] **步骤 4：** 在分支运行 x64/ARM64 构建、相关测试及 release guard；确认失败任务阻断总结果。
-- [ ] **步骤 5：** 提交 CI 工作流。
+- [x] **步骤 5：** 提交 CI 工作流。
+
+GitHub documents separate Windows x64 and ARM64 runner labels. The workflow grants read-only source access, disables checkout credential persistence, and pins both setup actions to full commit IDs. The .NET setup step requests the matrix architecture. Before tests, MSBuild reports the running SDK architecture and the job checks it against that request. [Hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [Pinned .NET action inputs](https://github.com/actions/setup-dotnet/blob/0f4a354dd5547a28c70b7853dbd95d5b67886e73/action.yml)
+
+Actionlint 1.7.12 accepted the workflow. Local runs of its PowerShell commands passed the x64 SDK check, 184 x64 tests, 10 release guard cases, and unsigned packaging and archive checks for both architectures. The SDK check rejected an ARM64 job using the local x64 SDK. The source and test commands returned nonzero for a tracked synthetic legacy path and an intentional failing test. The hosted matrix and native ARM64 execution remain open. [GitHub Actions exit handling](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#exit-codes-and-error-action-preference)
 
 ### 任务 5：AGPL 公开发行与签名决策
 
