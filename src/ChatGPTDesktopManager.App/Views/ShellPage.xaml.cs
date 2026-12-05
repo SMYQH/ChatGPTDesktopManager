@@ -175,7 +175,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             };
             var source = CommunityThemeSource.Approved?.CreateService(importer, store);
             var community = source is null ? null : new CommunityThemesViewModel(source, model);
-            return new AppearancePage(model, new ThemeFilePicker(_windowId), community);
+            return new AppearancePage(model, new ThemeFilePicker(_windowId), store, community);
         }
 
         if (section == ShellSection.Settings)

@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Core.Appearance;
+using Windows.Graphics.Imaging;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
 
@@ -52,17 +53,16 @@ public sealed class LocalThemeStore(string directory, IThemeArchiveImporter impo
         }, cancellationToken);
 
     public Task<ValidatedTheme> LoadAsync(string id, CancellationToken cancellationToken) =>
-        Task.Run(async () =>
+        ReadAsync(id, async (file, token) =>
         {
-            var path = GetPath(id);
-            RejectLink(_directory);
-            RejectLink(path);
-            await using var file = Open(path);
-            var theme = await importer.ImportAsync(file, cancellationToken).ConfigureAwait(false);
+            var theme = await importer.ImportAsync(file, token).ConfigureAwait(false);
             if (theme.Manifest.Id != id)
                 throw new InvalidDataException("The theme identity changed.");
             return theme;
         }, cancellationToken);
+
+    public Task<SoftwareBitmap?> LoadPreviewAsync(string id, CancellationToken cancellationToken) =>
+        ReadAsync(id, (file, token) => SafeThemeArchiveImporter.LoadPreviewAsync(file, id, token), cancellationToken);
 
     public Task SaveAsync(ValidatedTheme theme, CancellationToken cancellationToken) =>
         Task.Run(async () =>
@@ -98,6 +98,17 @@ public sealed class LocalThemeStore(string directory, IThemeArchiveImporter impo
             {
                 File.Delete(staged);
             }
+        }, cancellationToken);
+
+    private Task<T> ReadAsync<T>(string id, Func<Stream, CancellationToken, Task<T>> read,
+        CancellationToken cancellationToken) =>
+        Task.Run(async () =>
+        {
+            var path = GetPath(id);
+            RejectLink(_directory);
+            RejectLink(path);
+            await using var file = Open(path);
+            return await read(file, cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
 
     private string GetPath(string id) => ThemeManifest.IsIdentifier(id)

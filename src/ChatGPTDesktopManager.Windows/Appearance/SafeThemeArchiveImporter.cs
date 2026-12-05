@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Core.Appearance;
+using Windows.Graphics.Imaging;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
 
@@ -24,7 +25,13 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
     };
 
     public Task<ValidatedTheme> ImportAsync(Stream archive, CancellationToken cancellationToken) =>
-        Task.Run(() => ImportCoreAsync(archive, cancellationToken), cancellationToken);
+        Task.Run(async () =>
+        {
+            var contents = await ReadArchiveAsync(archive, cancellationToken).ConfigureAwait(false);
+            if (contents.Format is { } format)
+                await WindowsWallpaperDecoder.ValidateAsync(contents.Wallpaper, format, cancellationToken).ConfigureAwait(false);
+            return new ValidatedTheme(contents.Manifest, contents.Wallpaper);
+        }, cancellationToken);
 
     public Task<ValidatedTheme> ImportWallpaperAsync(Stream image, string name, CancellationToken cancellationToken) =>
         Task.Run(async () =>
@@ -38,7 +45,21 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
             return new ValidatedTheme(manifest, bytes);
         }, cancellationToken);
 
-    private static async Task<ValidatedTheme> ImportCoreAsync(Stream archive, CancellationToken cancellationToken)
+    internal static async Task<SoftwareBitmap?> LoadPreviewAsync(
+        Stream archive, string id, CancellationToken cancellationToken)
+    {
+        var contents = await ReadArchiveAsync(archive, cancellationToken).ConfigureAwait(false);
+        if (contents.Manifest.Id != id)
+            throw new InvalidDataException("The theme identity changed.");
+
+        if (contents.Wallpaper.IsEmpty)
+            return null;
+
+        return await WindowsWallpaperDecoder.CreatePreviewAsync(contents.Wallpaper, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<(ThemeManifest Manifest, ReadOnlyMemory<byte> Wallpaper, string? Format)> ReadArchiveAsync(
+        Stream archive, CancellationToken cancellationToken)
     {
         if (!archive.CanSeek)
             throw new InvalidDataException("A staged, seekable theme archive is required.");
@@ -91,7 +112,7 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
         {
             if (entries.Count != 1)
                 throw new InvalidDataException("The archive includes undeclared assets.");
-            return new ValidatedTheme(manifest, ReadOnlyMemory<byte>.Empty);
+            return (manifest, ReadOnlyMemory<byte>.Empty, null);
         }
 
         if (entries.Count != 2 || !entries.TryGetValue(wallpaper, out var image))
@@ -102,8 +123,7 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
         var format = WindowsWallpaperDecoder.DetectImageFormat(content.Span);
         if (!wallpaper.EndsWith("." + format, StringComparison.Ordinal) && !(format == "jpg" && wallpaper.EndsWith(".jpeg", StringComparison.Ordinal)))
             throw new InvalidDataException("The wallpaper format does not match its extension.");
-        await WindowsWallpaperDecoder.ValidateAsync(content, format, cancellationToken).ConfigureAwait(false);
-        return new ValidatedTheme(manifest, content);
+        return (manifest, content, format);
     }
 
     internal static async Task ValidateCentralDirectoryAsync(Stream archive, CancellationToken cancellationToken)

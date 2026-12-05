@@ -75,6 +75,41 @@ public sealed class SafeThemeArchiveImporterTests
         Assert.Equal(Wallpaper, result.WallpaperBytes.ToArray());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Creates_a_preview_for_a_local_theme_with_wallpaper(bool withWallpaper)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var importer = new SafeThemeArchiveImporter();
+            using var image = new MemoryStream(Wallpaper);
+            using var archive = Archive(new[] { ("manifest.json", Manifest(1)) });
+            var theme = withWallpaper
+                ? await importer.ImportWallpaperAsync(image, "Wallpaper", token)
+                : await importer.ImportAsync(archive, token);
+            var store = new LocalThemeStore(directory.FullName, importer);
+            await store.SaveAsync(theme, token);
+
+            using var preview = await store.LoadPreviewAsync(theme.Manifest.Id, token);
+
+            if (withWallpaper)
+            {
+                Assert.NotNull(preview);
+                Assert.Equal(1, preview.PixelWidth);
+                Assert.Equal(1, preview.PixelHeight);
+            }
+            else
+                Assert.Null(preview);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Refuses_a_DreamSkin_gallery_layout()
     {

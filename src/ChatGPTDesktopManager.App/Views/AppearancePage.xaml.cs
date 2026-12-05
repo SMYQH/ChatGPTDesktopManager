@@ -16,16 +16,19 @@ namespace ChatGPTDesktopManager.App.Views;
 public sealed partial class AppearancePage : Page
 {
     private readonly ThemeFilePicker _picker;
+    private readonly LocalThemeStore _store;
     private readonly CommunityThemesPage? _community;
     private CancellationTokenSource? _preview;
     private bool _pickerOpen;
     private bool _loadedOnce;
     private bool _dialogOpen;
 
-    public AppearancePage(AppearanceViewModel viewModel, ThemeFilePicker picker, CommunityThemesViewModel? community = null)
+    public AppearancePage(AppearanceViewModel viewModel, ThemeFilePicker picker, LocalThemeStore store,
+        CommunityThemesViewModel? community = null)
     {
         ViewModel = viewModel;
         _picker = picker;
+        _store = store;
         InitializeComponent();
         LiveRegion.WatchText(Status);
         if (community is not null)
@@ -58,6 +61,8 @@ public sealed partial class AppearancePage : Page
         {
             _loadedOnce = true;
             await ViewModel.RefreshAsync(CancellationToken.None);
+            if (_preview is not null || WallpaperPreview.Source is not null)
+                return;
         }
         await ShowPreviewAsync();
     }
@@ -97,25 +102,30 @@ public sealed partial class AppearancePage : Page
     private async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         RefreshStatus();
-        if (IsLoaded && e.PropertyName == nameof(AppearanceViewModel.Selected))
+        if (e.PropertyName == nameof(AppearanceViewModel.Selected))
             await ShowPreviewAsync();
     }
 
     private async Task ShowPreviewAsync()
     {
+        if (!IsLoaded)
+            return;
+
         _preview?.Cancel();
+        ClearPreview();
+        if (ViewModel.Selected is not { } selected)
+            return;
+
         using var request = new CancellationTokenSource();
         _preview = request;
-        ClearPreview();
         SoftwareBitmapSource? image = null;
 
         try
         {
-            var theme = await ViewModel.PreviewAsync(request.Token);
-            if (theme is null || theme.WallpaperBytes.IsEmpty || request.IsCancellationRequested)
+            using var bitmap = await _store.LoadPreviewAsync(selected.Id, request.Token);
+            if (bitmap is null)
                 return;
 
-            using var bitmap = await WindowsWallpaperDecoder.CreatePreviewAsync(theme.WallpaperBytes, request.Token);
             request.Token.ThrowIfCancellationRequested();
             image = new SoftwareBitmapSource();
             await image.SetBitmapAsync(bitmap);
