@@ -15,7 +15,11 @@ public sealed class WindowsPackageVerifierTests
     [InlineData(PackageVerificationFailure.Architecture)]
     [InlineData(PackageVerificationFailure.Identity)]
     [InlineData(PackageVerificationFailure.Publisher)]
-    public async Task Enforces_all_package_constraints(PackageVerificationFailure failure)
+    [InlineData(PackageVerificationFailure.Manifest, "malformed-tail")]
+    [InlineData(PackageVerificationFailure.Manifest, "duplicate-identity")]
+    [InlineData(PackageVerificationFailure.Manifest, "nested-identity")]
+    [InlineData(PackageVerificationFailure.Manifest, "doctype")]
+    public async Task Enforces_all_package_constraints(PackageVerificationFailure failure, string manifestShape = "valid")
     {
         var directory = Directory.CreateTempSubdirectory();
         try
@@ -25,13 +29,23 @@ public sealed class WindowsPackageVerifierTests
             var publisher = failure == PackageVerificationFailure.Publisher ? "CN=Other" : PackageRelease.OfficialPublisher;
             var arch = failure == PackageVerificationFailure.Architecture ? "arm64" : "x64";
             var version = failure == PackageVerificationFailure.Version ? "1.0.0.0" : "26.1123.13983.0";
+            var identityElement = $"""<Identity Name="{identity}" Publisher="{publisher}" ProcessorArchitecture="{arch}" Version="{version}" />""";
+            var contents = manifestShape switch
+            {
+                "malformed-tail" => identityElement + "<Applications>",
+                "duplicate-identity" => identityElement + identityElement,
+                "nested-identity" => $"<Applications>{identityElement}</Applications>",
+                _ => identityElement
+            };
             await using (var file = File.Create(path))
             using (var archive = new ZipArchive(file, ZipArchiveMode.Create))
             using (var writer = new StreamWriter(archive.CreateEntry("AppxManifest.xml").Open()))
             {
+                if (manifestShape == "doctype")
+                    writer.Write("<!DOCTYPE Package>");
                 writer.Write($"""
                     <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10">
-                        <Identity Name="{identity}" Publisher="{publisher}" ProcessorArchitecture="{arch}" Version="{version}" />
+                        {contents}
                     </Package>
                     """);
             }

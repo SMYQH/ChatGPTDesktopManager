@@ -1,7 +1,6 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Xml;
-using System.Xml.Linq;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Core.Packages;
 
@@ -9,7 +8,7 @@ namespace ChatGPTDesktopManager.Windows.Packages;
 
 public sealed class WindowsPackageVerifier : IPackageVerifier
 {
-    private static readonly XNamespace ManifestNamespace = "http://schemas.microsoft.com/appx/manifest/foundation/windows10";
+    private const string ManifestNamespace = "http://schemas.microsoft.com/appx/manifest/foundation/windows10";
     private const int ManifestLimit = 1024 * 1024;
     private readonly Func<FileStream, bool> _verifySignature;
 
@@ -61,23 +60,10 @@ public sealed class WindowsPackageVerifier : IPackageVerifier
             {
                 DtdProcessing = DtdProcessing.Prohibit,
                 XmlResolver = null,
-                MaxCharactersInDocument = ManifestLimit
+                MaxCharactersInDocument = ManifestLimit,
+                IgnoreWhitespace = true
             });
-            var root = XDocument.Load(reader).Root;
-            var identities = root?.Elements(ManifestNamespace + "Identity").Take(2).ToArray();
-            if (root?.Name != ManifestNamespace + "Package" || identities?.Length != 1)
-                return PackageVerificationFailure.Manifest;
-
-            var identity = identities[0];
-            if ((string?)identity.Attribute("Name") != release.Identity)
-                return PackageVerificationFailure.Identity;
-            if (!string.Equals((string?)identity.Attribute("Publisher"), release.Publisher, StringComparison.OrdinalIgnoreCase))
-                return PackageVerificationFailure.Publisher;
-            if ((string?)identity.Attribute("ProcessorArchitecture") != PackageRelease.GetArchitectureLabel(release.Architecture))
-                return PackageVerificationFailure.Architecture;
-            if (!Version.TryParse((string?)identity.Attribute("Version"), out var version) || version != release.Version)
-                return PackageVerificationFailure.Version;
-            return PackageVerificationFailure.None;
+            return VerifyManifest(reader, release, cancellationToken);
         }
         catch (Exception exception) when (exception is InvalidDataException or XmlException)
         {
@@ -87,5 +73,40 @@ public sealed class WindowsPackageVerifier : IPackageVerifier
         {
             return PackageVerificationFailure.Inaccessible;
         }
+    }
+
+    private static PackageVerificationFailure VerifyManifest(XmlReader reader, PackageRelease release,
+        CancellationToken cancellationToken)
+    {
+        if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != "Package"
+            || reader.NamespaceURI != ManifestNamespace)
+            return PackageVerificationFailure.Manifest;
+
+        PackageVerificationFailure? identity = null;
+        // Read through the end so malformed XML after the identity still fails verification.
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (reader.NodeType != XmlNodeType.Element || reader.Depth != 1
+                || reader.LocalName != "Identity" || reader.NamespaceURI != ManifestNamespace)
+                continue;
+            if (identity is not null)
+                return PackageVerificationFailure.Manifest;
+            identity = VerifyIdentity(reader, release);
+        }
+        return identity ?? PackageVerificationFailure.Manifest;
+    }
+
+    private static PackageVerificationFailure VerifyIdentity(XmlReader reader, PackageRelease release)
+    {
+        if (reader.GetAttribute("Name") != release.Identity)
+            return PackageVerificationFailure.Identity;
+        if (!string.Equals(reader.GetAttribute("Publisher"), release.Publisher, StringComparison.OrdinalIgnoreCase))
+            return PackageVerificationFailure.Publisher;
+        if (reader.GetAttribute("ProcessorArchitecture") != PackageRelease.GetArchitectureLabel(release.Architecture))
+            return PackageVerificationFailure.Architecture;
+        if (!Version.TryParse(reader.GetAttribute("Version"), out var version) || version != release.Version)
+            return PackageVerificationFailure.Version;
+        return PackageVerificationFailure.None;
     }
 }
