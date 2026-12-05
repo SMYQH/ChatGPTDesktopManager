@@ -118,7 +118,7 @@ public sealed class SafeThemeArchiveImporterTests
             var store = new LocalThemeStore(directory.FullName, importer);
             await store.SaveAsync(theme, token);
 
-            using var preview = await store.LoadPreviewAsync(theme.Manifest.Id, token);
+            using var preview = await store.LoadPreviewAsync(theme.Manifest.Id, (600, 180), token);
 
             if (withWallpaper)
             {

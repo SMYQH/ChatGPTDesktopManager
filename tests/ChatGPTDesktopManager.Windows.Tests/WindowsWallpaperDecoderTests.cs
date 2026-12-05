@@ -8,12 +8,14 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 public sealed class WindowsWallpaperDecoderTests
 {
     [Theory]
-    [InlineData(64, 2048, 9, 300, false)]
-    [InlineData(2048, 64, 600, 18, false)]
-    [InlineData(32, 48, 32, 48, false)]
-    [InlineData(2048, 64, 9, 300, true)]
+    [InlineData(64, 2048, 600, 180, 5, 180, false)]
+    [InlineData(2048, 64, 600, 180, 600, 18, false)]
+    [InlineData(32, 48, 600, 180, 32, 48, false)]
+    [InlineData(2048, 64, 600, 180, 5, 180, true)]
+    [InlineData(1920, 1080, 600, 180, 320, 180, false)]
+    [InlineData(1920, 1080, 1200, 360, 640, 360, false)]
     public async Task Fits_preview_pixels_without_upscaling(
-        int width, int height, int previewWidth, int previewHeight, bool rotatedJpeg)
+        int width, int height, int boundWidth, int boundHeight, int previewWidth, int previewHeight, bool rotatedJpeg)
     {
         var token = TestContext.Current.CancellationToken;
         using var content = new InMemoryRandomAccessStream();
@@ -36,7 +38,8 @@ public sealed class WindowsWallpaperDecoderTests
         output.WriteByte(0);
         await stream.CopyToAsync(output, token);
 
-        using var preview = await WindowsWallpaperDecoder.CreatePreviewAsync(output.ToArray().AsMemory(1), token);
+        using var preview = await WindowsWallpaperDecoder.CreatePreviewAsync(output.ToArray().AsMemory(1),
+            rotatedJpeg ? "jpg" : "png", ((uint)boundWidth, (uint)boundHeight), token);
 
         Assert.Equal(previewWidth, preview.PixelWidth);
         Assert.Equal(previewHeight, preview.PixelHeight);

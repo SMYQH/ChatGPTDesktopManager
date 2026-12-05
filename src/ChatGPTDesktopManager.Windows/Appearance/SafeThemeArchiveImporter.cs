@@ -38,16 +38,17 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
         }, cancellationToken);
 
     internal static async Task<SoftwareBitmap?> LoadPreviewAsync(
-        Stream archive, string id, CancellationToken cancellationToken)
+        Stream archive, string id, (uint Width, uint Height) pixelBounds, CancellationToken cancellationToken)
     {
         var contents = await ReadArchiveAsync(archive, cancellationToken).ConfigureAwait(false);
         if (contents.Manifest.Id != id)
             throw new InvalidDataException("The theme identity changed.");
 
-        if (contents.Wallpaper.IsEmpty)
+        if (contents.Format is not { } format)
             return null;
 
-        return await WindowsWallpaperDecoder.CreatePreviewAsync(contents.Wallpaper, cancellationToken).ConfigureAwait(false);
+        return await WindowsWallpaperDecoder.CreatePreviewAsync(contents.Wallpaper, format, pixelBounds, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static async Task<(ThemeManifest Manifest, ReadOnlyMemory<byte> Wallpaper, string? Format)> ReadArchiveAsync(

@@ -3,16 +3,21 @@ using Windows.Graphics.Imaging;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
 
-public static class WindowsWallpaperDecoder
+internal static class WindowsWallpaperDecoder
 {
     private static ReadOnlySpan<byte> PngSignature => [137, 80, 78, 71, 13, 10, 26, 10];
 
-    public static Task<SoftwareBitmap> CreatePreviewAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) =>
-        Task.Run(() => DecodeAsync(bytes, DetectImageFormat(bytes.Span), preview: true, cancellationToken), cancellationToken);
+    internal static Task<SoftwareBitmap> CreatePreviewAsync(ReadOnlyMemory<byte> bytes, string format,
+        (uint Width, uint Height) pixelBounds, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(pixelBounds.Width);
+        ArgumentOutOfRangeException.ThrowIfZero(pixelBounds.Height);
+        return DecodeAsync(bytes, format, pixelBounds, cancellationToken);
+    }
 
     internal static async Task ValidateAsync(ReadOnlyMemory<byte> bytes, string format, CancellationToken cancellationToken)
     {
-        using var bitmap = await DecodeAsync(bytes, format, preview: false, cancellationToken).ConfigureAwait(false);
+        using var bitmap = await DecodeAsync(bytes, format, previewBounds: null, cancellationToken).ConfigureAwait(false);
     }
 
     internal static string DetectImageFormat(ReadOnlySpan<byte> data)
@@ -25,7 +30,8 @@ public static class WindowsWallpaperDecoder
     }
 
     private static async Task<SoftwareBitmap> DecodeAsync(
-        ReadOnlyMemory<byte> bytes, string format, bool preview, CancellationToken cancellationToken)
+        ReadOnlyMemory<byte> bytes, string format, (uint Width, uint Height)? previewBounds,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -42,8 +48,8 @@ public static class WindowsWallpaperDecoder
                 throw new InvalidDataException("The wallpaper exceeds its dimension limits.");
 
             // Scaling uses the source axes before the decoder applies EXIF orientation.
-            var scale = preview
-                ? Math.Min(600d / decoder.OrientedPixelWidth, 300d / decoder.OrientedPixelHeight)
+            var scale = previewBounds is { } bounds
+                ? Math.Min((double)bounds.Width / decoder.OrientedPixelWidth, (double)bounds.Height / decoder.OrientedPixelHeight)
                 : 512d / Math.Max(width, height);
             scale = Math.Min(1d, scale);
             var resize = new BitmapTransform
@@ -51,8 +57,8 @@ public static class WindowsWallpaperDecoder
                 ScaledWidth = Math.Max(1u, (uint)(width * scale)),
                 ScaledHeight = Math.Max(1u, (uint)(height * scale))
             };
-            var orientation = preview ? ExifOrientationMode.RespectExifOrientation : ExifOrientationMode.IgnoreExifOrientation;
-            var color = preview ? ColorManagementMode.ColorManageToSRgb : ColorManagementMode.DoNotColorManage;
+            var orientation = previewBounds.HasValue ? ExifOrientationMode.RespectExifOrientation : ExifOrientationMode.IgnoreExifOrientation;
+            var color = previewBounds.HasValue ? ColorManagementMode.ColorManageToSRgb : ColorManagementMode.DoNotColorManage;
             return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
                 resize, orientation, color).AsTask(cancellationToken).ConfigureAwait(false);
         }

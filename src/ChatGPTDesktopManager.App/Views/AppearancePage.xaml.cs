@@ -19,6 +19,8 @@ public sealed partial class AppearancePage : Page
     private readonly LocalThemeStore _store;
     private readonly CommunityThemesPage? _community;
     private CancellationTokenSource? _preview;
+    private XamlRoot? _previewRoot;
+    private double _previewScale;
     private bool _pickerOpen;
     private bool _loadedOnce;
     private bool _dialogOpen;
@@ -41,11 +43,7 @@ public sealed partial class AppearancePage : Page
         AutomationProperties.SetName(WallpaperPreview, Strings.Get("ThemePreviewLabel"));
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         Loaded += OnLoaded;
-        Unloaded += (_, _) =>
-        {
-            _preview?.Cancel();
-            ClearPreview();
-        };
+        Unloaded += OnUnloaded;
         RefreshStatus();
     }
 
@@ -58,6 +56,10 @@ public sealed partial class AppearancePage : Page
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        _previewRoot = XamlRoot;
+        if (_previewRoot is { } root)
+            root.Changed += OnPreviewRootChanged;
+
         if (!_loadedOnce)
         {
             _loadedOnce = true;
@@ -66,6 +68,21 @@ public sealed partial class AppearancePage : Page
                 return;
         }
         await ShowPreviewAsync();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (_previewRoot is { } root)
+            root.Changed -= OnPreviewRootChanged;
+        _previewRoot = null;
+        _preview?.Cancel();
+        SetPreview(null);
+    }
+
+    private async void OnPreviewRootChanged(XamlRoot sender, XamlRootChangedEventArgs e)
+    {
+        if (sender.RasterizationScale != _previewScale && ViewModel.Selected is not null)
+            await ShowPreviewAsync(keepCurrentImage: true);
     }
 
     private async void OnImportArchive(object sender, RoutedEventArgs e) => await ImportAsync(wallpaper: false);
@@ -107,34 +124,40 @@ public sealed partial class AppearancePage : Page
             await ShowPreviewAsync();
     }
 
-    private async Task ShowPreviewAsync()
+    private async Task ShowPreviewAsync(bool keepCurrentImage = false)
     {
-        if (!IsLoaded)
+        if (!IsLoaded || _previewRoot is not { } root)
             return;
 
         _preview?.Cancel();
-        ClearPreview();
+        if (!keepCurrentImage)
+            SetPreview(null);
         if (ViewModel.Selected is not { } selected)
             return;
 
+        // Reuse one preview across wide and narrow window layouts.
+        _previewScale = root.RasterizationScale;
+        var pixelBounds = ((uint)Math.Ceiling(WallpaperPreview.MaxWidth * _previewScale),
+            (uint)Math.Ceiling(WallpaperPreview.MaxHeight * _previewScale));
         using var request = new CancellationTokenSource();
         _preview = request;
         SoftwareBitmapSource? image = null;
 
         try
         {
-            using var bitmap = await _store.LoadPreviewAsync(selected.Id, request.Token);
-            if (bitmap is null)
-                return;
-
+            using var bitmap = await _store.LoadPreviewAsync(selected.Id, pixelBounds, request.Token);
             request.Token.ThrowIfCancellationRequested();
+            if (bitmap is null)
+            {
+                SetPreview(null);
+                return;
+            }
             image = new SoftwareBitmapSource();
             await image.SetBitmapAsync(bitmap);
             request.Token.ThrowIfCancellationRequested();
 
-            WallpaperPreview.Source = image;
+            SetPreview(image);
             image = null;
-            PreviewFrame.Visibility = Visibility.Visible;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
@@ -142,7 +165,10 @@ public sealed partial class AppearancePage : Page
         catch (Exception error) when (error is COMException or IOException or InvalidDataException or ArgumentException)
         {
             if (!request.IsCancellationRequested)
+            {
+                SetPreview(null);
                 ShowStatus(LibraryStatus, "ThemeImagePreviewFailed");
+            }
         }
         finally
         {
@@ -201,12 +227,12 @@ public sealed partial class AppearancePage : Page
         }
     }
 
-    private void ClearPreview()
+    private void SetPreview(SoftwareBitmapSource? image)
     {
-        var image = WallpaperPreview.Source as SoftwareBitmapSource;
-        WallpaperPreview.Source = null;
-        image?.Dispose();
-        PreviewFrame.Visibility = Visibility.Collapsed;
+        var previous = WallpaperPreview.Source as SoftwareBitmapSource;
+        WallpaperPreview.Source = image;
+        previous?.Dispose();
+        PreviewFrame.Visibility = image is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void RefreshStatus()

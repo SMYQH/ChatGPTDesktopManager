@@ -5,6 +5,7 @@ param(
     [switch] $ExpectInactiveDailySchedule,
     [string] $ScreenshotDirectory,
     [switch] $CheckPackageCatalog,
+    [switch] $VerifyWallpaperPreview,
     [switch] $VerifyWallpaper,
     [switch] $VerifyDiagnosticClipboard
 )
@@ -12,6 +13,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($VerifyWallpaper -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$ScreenshotDirectory)) {
     throw 'Wallpaper acceptance installs and restarts ChatGPT. Use a GitHub-hosted runner and specify a screenshot directory.'
+}
+if ($VerifyWallpaperPreview -and !$ScreenshotDirectory) {
+    throw 'Specify a screenshot directory for wallpaper preview acceptance.'
 }
 if ($VerifyDiagnosticClipboard -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$ScreenshotDirectory)) {
     throw 'Diagnostics acceptance uses the system clipboard. Use a GitHub-hosted runner and specify a screenshot directory.'
@@ -228,18 +232,22 @@ function Invoke-LocalizedButton([string] $Key) {
 function Add-WallpaperFixture {
     $themeDirectory = Join-Path $app.DirectoryName 'test-data/Themes'
     $null = [IO.Directory]::CreateDirectory($themeDirectory)
-    $archive = [IO.Compression.ZipFile]::Open((Join-Path $themeDirectory 'wallpaper-smoke-test.zip'),
-        [IO.Compression.ZipArchiveMode]::Create)
+    $path = Join-Path $themeDirectory 'wallpaper-smoke-test.zip'
+    $archive = [IO.Compression.ZipFile]::Open($path, [IO.Compression.ZipArchiveMode]::Create)
     try {
         $manifest = [IO.StreamWriter]::new($archive.CreateEntry('manifest.json').Open())
         try {
             $manifest.Write('{"schemaVersion":1,"id":"wallpaper-smoke-test","name":"Wallpaper smoke test","css":"","wallpaper":"assets/test.png"}')
         }
         finally { $manifest.Dispose() }
-        $image = [Drawing.Bitmap]::new(48, 48)
+        $image = [Drawing.Bitmap]::new(1280, 720)
         try {
             $color = [Drawing.Graphics]::FromImage($image)
-            try { $color.Clear([Drawing.Color]::Magenta) }
+            try {
+                $color.Clear([Drawing.Color]::MidnightBlue)
+                $color.FillRectangle([Drawing.Brushes]::DeepSkyBlue, 96, 96, 1088, 192)
+                $color.FillRectangle([Drawing.Brushes]::Magenta, 96, 384, 1088, 240)
+            }
             finally { $color.Dispose() }
             $entry = $archive.CreateEntry('assets/test.png', [IO.Compression.CompressionLevel]::NoCompression).Open()
             try { $image.Save($entry, [Drawing.Imaging.ImageFormat]::Png) }
@@ -248,6 +256,44 @@ function Add-WallpaperFixture {
         finally { $image.Dispose() }
     }
     finally { $archive.Dispose() }
+    return $path
+}
+
+function Test-WallpaperPreview {
+    $archive = Add-WallpaperFixture
+    try {
+        Set-CaptureWindowSize 1440
+        Select-ManagerSection 'Appearance'
+        Invoke-LocalizedButton 'ThemeRefreshLibrary.Content'
+        $themeName = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::NameProperty, 'Wallpaper smoke test')
+        $listItem = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+        $theme = Wait-WindowElement $window ([System.Windows.Automation.AndCondition]::new($themeName, $listItem)) 'the wallpaper fixture'
+        Save-WindowScreenshot '13a-wallpaper-library'
+        $theme.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $previewCondition = New-LocalizedNameCondition ThemePreviewLabel
+        $null = Wait-WindowElement $window $previewCondition 'the wallpaper preview'
+        Save-WindowScreenshot '14-wallpaper-preview'
+
+        Set-CaptureWindowSize 560
+        Save-WindowScreenshot '14a-narrow-wallpaper-preview'
+        $preview = Wait-WindowElement $window $previewCondition 'the narrow wallpaper preview'
+        $enable = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeStart.Content') 'the narrow in-app theme action'
+        if ($enable.Current.BoundingRectangle.Top -lt $preview.Current.BoundingRectangle.Bottom) {
+            throw 'The narrow wallpaper preview must appear before the in-app theme action.'
+        }
+
+        Set-CaptureWindowSize 1440
+        Select-ManagerSection 'Settings'
+        Save-WindowScreenshot '14b-preview-navigation-away'
+        Select-ManagerSection 'Appearance'
+        $null = Wait-WindowElement $window $previewCondition 'the reopened wallpaper preview'
+        Save-WindowScreenshot '14c-reopened-wallpaper-preview'
+    }
+    finally {
+        if (!$VerifyWallpaper) { [IO.File]::Delete($archive) }
+    }
 }
 
 function Get-OfficialChatGptProcess {
@@ -325,28 +371,10 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     }
     Save-WindowScreenshot '13-install-result'
 
-    Select-ManagerSection 'Appearance'
-    Invoke-LocalizedButton 'ThemeRefreshLibrary.Content'
-    $themeName = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::NameProperty, 'Wallpaper smoke test')
-    $listItem = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
-    $theme = Wait-WindowElement $window ([System.Windows.Automation.AndCondition]::new($themeName, $listItem)) 'the wallpaper fixture'
-    $theme.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemePreviewLabel) 'the wallpaper preview'
-    Save-WindowScreenshot '14-wallpaper-preview'
+    Test-WallpaperPreview
     foreach ($hint in $window.FindAll($scope, (New-LocalizedNameCondition ThemeOfficialAppUnavailable))) {
         if (!$hint.Current.IsOffscreen) { throw 'The install hint remained visible after ChatGPT was installed.' }
     }
-    Set-CaptureWindowSize 560
-    Save-WindowScreenshot '14a-narrow-wallpaper-preview'
-    $preview = Wait-WindowElement $window (New-LocalizedNameCondition ThemePreviewLabel) 'the narrow wallpaper preview'
-    $enable = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeStart.Content') 'the narrow in-app theme action'
-    if ($enable.Current.BoundingRectangle.Top -lt $preview.Current.BoundingRectangle.Bottom) {
-        throw 'The narrow wallpaper preview must appear before the in-app theme action.'
-    }
-    Set-CaptureWindowSize 1440
-
     Confirm-WallpaperDebuggerConsent '15-debugger-consent'
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeStarted) 'a verified ChatGPT renderer' 20
     Save-WindowScreenshot '16-debugger-ready'
@@ -447,7 +475,6 @@ if ($VerifyWallpaper) {
         'Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main -ErrorAction Stop | Select-Object -ExpandProperty PackageFamilyName')
     if ($LASTEXITCODE -ne 0) { throw 'Could not check the ChatGPT package registration before wallpaper acceptance.' }
     $expectMissingChatGpt = $registeredChatGpt -cnotcontains 'OpenAI.Codex_2p2nqsd0c76g0'
-    Add-WallpaperFixture
 }
 $process = Start-Process -FilePath $app.FullName -WorkingDirectory $app.DirectoryName -PassThru
 $previousDpi = [IntPtr]::Zero
@@ -538,6 +565,7 @@ try {
         }
     }
     if ($VerifyWallpaper) { Test-InAppWallpaper -VerifyMissingChatGpt:$expectMissingChatGpt }
+    elseif ($VerifyWallpaperPreview) { Test-WallpaperPreview }
     if ($VerifyDiagnosticClipboard) {
         Set-CaptureWindowSize 1440
         Select-ManagerSection 'Diagnostics'

@@ -57,8 +57,9 @@ public sealed class LocalThemeStore(string directory, IThemeArchiveImporter impo
             return theme;
         }, cancellationToken);
 
-    public Task<SoftwareBitmap?> LoadPreviewAsync(string id, CancellationToken cancellationToken) =>
-        ReadAsync(id, (file, token) => SafeThemeArchiveImporter.LoadPreviewAsync(file, id, token), cancellationToken);
+    public Task<SoftwareBitmap?> LoadPreviewAsync(string id, (uint Width, uint Height) pixelBounds,
+        CancellationToken cancellationToken) =>
+        ReadAsync(id, (file, token) => SafeThemeArchiveImporter.LoadPreviewAsync(file, id, pixelBounds, token), cancellationToken);
 
     public Task SaveAsync(ValidatedTheme theme, CancellationToken cancellationToken) =>
         Task.Run(async () =>

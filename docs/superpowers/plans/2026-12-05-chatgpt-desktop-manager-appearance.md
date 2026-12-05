@@ -165,7 +165,7 @@ Archive tests now exercise the 200:1 per-entry compression ratio, the 10 MiB ent
 
 An isolated x64 WinUI walkthrough used a test file picker, a temporary theme library, and a simulated renderer. The empty library, corrupt ZIP, truncated PNG, and damaged saved theme showed their expected localized states. Valid portrait and landscape PNGs rendered in the preview, and selecting a CSS-only theme cleared it. Import and preview left the renderer idle. With the renderer unavailable, Apply stayed disabled.
 
-The Windows decoder fits previews within 600 × 300 pixels without upscaling. Regression tests check actual decoded dimensions for portrait, landscape, small PNG, and EXIF-rotated JPEG fixtures.
+The Windows decoder fits previews to the control's maximum size at the current display scale without upscaling. Regression tests check decoded dimensions at 100% and 200%, including portrait, landscape, small PNG, and EXIF-rotated JPEG fixtures.
 
 The theme-session check refuses to open a new session while Dream Skin has a matching live process in its default state record or the record cannot be verified. Temporary-file tests cover a live PID, PID reuse, an absent process and invalid records. An isolated x64 WinUI probe verified the warning and disabled Apply after user consent. The fixture used its own process and temporary records.
 

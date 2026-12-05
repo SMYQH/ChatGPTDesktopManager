@@ -88,6 +88,7 @@ jobs:
           $options = @{
             Executable = 'artifacts/native-app/ChatGPTDesktopManager.App.exe'
             ScreenshotDirectory = 'artifacts/portable-screenshots'
+            VerifyWallpaperPreview = $true
             VerifyWallpaper = $env:VERIFY_WALLPAPER -eq 'true'
             VerifyDiagnosticClipboard = $true
           }
