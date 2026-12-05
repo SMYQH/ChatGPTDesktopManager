@@ -228,7 +228,6 @@ public sealed partial class AppearancePage : Page
         ResumeButton.IsEnabled = available && canResume;
         RestoreButton.IsEnabled = available && risk;
         CancelOperationButton.Visibility = ViewModel.CanCancel ? Visibility.Visible : Visibility.Collapsed;
-        PortWarning.Visibility = risk ? Visibility.Visible : Visibility.Collapsed;
         RefreshImportAvailability();
     }
 

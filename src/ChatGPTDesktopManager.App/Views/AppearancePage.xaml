@@ -68,8 +68,6 @@
         <Border Style="{StaticResource SettingsCardStyle}">
             <StackPanel Spacing="8">
                 <TextBlock x:Uid="ThemeSessionTitle" Style="{StaticResource SubtitleTextBlockStyle}" />
-                <TextBlock x:Name="PortWarning" x:Uid="ThemePortWarning" TextWrapping="Wrap"
-                           Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
                 <StackPanel x:Name="SessionActions" HorizontalAlignment="Left" Spacing="8">
                     <Button x:Name="StartButton" x:Uid="ThemeStart" Click="OnStartSession" />
                     <Button x:Name="ApplyButton" x:Uid="ThemeApply" Click="OnApply" Style="{StaticResource AccentButtonStyle}" />

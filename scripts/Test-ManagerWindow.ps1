@@ -289,6 +289,9 @@ function Test-InAppWallpaper {
     (Find-WindowControl 'PrimaryButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeStarted) 'a verified ChatGPT renderer' 20
     Save-WindowScreenshot '16-debugger-ready'
+    $warning = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ThemeDebuggerWarning')
+    $null = Wait-WindowElement $window $warning 'the debugger warning'
     Save-ChatGptScreenshot '16-chatgpt-startup'
     $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
     $chatWindow = [System.Windows.Automation.AutomationElement]::FromHandle($browser.MainWindowHandle)
@@ -329,6 +332,10 @@ function Test-InAppWallpaper {
     Invoke-LocalizedButton 'ThemeRestoreConfirm'
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeRestored) 'restored official appearance'
     Save-WindowScreenshot '20-official-appearance-restored'
+    $scope = [System.Windows.Automation.TreeScope]::Descendants
+    foreach ($notice in $window.FindAll($scope, $warning)) {
+        if (!$notice.Current.IsOffscreen) { throw 'The debugger warning remained visible after restore.' }
+    }
     Save-ChatGptScreenshot '20-chatgpt-restored'
     $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
     if ((Get-CimInstance Win32_Process -Filter "ProcessId = $($browser.Id)").CommandLine -match '--remote-debugging-' -or

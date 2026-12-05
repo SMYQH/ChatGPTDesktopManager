@@ -23,6 +23,7 @@
                     <InfoBar x:Name="ProtocolNotice" Severity="Informational" Margin="0,0,0,12"
                              Closed="OnProtocolNoticeClosed" Visibility="Collapsed" />
                     <InfoBar x:Name="ThemeNotice" Severity="Warning" IsClosable="False" Margin="0,0,0,12"
+                             AutomationProperties.AutomationId="ThemeDebuggerWarning"
                              Visibility="Collapsed" />
                     <ContentPresenter x:Name="SectionContent" HorizontalContentAlignment="Stretch" />
                 </StackPanel>
