@@ -8,10 +8,16 @@ namespace ChatGPTDesktopManager.Windows.Packages;
 public sealed class DailySchedulePermissionException(Exception cause)
     : UnauthorizedAccessException("Windows Task Scheduler denied this change.", cause);
 
+public sealed class DailyScheduleConflictException()
+    : InvalidOperationException("A different task already uses the manager's schedule name.");
+
 public sealed class DailyChatGptSchedule(string executablePath)
 {
     private const string TaskPrefix = "ChatGPTDesktopManager-";
     private const string UpdateArgument = "--scheduled-chatgpt-update";
+    private const int CreateTask = 2;
+    private const int UpdateTask = 4;
+    private const int TaskNotFound = unchecked((int)0x80070002);
 
     public Task ApplyAsync(ChatGptUpdateMode mode, CancellationToken cancellationToken) => Task.Run(() =>
     {
@@ -22,13 +28,23 @@ public sealed class DailyChatGptSchedule(string executablePath)
         dynamic service = Activator.CreateInstance(type)!;
         dynamic? folder = null;
         dynamic? definition = null;
+        object? existing = null;
         try
         {
             service.Connect();
             folder = service.GetFolder("\\");
+            existing = FindTask((object)folder, name);
+            if (existing is not null && !OwnsTask(existing, executablePath))
+            {
+                if (mode != ChatGptUpdateMode.Manual)
+                    throw new DailyScheduleConflictException();
+                return;
+            }
+
             if (mode == ChatGptUpdateMode.Manual)
             {
-                DeleteTaskIfPresent((object)folder, name);
+                if (existing is not null)
+                    DeleteTaskIfPresent((object)folder, name);
                 return;
             }
 
@@ -49,7 +65,7 @@ public sealed class DailyChatGptSchedule(string executablePath)
             var action = definition.Actions.Create(0);
             action.Path = executablePath;
             action.Arguments = UpdateArgument;
-            folder.RegisterTaskDefinition(name, definition, 6, sid, null, 3);
+            folder.RegisterTaskDefinition(name, definition, existing is null ? CreateTask : UpdateTask, sid, null, 3);
         }
         catch (Exception error) when (error.HResult == unchecked((int)0x80070005))
         {
@@ -58,6 +74,7 @@ public sealed class DailyChatGptSchedule(string executablePath)
         finally
         {
             if (definition is not null) Marshal.ReleaseComObject(definition);
+            if (existing is not null) Marshal.ReleaseComObject(existing);
             if (folder is not null) Marshal.ReleaseComObject(folder);
             Marshal.ReleaseComObject(service);
         }
@@ -83,10 +100,7 @@ public sealed class DailyChatGptSchedule(string executablePath)
                     if (!name.StartsWith(TaskPrefix + "S-1-", StringComparison.Ordinal))
                         continue;
 
-                    dynamic actions = task.Definition.Actions;
-                    if ((int)actions.Count == 1 && (int)actions[1].Type == 0
-                        && string.Equals((string)actions[1].Path, executablePath, StringComparison.OrdinalIgnoreCase)
-                        && (string)actions[1].Arguments == UpdateArgument)
+                    if (OwnsTask((object)task, executablePath))
                         DeleteTaskIfPresent((object)folder, name);
                 }
                 finally
@@ -103,13 +117,59 @@ public sealed class DailyChatGptSchedule(string executablePath)
         }
     }
 
+    internal static object? FindTask(object folder, string name)
+    {
+        try
+        {
+            return ((dynamic)folder).GetTask(name);
+        }
+        catch (Exception error) when (error.HResult == TaskNotFound)
+        {
+            return null;
+        }
+    }
+
+    private static bool OwnsTask(object task, string executablePath)
+    {
+        object definition = ((dynamic)task).Definition;
+        try
+        {
+            return OwnsTaskDefinition(definition, executablePath);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(definition);
+        }
+    }
+
+    internal static bool OwnsTaskDefinition(object definition, string executablePath)
+    {
+        dynamic actions = ((dynamic)definition).Actions;
+        dynamic? action = null;
+        try
+        {
+            if ((int)actions.Count != 1)
+                return false;
+
+            action = actions[1];
+            return (int)action.Type == 0
+                && string.Equals((string)action.Path, executablePath, StringComparison.OrdinalIgnoreCase)
+                && (string)action.Arguments == UpdateArgument;
+        }
+        finally
+        {
+            if (action is not null) Marshal.ReleaseComObject(action);
+            Marshal.ReleaseComObject(actions);
+        }
+    }
+
     internal static void DeleteTaskIfPresent(object folder, string name)
     {
         try
         {
             ((dynamic)folder).DeleteTask(name, 0);
         }
-        catch (Exception error) when (error.HResult == unchecked((int)0x80070002))
+        catch (Exception error) when (error.HResult == TaskNotFound)
         {
             // No task was registered for this user.
         }

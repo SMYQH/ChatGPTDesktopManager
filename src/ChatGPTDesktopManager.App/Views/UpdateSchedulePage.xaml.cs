@@ -62,8 +62,12 @@ public sealed partial class UpdateSchedulePage : Page
         catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException
             or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
         {
-            Status.Text = Strings.Get(error is DailySchedulePermissionException
-                ? "SchedulePermissionDenied" : "ScheduleFailed");
+            Status.Text = Strings.Get(error switch
+            {
+                DailySchedulePermissionException => "SchedulePermissionDenied",
+                DailyScheduleConflictException => "ScheduleConflict",
+                _ => "ScheduleFailed"
+            });
             outcome = "failed";
         }
         finally
