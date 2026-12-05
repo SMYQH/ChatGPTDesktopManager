@@ -19,6 +19,7 @@ public sealed class DailyChatGptSchedule(string executablePath)
     private const string UpdateArgument = "--scheduled-chatgpt-update";
     private const int CreateTask = 2;
     private const int UpdateTask = 4;
+    private const int DailyTrigger = 2;
     private const int TaskNotFound = unchecked((int)0x80070002);
 
     public Task<DailyScheduleState> ReadStateAsync(CancellationToken cancellationToken) => Task.Run(() =>
@@ -84,7 +85,7 @@ public sealed class DailyChatGptSchedule(string executablePath)
             definition.Settings.StartWhenAvailable = true;
             definition.Settings.ExecutionTimeLimit = "PT45M";
             definition.Settings.MultipleInstances = 2;
-            var trigger = definition.Triggers.Create(2);
+            var trigger = definition.Triggers.Create(DailyTrigger);
             trigger.StartBoundary = DateTime.Today.AddHours(12).ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
             trigger.DaysInterval = 1;
             var action = definition.Actions.Create(0);
@@ -185,11 +186,39 @@ public sealed class DailyChatGptSchedule(string executablePath)
         dynamic settings = ((dynamic)definition).Settings;
         try
         {
-            return (bool)settings.Enabled ? DailyScheduleState.Active : DailyScheduleState.Inactive;
+            return (bool)settings.Enabled && HasDailyTrigger(definition)
+                ? DailyScheduleState.Active : DailyScheduleState.Inactive;
         }
         finally
         {
             Marshal.ReleaseComObject(settings);
+        }
+    }
+
+    private static bool HasDailyTrigger(object definition)
+    {
+        dynamic triggers = ((dynamic)definition).Triggers;
+        try
+        {
+            int count = triggers.Count;
+            for (var index = 1; index <= count; index++)
+            {
+                dynamic trigger = triggers[index];
+                try
+                {
+                    if ((int)trigger.Type == DailyTrigger && (bool)trigger.Enabled && (int)trigger.DaysInterval == 1)
+                        return true;
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(trigger);
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(triggers);
         }
     }
 

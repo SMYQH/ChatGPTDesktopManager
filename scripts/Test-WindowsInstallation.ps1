@@ -94,7 +94,7 @@ try {
 
     $preferences = @{
         Downloads = @{ CacheDirectory = Join-Path $dataDirectory 'Downloads'; ResumeAfterRestart = $false }
-        ChatGptMode = 0
+        ChatGptMode = 1
     }
     $preferences | ConvertTo-Json | Set-Content -LiteralPath $preferencesPath -Encoding utf8
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($themePath)) | Out-Null
@@ -114,18 +114,26 @@ try {
     if ($reinstall.ExitCode -ne 0) { throw "Second Setup exit code $($reinstall.ExitCode)." }
     Assert-InstalledManager $setup.VersionInfo.FileVersionRaw
     Assert-PreservedData 'Second installation'
-    & (Join-Path $PSScriptRoot 'Test-ManagerWindow.ps1') -Executable $exe
     if ($PreviousInstaller) {
         "Upgraded the native $Architecture manager from $($firstSetup.VersionInfo.FileVersionRaw) to $($setup.VersionInfo.FileVersionRaw)."
     }
 
     $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -Disable
     $action = New-ScheduledTaskAction -Execute $exe -Argument '--scheduled-chatgpt-update'
+    $dailyTrigger = New-ScheduledTaskTrigger -Daily -At (Get-Date).Date.AddDays(1).AddHours(12)
+    $dailyTrigger.Enabled = $false
     foreach ($name in $ownedTask, $foreignTask) {
-        Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Principal $principal -Settings $settings | Out-Null
+        $settings = New-ScheduledTaskSettingsSet -Disable:($name -eq $foreignTask) -DisallowDemandStart
+        $taskOptions = @{ TaskName = $name; TaskPath = '\'; Action = $action; Principal = $principal; Settings = $settings }
+        if ($name -eq $ownedTask) { $taskOptions.Trigger = $dailyTrigger }
+        Register-ScheduledTask @taskOptions | Out-Null
         $createdTasks.Add($name)
     }
+    $task = Get-ScheduledTask -TaskName $ownedTask -TaskPath '\'
+    if (!$task.Settings.Enabled -or @($task.Triggers).Count -ne 1 -or $task.Triggers[0].Enabled) {
+        throw 'The manager fixture must be enabled with one disabled trigger.'
+    }
+    & (Join-Path $PSScriptRoot 'Test-ManagerWindow.ps1') -Executable $exe -ExpectInactiveDailySchedule
 }
 finally {
     try {

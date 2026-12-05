@@ -40,6 +40,9 @@ public sealed class DailyChatGptScheduleTests
     [Theory]
     [InlineData(ManagerPath, ScheduledUpdate, 1, ScheduleUser, true, DailyScheduleState.Active)]
     [InlineData(ManagerPath, ScheduledUpdate, 1, ScheduleUser, false, DailyScheduleState.Inactive)]
+    [InlineData(ManagerPath, ScheduledUpdate, 1, ScheduleUser, true, DailyScheduleState.Inactive, 0)]
+    [InlineData(ManagerPath, ScheduledUpdate, 1, ScheduleUser, true, DailyScheduleState.Inactive, 1, false)]
+    [InlineData(ManagerPath, ScheduledUpdate, 1, ScheduleUser, true, DailyScheduleState.Inactive, 2)]
     [InlineData(@"c:\program files\chatgpt desktop manager\chatgptdesktopmanager.app.exe", ScheduledUpdate, 1, ScheduleUser, true, DailyScheduleState.Active)]
     [InlineData(@"C:\Other\ChatGPTDesktopManager.App.exe", ScheduledUpdate, 1, ScheduleUser, true, DailyScheduleState.Conflict)]
     [InlineData(ManagerPath, "--other-action", 1, ScheduleUser, false, DailyScheduleState.Conflict)]
@@ -48,7 +51,8 @@ public sealed class DailyChatGptScheduleTests
     [InlineData(ManagerPath, ScheduledUpdate, 1, null, true, DailyScheduleState.Conflict)]
     [InlineData(ManagerPath, ScheduledUpdate, 1, "account-name", true, DailyScheduleState.Active)]
     public void Recognizes_only_the_managers_single_update_action_for_the_expected_user(
-        string path, string arguments, int count, string? principalId, bool enabled, DailyScheduleState expected)
+        string path, string arguments, int count, string? principalId, bool enabled, DailyScheduleState expected,
+        int daysInterval = 1, bool triggerEnabled = true)
     {
         var type = Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!;
         dynamic service = Activator.CreateInstance(type)!;
@@ -56,12 +60,28 @@ public sealed class DailyChatGptScheduleTests
         dynamic? principal = null;
         dynamic? actions = null;
         dynamic? settings = null;
+        dynamic? triggers = null;
         try
         {
             service.Connect();
             definition = service.NewTask(0);
             settings = definition.Settings;
             settings.Enabled = enabled;
+            if (daysInterval > 0)
+            {
+                triggers = definition.Triggers;
+                dynamic trigger = triggers.Create(2);
+                try
+                {
+                    trigger.StartBoundary = "2026-12-05T12:00:00";
+                    trigger.DaysInterval = (short)daysInterval;
+                    trigger.Enabled = triggerEnabled;
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(trigger);
+                }
+            }
             principal = definition.Principal;
             if (principalId is not null)
             {
@@ -89,6 +109,7 @@ public sealed class DailyChatGptScheduleTests
         }
         finally
         {
+            if (triggers is not null) Marshal.ReleaseComObject(triggers);
             if (settings is not null) Marshal.ReleaseComObject(settings);
             if (actions is not null) Marshal.ReleaseComObject(actions);
             if (principal is not null) Marshal.ReleaseComObject(principal);
