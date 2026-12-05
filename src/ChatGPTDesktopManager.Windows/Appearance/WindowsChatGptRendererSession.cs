@@ -122,10 +122,10 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         }
     }
 
-    public async Task<bool> SetThemeAsync(ValidatedTheme? theme, CancellationToken cancellationToken)
+    public async Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, CancellationToken cancellationToken)
     {
         if (_connection is not { } connection)
-            return false;
+            return ThemeChangeResult.Failed;
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var usesWallpaper = theme?.Manifest.Wallpaper is not null;
@@ -133,17 +133,17 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         try
         {
             var css = theme is null ? "" : await Task.Run(() => BuildCss(theme), timeout.Token).ConfigureAwait(false);
-            await connection.SetStyleAsync(css, usesWallpaper, timeout.Token).ConfigureAwait(false);
-            return true;
+            return await connection.SetStyleAsync(css, usesWallpaper, timeout.Token).ConfigureAwait(false)
+                ? ThemeChangeResult.Completed : ThemeChangeResult.WallpaperSurfaceUnavailable;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Dispose();
-            return false;
+            return ThemeChangeResult.Failed;
         }
         catch (Exception error) when (IsRendererError(error))
         {
-            return false;
+            return ThemeChangeResult.Failed;
         }
     }
 
@@ -157,7 +157,8 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             var process = await _readProcesses(cancellationToken).ConfigureAwait(false);
             if (!process.HasExited)
             {
-                var cleared = _connection is not null && await SetThemeAsync(null, cancellationToken).ConfigureAwait(false);
+                var cleared = _connection is not null
+                    && await SetThemeAsync(null, cancellationToken).ConfigureAwait(false) == ThemeChangeResult.Completed;
                 return new(cleared, CdpPortStatus.ClosureUnconfirmed);
             }
 

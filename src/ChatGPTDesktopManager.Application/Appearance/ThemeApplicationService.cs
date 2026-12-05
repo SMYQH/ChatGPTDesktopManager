@@ -59,16 +59,16 @@ public sealed class ThemeApplicationService
         }
     }
 
-    public Task<bool> ApplyAsync(ValidatedTheme theme, CancellationToken cancellationToken) =>
+    public Task<ThemeChangeResult> ApplyAsync(ValidatedTheme theme, CancellationToken cancellationToken) =>
         ChangeAsync(theme, pause: false, resume: false, cancellationToken);
 
-    public Task<bool> PauseAsync(CancellationToken cancellationToken) =>
+    public Task<ThemeChangeResult> PauseAsync(CancellationToken cancellationToken) =>
         ChangeAsync(null, pause: true, resume: false, cancellationToken);
 
-    public Task<bool> ResumeAsync(CancellationToken cancellationToken) =>
+    public Task<ThemeChangeResult> ResumeAsync(CancellationToken cancellationToken) =>
         ChangeAsync(null, pause: false, resume: true, cancellationToken);
 
-    private async Task<bool> ChangeAsync(ValidatedTheme? next, bool pause, bool resume, CancellationToken cancellationToken)
+    private async Task<ThemeChangeResult> ChangeAsync(ValidatedTheme? next, bool pause, bool resume, CancellationToken cancellationToken)
     {
         await _operation.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -76,11 +76,11 @@ public sealed class ThemeApplicationService
             if (resume)
                 next = _paused;
             if (PortStatus != CdpPortStatus.Open || (pause ? _applied is null : next is null))
-                return false;
+                return ThemeChangeResult.Failed;
             if (_renderer.PortStatus != CdpPortStatus.Open)
             {
                 MarkConnectionLost();
-                return false;
+                return ThemeChangeResult.Failed;
             }
 
             var previousState = State;
@@ -88,13 +88,21 @@ public sealed class ThemeApplicationService
             State = ThemeApplicationState.Applying;
             try
             {
-                if (await _renderer.SetThemeAsync(next, cancellationToken).ConfigureAwait(false)
-                    && _renderer.PortStatus == CdpPortStatus.Open)
+                var result = await _renderer.SetThemeAsync(next, cancellationToken).ConfigureAwait(false);
+                if (_renderer.PortStatus == CdpPortStatus.Open)
                 {
-                    _applied = next;
-                    _paused = pause ? previousTheme : null;
-                    State = pause ? ThemeApplicationState.Paused : ThemeApplicationState.Applied;
-                    return true;
+                    if (result == ThemeChangeResult.WallpaperSurfaceUnavailable)
+                    {
+                        State = previousState;
+                        return result;
+                    }
+                    if (result == ThemeChangeResult.Completed)
+                    {
+                        _applied = next;
+                        _paused = pause ? previousTheme : null;
+                        State = pause ? ThemeApplicationState.Paused : ThemeApplicationState.Applied;
+                        return result;
+                    }
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -107,8 +115,8 @@ public sealed class ThemeApplicationService
                 using var rollback = new CancellationTokenSource(TimeSpan.FromSeconds(3));
                 try
                 {
-                    State = await _renderer.SetThemeAsync(previousTheme, rollback.Token).ConfigureAwait(false)
-                        ? previousState : ThemeApplicationState.Failed;
+                    var restored = await _renderer.SetThemeAsync(previousTheme, rollback.Token).ConfigureAwait(false);
+                    State = restored == ThemeChangeResult.Completed ? previousState : ThemeApplicationState.Failed;
                 }
                 catch (OperationCanceledException) when (rollback.IsCancellationRequested)
                 {
@@ -119,7 +127,7 @@ public sealed class ThemeApplicationService
             if (_renderer.PortStatus != CdpPortStatus.Open)
                 MarkConnectionLost();
             cancellationToken.ThrowIfCancellationRequested();
-            return false;
+            return ThemeChangeResult.Failed;
         }
         finally
         {

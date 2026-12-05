@@ -316,7 +316,7 @@ function Test-InAppWallpaper {
     # The sign-in screen has no supported wallpaper surface. Exercise this boundary without signing in.
     Invoke-LocalizedButton 'ThemeApply.Content'
     try {
-        $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeChangeFailed) 'wallpaper unavailable on the sign-in screen' 20
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeWallpaperSurfaceUnavailable) 'wallpaper guidance on the sign-in screen' 20
     }
     catch {
         Save-WindowScreenshot '18-unexpected-theme-result'
@@ -325,6 +325,16 @@ function Test-InAppWallpaper {
     }
     Save-WindowScreenshot '18-wallpaper-unavailable'
     Save-ChatGptScreenshot '18-chatgpt-sign-in-unchanged'
+
+    $archive = Join-Path $app.DirectoryName 'test-data/Themes/wallpaper-smoke-test.zip'
+    Rename-Item -LiteralPath $archive -NewName 'wallpaper-smoke-test.zip.disabled'
+    Invoke-LocalizedButton 'ThemeApply.Content'
+    try {
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeReadFailed) 'the missing local theme message'
+    }
+    finally {
+        Save-WindowScreenshot '18a-theme-unreadable'
+    }
 
     Get-OfficialChatGptProcess | Stop-Process -ErrorAction SilentlyContinue
     $wait = [Diagnostics.Stopwatch]::StartNew()
@@ -474,6 +484,13 @@ try {
             throw 'The copied Diagnostics report was unavailable after the manager closed.'
         }
         if ($report.Contains($discardedDiagnostic)) { throw 'The copied Diagnostics report contained a private fixture.' }
+        if ($VerifyWallpaper) {
+            foreach ($eventName in 'apply-surface-unavailable', 'apply-theme-unreadable') {
+                if ($report -cnotmatch "(?m)`tappearance`t$eventName\r?$") {
+                    throw "The copied Diagnostics report omitted $eventName."
+                }
+            }
+        }
         'Sanitized Diagnostics text remained available after the manager closed.'
     }
 

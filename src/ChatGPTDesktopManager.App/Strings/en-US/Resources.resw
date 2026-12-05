@@ -124,6 +124,7 @@
   <data name="ThemeApplied" xml:space="preserve"><value>Theme applied to the connected ChatGPT window.</value></data>
   <data name="ThemePaused" xml:space="preserve"><value>Theme paused. The debugger is still open.</value></data>
   <data name="ThemeChangeFailed" xml:space="preserve"><value>ChatGPT did not confirm the change. Restore the official appearance if the session ended.</value></data>
+  <data name="ThemeWallpaperSurfaceUnavailable" xml:space="preserve"><value>Wallpaper is unavailable on this screen. Open a conversation in ChatGPT or Codex, then try again.</value></data>
   <data name="ThemeRestored" xml:space="preserve"><value>Official appearance restored. The managed debug session is closed.</value></data>
   <data name="ThemeRestartFailed" xml:space="preserve"><value>Debug session closed. Open ChatGPT from Start to continue.</value></data>
   <data name="ThemeRestorePending" xml:space="preserve"><value>Closure is unconfirmed. Save your work, fully quit ChatGPT, and select Restore again.</value></data>

@@ -124,8 +124,10 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 or "start-dream-skin-active" or "start-dream-skin-unverified"
                 or "start-renderer-unverified" or "start-profile-unsupported"
                 or "apply-completed" or "apply-failed" or "apply-cancelled"
+                or "apply-surface-unavailable" or "apply-theme-unreadable"
                 or "pause-completed" or "pause-failed" or "pause-cancelled"
                 or "resume-completed" or "resume-failed" or "resume-cancelled"
+                or "resume-surface-unavailable"
                 or "restore-completed" or "restore-pending" or "restore-restart-failed" or "restore-cancelled",
             "updates" => name is "manager-check-completed" or "manager-check-failed"
                 or "schedule-save-completed" or "schedule-save-failed" or "notification-registration-failed"

@@ -77,16 +77,36 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
 
     public Task ApplyAsync() => RunSessionAsync("apply", async (active, token) =>
     {
-        var theme = await PreviewAsync(token);
-        return theme is not null && await active.ApplyAsync(theme, token)
-            ? ("ThemeApplied", "completed") : ("ThemeChangeFailed", "failed");
+        if (Selected is not { } selected)
+            return ("ThemeChangeFailed", "failed");
+
+        ValidatedTheme theme;
+        try
+        {
+            theme = await library.LoadAsync(selected.Id, token);
+        }
+        catch (Exception error) when (IsFileError(error))
+        {
+            token.ThrowIfCancellationRequested();
+            return ("ThemeReadFailed", "theme-unreadable");
+        }
+
+        return ApplyStatus(await active.ApplyAsync(theme, token));
     });
 
     public Task PauseAsync() => RunSessionAsync("pause", async (active, token) =>
-        await active.PauseAsync(token) ? ("ThemePaused", "completed") : ("ThemeChangeFailed", "failed"));
+        await active.PauseAsync(token) == ThemeChangeResult.Completed
+            ? ("ThemePaused", "completed") : ("ThemeChangeFailed", "failed"));
 
     public Task ResumeAsync() => RunSessionAsync("resume", async (active, token) =>
-        await active.ResumeAsync(token) ? ("ThemeApplied", "completed") : ("ThemeChangeFailed", "failed"));
+        ApplyStatus(await active.ResumeAsync(token)));
+
+    private static (string StatusKey, string Outcome) ApplyStatus(ThemeChangeResult result) => result switch
+    {
+        ThemeChangeResult.Completed => ("ThemeApplied", "completed"),
+        ThemeChangeResult.WallpaperSurfaceUnavailable => ("ThemeWallpaperSurfaceUnavailable", "surface-unavailable"),
+        _ => ("ThemeChangeFailed", "failed")
+    };
 
     public Task RestoreAsync() => RunSessionAsync("restore", async (active, token) =>
     {
@@ -179,23 +199,6 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             StatusKey = "ThemeInvalid";
         }
     }, cancellationToken);
-
-    public async Task<ValidatedTheme?> PreviewAsync(CancellationToken cancellationToken)
-    {
-        if (Selected is not { } theme)
-            return null;
-
-        try
-        {
-            return await library.LoadAsync(theme.Id, cancellationToken);
-        }
-        catch (Exception error) when (IsFileError(error))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            StatusKey = "ThemeReadFailed";
-            return null;
-        }
-    }
 
     internal async Task ImportCommunityThemeAsync(Func<CancellationToken, Task<ValidatedTheme>> import,
         CancellationToken cancellationToken)

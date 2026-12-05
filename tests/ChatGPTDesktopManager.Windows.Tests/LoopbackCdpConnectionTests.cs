@@ -19,7 +19,7 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer();
         using var connection = await renderer.ConnectAsync(Token);
 
-        await connection.SetStyleAsync("body { color: #123; }", usesWallpaper: true, Token);
+        Assert.True(await connection.SetStyleAsync("body { color: #123; }", usesWallpaper: true, Token));
 
         var surface = Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "DOM.querySelector");
         Assert.Equal(LoopbackCdpConnection.MainSurfaceSelector, surface.GetProperty("params").GetProperty("selector").GetString());
@@ -56,7 +56,7 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer { SurfaceAppearsOnQuery = int.MaxValue };
         using var connection = await renderer.ConnectAsync(Token);
 
-        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync("test", true, Token));
+        Assert.False(await connection.SetStyleAsync("test", usesWallpaper: true, Token));
 
         Assert.DoesNotContain(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
         Assert.True(connection.IsOpen);

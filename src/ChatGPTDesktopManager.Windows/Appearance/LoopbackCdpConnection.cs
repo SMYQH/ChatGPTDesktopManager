@@ -143,10 +143,10 @@ internal sealed class LoopbackCdpConnection : IDisposable
         await SendAsync("CSS.enable", null, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task SetStyleAsync(string text, bool usesWallpaper, CancellationToken cancellationToken)
+    public async Task<bool> SetStyleAsync(string text, bool usesWallpaper, CancellationToken cancellationToken)
     {
         if (usesWallpaper && !await WaitForMainSurfaceAsync(cancellationToken).ConfigureAwait(false))
-            throw new InvalidDataException("The official renderer has no supported wallpaper surface.");
+            return false;
 
         var frame = await ReadMainFrameAsync(cancellationToken).ConfigureAwait(false);
         if (GetDocument(frame) != Volatile.Read(ref _frame) || !IsBundledOrigin(frame.GetProperty("url").GetString()))
@@ -159,7 +159,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
         if (Volatile.Read(ref _styleSheet) is not { } styleSheet)
         {
             if (text.Length == 0)
-                return;
+                return true;
 
             var result = await SendAsync("CSS.createStyleSheet", new { frameId = _frame!.Id }, cancellationToken).ConfigureAwait(false);
             styleSheet = result.GetProperty("styleSheetId").GetString()
@@ -169,6 +169,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
 
         await SendAsync("CSS.setStyleSheetText", new { styleSheetId = styleSheet, text }, cancellationToken)
             .ConfigureAwait(false);
+        return true;
     }
 
     private async Task<bool> WaitForMainSurfaceAsync(CancellationToken cancellationToken)

@@ -78,6 +78,33 @@ public sealed class AppearanceViewModelTests
         }
     }
 
+    [Fact]
+    public async Task MissingLocalThemeReportsTheFileErrorAndExportsItsStage()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            var importer = new SafeThemeArchiveImporter();
+            var store = new LocalThemeStore(Path.Combine(directory.FullName, "Themes"), importer);
+            var session = new ThemeApplicationService(new UnavailableRenderer(CdpCapability.NoVerifiedListener));
+            var viewModel = new AppearanceViewModel(new ThemeLibrary(importer, store), session, log)
+            {
+                Selected = new ThemeManifest(1, "one", "One", "", "assets/one.png")
+            };
+
+            await viewModel.ApplyAsync();
+
+            Assert.Equal("ThemeReadFailed", viewModel.StatusKey);
+            Assert.Contains("\tappearance\tapply-theme-unreadable", await log.ExportSanitizedAsync(token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private sealed class UnavailableRenderer(CdpCapability failure) : IChatGptRendererSession
     {
         public event EventHandler? ConnectionLost { add { } remove { } }
@@ -86,7 +113,8 @@ public sealed class AppearanceViewModelTests
         public Task<RendererConnectionResult> StartAsync(CancellationToken token) =>
             Task.FromResult(new RendererConnectionResult(failure, PortStatus));
 
-        public Task<bool> SetThemeAsync(ValidatedTheme? theme, CancellationToken token) => throw new NotSupportedException();
+        public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, CancellationToken token) =>
+            throw new NotSupportedException();
         public Task<RendererRestoreResult> RestoreAsync(CancellationToken token) => throw new NotSupportedException();
     }
 
