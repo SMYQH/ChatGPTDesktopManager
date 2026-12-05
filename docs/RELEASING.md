@@ -6,7 +6,7 @@ The unsigned Windows installer is `Setup.exe`. The installer selects the native 
 
 ## Build and inspect
 
-Use the .NET SDK from `global.json`, PowerShell 7, and Inno Setup 7.1.0.
+Use the .NET SDK from `global.json`, PowerShell 7, and Inno Setup 7.1.0. Clone or extract the source to a short path such as `C:\src\CDM` to stay within the WinUI build tools' path limits. [WinUI build guide](https://github.com/microsoft/microsoft-ui-xaml/blob/main/GettingStarted.md)
 
 ```powershell
 ./scripts/Build-WindowsDelivery.ps1 -InnoCompiler 'C:/path/to/ISCC.exe'

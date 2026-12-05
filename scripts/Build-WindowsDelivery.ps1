@@ -44,7 +44,9 @@ try {
     foreach ($platform in @('x64', 'ARM64')) {
         $architecture = $platform.ToLowerInvariant()
         $published = Join-Path $payload $architecture
-        dotnet publish $project -c Release -p:Platform=$platform --self-contained -p:CopyOutputSymbolsToPublishDirectory=false -o $published
+        # Each delivery project has one target framework. Shorten paths for the native WinUI tools.
+        dotnet publish $project -c Release -p:Platform=$platform --self-contained `
+            -p:AppendTargetFrameworkToOutputPath=false -p:CopyOutputSymbolsToPublishDirectory=false -o $published
         if ($LASTEXITCODE -ne 0) { throw "Publishing $platform failed with exit code $LASTEXITCODE." }
 
         Copy-DotNetNotices $published "win-$architecture"
