@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Core.Packages;
 using ChatGPTDesktopManager.Windows.Packages;
@@ -141,7 +142,7 @@ public sealed class ResumablePackageDownloadServiceTests
         {
             await File.WriteAllTextAsync(unowned, "User copy", token);
             await File.WriteAllTextAsync(savedPartial, "1234", token);
-            await File.WriteAllTextAsync(savedPartial + ".etag", "X64|26.11.29.0|8|\"revision\"", token);
+            await File.WriteAllTextAsync(savedPartial + ".etag", "X64|26.11.29.0|8|\"prior|revision\"", Encoding.Unicode, token);
             await File.WriteAllTextAsync(newerPartial, "1234", token);
             await File.WriteAllTextAsync(newerPartial + ".etag", "X64|26.12.4.0|8|\"revision\"", token);
             using var http = new HttpClient(new ResponseHandler(request =>

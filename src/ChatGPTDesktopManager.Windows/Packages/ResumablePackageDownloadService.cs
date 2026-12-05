@@ -87,10 +87,9 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         var etag = EntityTagHeaderValue.TryParse(release.EntityTag, out var tag)
             && !tag.IsWeak && tag.Tag != "*" ? tag : null;
         var revision = etag is null ? null : FormattableString.Invariant($"{release.Architecture}|{release.Version}|{release.Size}|{etag.Tag}");
-        var (offset, matchingCheckpoint) = await ReadResumeCheckpointAsync(partial, metadata, revision, release.Size,
-            cancellationToken).ConfigureAwait(false);
-        var ownsCheckpoint = matchingCheckpoint || (revision is not null
-            && PackageResumeRecord.IsOwnedPartial(partial, metadata, resumeAfterRestart: true));
+        cancellationToken.ThrowIfCancellationRequested();
+        var (offset, ownsCheckpoint) = PackageResumeRecord.FindCheckpoint(partial, metadata, revision, release.Size,
+            _resumeAfterRestart);
         if (revision is null || (!ownsCheckpoint
             && (File.Exists(partial) || Directory.Exists(partial) || File.Exists(metadata) || Directory.Exists(metadata))))
         {
@@ -166,21 +165,6 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 File.Delete(partial);
             throw;
         }
-    }
-
-    private async Task<(long Offset, bool Matches)> ReadResumeCheckpointAsync(string path, string metadata, string? revision, long size,
-        CancellationToken cancellationToken)
-    {
-        if (revision is not null && File.Exists(path) && File.Exists(metadata)
-            && new FileInfo(metadata).Length <= PackageResumeRecord.MaximumBytes)
-        {
-            var record = await File.ReadAllTextAsync(metadata, cancellationToken).ConfigureAwait(false);
-            var length = new FileInfo(path).Length;
-            if (length <= size && PackageResumeRecord.GetRevision(record, resumeAfterRestart: true) == revision)
-                return (PackageResumeRecord.GetRevision(record, _resumeAfterRestart) == revision ? length : 0, true);
-        }
-
-        return (0, false);
     }
 
     private static bool ValidateResponse(HttpResponseMessage response, PackageRelease release,
