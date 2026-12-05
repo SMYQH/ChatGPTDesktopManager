@@ -24,7 +24,7 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 Directory.CreateDirectory(_directory);
                 using var access = await AcquireFileAccessAsync(cancellationToken).ConfigureAwait(false);
                 var current = Path.Combine(_directory, "activity.log");
-                var line = Format(entry.Timestamp, entry.Feature, entry.EventName) + "\n";
+                var line = string.Create(CultureInfo.InvariantCulture, $"{entry.Timestamp:O}\t{entry.Feature}\t{entry.EventName}\n");
 
                 if (File.Exists(current) && new FileInfo(current).Length + Encoding.UTF8.GetByteCount(line) > MaxFileBytes)
                     File.Move(current, Path.Combine(_directory, "activity.previous.log"), overwrite: true);
@@ -63,13 +63,18 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                     using var reader = new StreamReader(stream);
                     while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
                     {
-                        var fields = line.Split('\t');
-                        if (fields.Length == 3
-                            && DateTimeOffset.TryParseExact(fields[0], "O", CultureInfo.InvariantCulture,
-                                DateTimeStyles.None, out var timestamp)
-                            && IsAllowed(fields[1], fields[2]))
+                        var firstTab = line.IndexOf('\t');
+                        var lastTab = line.LastIndexOf('\t');
+                        if (firstTab < 0 || lastTab <= firstTab)
+                            continue;
+
+                        var feature = line.AsSpan(firstTab + 1, lastTab - firstTab - 1);
+                        var eventName = line.AsSpan(lastTab + 1);
+                        if (IsAllowed(feature, eventName)
+                            && DateTimeOffset.TryParseExact(line.AsSpan(0, firstTab), "O", CultureInfo.InvariantCulture,
+                                DateTimeStyles.None, out var timestamp))
                         {
-                            export.AppendLine(Format(timestamp, fields[1], fields[2]));
+                            export.Append(CultureInfo.InvariantCulture, $"{timestamp:O}\t{feature}\t{eventName}").AppendLine();
                         }
                     }
                 }
@@ -98,23 +103,26 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
         }
     }
 
-    private static string Format(DateTimeOffset timestamp, string feature, string name) =>
-        string.Create(CultureInfo.InvariantCulture, $"{timestamp:O}\t{feature}\t{name}");
-
-    private static bool IsAllowed(string feature, string name) =>
-        (feature, name) switch
+    private static bool IsAllowed(ReadOnlySpan<char> feature, ReadOnlySpan<char> name)
+    {
+        if (feature is "install" or "updates" or "policy" or "appearance" or "community"
+            && name is "started" or "completed" or "cancelled" or "failed")
         {
-            ("app", "started") => true,
-            ("install" or "updates" or "policy" or "appearance" or "community",
-                "started" or "completed" or "cancelled" or "failed") => true,
-            ("install", "check-completed" or "check-failed" or "check-cancelled"
+            return true;
+        }
+
+        return feature switch
+        {
+            "app" => name is "started",
+            "install" => name is "check-completed" or "check-failed" or "check-cancelled"
                 or "deploy-completed" or "deploy-failed" or "deploy-cancelled" or "deploy-paused"
-                or "remove-completed" or "remove-failed" or "remove-cancelled") => true,
-            ("policy", "disable-completed" or "disable-failed" or "disable-cancelled"
-                or "restore-completed" or "restore-failed" or "restore-cancelled") => true,
-            ("updates", "manager-check-completed" or "manager-check-failed"
+                or "remove-completed" or "remove-failed" or "remove-cancelled",
+            "policy" => name is "disable-completed" or "disable-failed" or "disable-cancelled"
+                or "restore-completed" or "restore-failed" or "restore-cancelled",
+            "updates" => name is "manager-check-completed" or "manager-check-failed"
                 or "schedule-save-completed" or "schedule-save-failed" or "notification-registration-failed"
-                or "scheduled-no-update" or "scheduled-deferred" or "scheduled-installed" or "scheduled-failed") => true,
+                or "scheduled-no-update" or "scheduled-deferred" or "scheduled-installed" or "scheduled-failed",
             _ => false
         };
+    }
 }

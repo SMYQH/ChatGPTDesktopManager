@@ -36,6 +36,31 @@ public sealed class LocalDiagnosticLogTests
     }
 
     [Fact]
+    public async Task Export_normalizes_only_complete_approved_log_records()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            const string timestamp = "2026-01-01T01:02:03.0000000+08:00";
+            var previous = $"{timestamp}\tapp\tstarted";
+            var current = $"{timestamp}\tupdates\tscheduled-deferred";
+            await File.WriteAllLinesAsync(Path.Combine(directory.FullName, "activity.previous.log"),
+                [previous, $"{timestamp}\tinstall\tcheck-completed\textra data"], token);
+            await File.WriteAllLinesAsync(Path.Combine(directory.FullName, "activity.log"),
+                [$"unknown\tupdates\tscheduled-deferred", $"{timestamp}\tupdates\tprivate data", current], token);
+
+            var export = await new LocalDiagnosticLog(directory.FullName).ExportSanitizedAsync(token);
+
+            Assert.Equal(previous + Environment.NewLine + current + Environment.NewLine, export);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Persists_diagnostic_metadata_without_untrusted_text()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
