@@ -62,57 +62,62 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     }
 
     public Task StartSessionAsync(bool consent) =>
-        RunSessionAsync(async (active, token) => (await active.StartAsync(consent, token)) switch
+        RunSessionAsync("start", async (active, token) => (await active.StartAsync(consent, token)) switch
         {
-            CdpCapability.Started => "ThemeStarted",
-            CdpCapability.AppMustExit => "ThemeAppMustExit",
-            CdpCapability.AccessDenied => "ThemeAccessDenied",
-            CdpCapability.DreamSkinActive => "ThemeDreamSkinActive",
-            CdpCapability.DreamSkinStateUnverified => "ThemeDreamSkinStateUnverified",
-            _ => "ThemeUnavailable"
+            CdpCapability.Started => ("ThemeStarted", "completed"),
+            CdpCapability.AppMustExit => ("ThemeAppMustExit", "app-must-exit"),
+            CdpCapability.AccessDenied => ("ThemeAccessDenied", "access-denied"),
+            CdpCapability.DreamSkinActive => ("ThemeDreamSkinActive", "dream-skin-active"),
+            CdpCapability.DreamSkinStateUnverified => ("ThemeDreamSkinStateUnverified", "dream-skin-unverified"),
+            CdpCapability.NoVerifiedListener => ("ThemeUnavailable", "renderer-unverified"),
+            CdpCapability.UnsupportedDefaultProfile => ("ThemeUnavailable", "profile-unsupported"),
+            CdpCapability.ConsentRequired => ("ThemeUnavailable", "consent-required"),
+            _ => ("ThemeUnavailable", "failed")
         });
 
-    public Task ApplyAsync() => RunSessionAsync(async (active, token) =>
+    public Task ApplyAsync() => RunSessionAsync("apply", async (active, token) =>
     {
         var theme = await PreviewAsync(token);
         return theme is not null && await active.ApplyAsync(theme, token)
-            ? "ThemeApplied" : "ThemeChangeFailed";
+            ? ("ThemeApplied", "completed") : ("ThemeChangeFailed", "failed");
     });
 
-    public Task PauseAsync() => RunSessionAsync(async (active, token) =>
-        await active.PauseAsync(token) ? "ThemePaused" : "ThemeChangeFailed");
+    public Task PauseAsync() => RunSessionAsync("pause", async (active, token) =>
+        await active.PauseAsync(token) ? ("ThemePaused", "completed") : ("ThemeChangeFailed", "failed"));
 
-    public Task ResumeAsync() => RunSessionAsync(async (active, token) =>
-        await active.ResumeAsync(token) ? "ThemeApplied" : "ThemeChangeFailed");
+    public Task ResumeAsync() => RunSessionAsync("resume", async (active, token) =>
+        await active.ResumeAsync(token) ? ("ThemeApplied", "completed") : ("ThemeChangeFailed", "failed"));
 
-    public Task RestoreAsync() => RunSessionAsync(async (active, token) =>
+    public Task RestoreAsync() => RunSessionAsync("restore", async (active, token) =>
     {
         var result = await active.RestoreOfficialAsync(token);
-        return result.PortStatus != CdpPortStatus.Closed ? "ThemeRestorePending"
-            : result.RestartFailed ? "ThemeRestartFailed" : "ThemeRestored";
+        if (result.PortStatus != CdpPortStatus.Closed)
+            return ("ThemeRestorePending", "pending");
+        return result.RestartFailed ? ("ThemeRestartFailed", "restart-failed") : ("ThemeRestored", "completed");
     });
 
-    private async Task RunSessionAsync(Func<ThemeApplicationService, CancellationToken, Task<string>> action)
+    private async Task RunSessionAsync(string operation,
+        Func<ThemeApplicationService, CancellationToken, Task<(string StatusKey, string Outcome)>> action)
     {
         if (IsBusy || session is null)
             return;
 
+        var outcome = "cancelled";
         try
         {
-            await RunOperationAsync(async token => StatusKey = await action(session, token));
+            await RunOperationAsync(async token =>
+            {
+                var result = await action(session, token);
+                outcome = result.Outcome;
+                StatusKey = result.StatusKey;
+            });
         }
         finally
         {
             OnPropertyChanged(nameof(PortStatus));
             OnPropertyChanged(nameof(SessionState));
         }
-        var outcome = StatusKey switch
-        {
-            "ThemeStarted" or "ThemeApplied" or "ThemePaused" or "ThemeRestored" => "completed",
-            "ThemeOperationCancelled" or "ThemeOperationCancelledWithDebugger" => "cancelled",
-            _ => "failed"
-        };
-        await AppActivityLog.RecordAsync(diagnostics, "appearance", outcome);
+        await AppActivityLog.RecordAsync(diagnostics, "appearance", $"{operation}-{outcome}");
     }
 
     private async Task RunOperationAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken = default)

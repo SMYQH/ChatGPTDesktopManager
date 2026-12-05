@@ -1,7 +1,9 @@
 using ChatGPTDesktopManager.App.ViewModels;
 using ChatGPTDesktopManager.Application.Appearance;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Core.Appearance;
 using ChatGPTDesktopManager.Windows.Appearance;
+using ChatGPTDesktopManager.Windows.Diagnostics;
 
 namespace ChatGPTDesktopManager.App.Tests;
 
@@ -42,6 +44,50 @@ public sealed class AppearanceViewModelTests
         Assert.False(viewModel.CanCancel);
         Assert.False(viewModel.IsBusy);
         Assert.Null(store.Theme);
+    }
+
+    [Theory]
+    [InlineData(CdpCapability.NoVerifiedListener, "start-renderer-unverified")]
+    [InlineData(CdpCapability.UnsupportedDefaultProfile, "start-profile-unsupported")]
+    public async Task ExportIdentifiesTheStartupFailureAndTheApplyFailure(CdpCapability failure, string startEvent)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            var session = new ThemeApplicationService(new UnavailableRenderer(failure));
+            var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+                session, log);
+
+            await viewModel.StartSessionAsync(consent: true);
+            Assert.Equal("ThemeUnavailable", viewModel.StatusKey);
+            await viewModel.ApplyAsync();
+            await log.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, "appearance", "start-private-detail"), token);
+            await log.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, "appearance", "failed"), token);
+
+            var lines = (await log.ExportSanitizedAsync(token)).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            Assert.Collection(lines,
+                line => Assert.EndsWith($"\tappearance\t{startEvent}", line),
+                line => Assert.EndsWith("\tappearance\tapply-failed", line),
+                line => Assert.EndsWith("\tappearance\tfailed", line));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private sealed class UnavailableRenderer(CdpCapability failure) : IChatGptRendererSession
+    {
+        public event EventHandler? ConnectionLost { add { } remove { } }
+        public CdpPortStatus PortStatus => CdpPortStatus.Closed;
+
+        public Task<RendererConnectionResult> StartAsync(CancellationToken token) =>
+            Task.FromResult(new RendererConnectionResult(failure, PortStatus));
+
+        public Task<bool> SetThemeAsync(ValidatedTheme? theme, CancellationToken token) => throw new NotSupportedException();
+        public Task<RendererRestoreResult> RestoreAsync(CancellationToken token) => throw new NotSupportedException();
     }
 
     private sealed class WaitingImporter : IThemeArchiveImporter
