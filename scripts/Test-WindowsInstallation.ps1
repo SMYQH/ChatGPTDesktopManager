@@ -1,11 +1,22 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [string] $Installer
+    [string] $Installer,
+    [Parameter(Mandatory)]
+    [ValidateSet('x64', 'ARM64')]
+    [string] $Architecture
 )
 
 $ErrorActionPreference = 'Stop'
+$hostArchitecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+if ($hostArchitecture.ToString() -ne $Architecture) {
+    throw "Expected a native $Architecture runner. Found $hostArchitecture."
+}
 $setup = Get-Item -LiteralPath $Installer
+$checksum = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+if ("$checksum  $($setup.Name)" -cnotin (Get-Content -LiteralPath (Join-Path $setup.DirectoryName 'SHA256SUMS.txt'))) {
+    throw 'Setup does not match the delivery checksum.'
+}
 $program = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'ChatGPT Desktop Manager'
 $exe = Join-Path $program 'ChatGPTDesktopManager.App.exe'
 $registration = 'HKLM:\Software\ChatGPTDesktopManager'
@@ -26,6 +37,19 @@ try {
     if ($app.VersionInfo.FileVersionRaw -ne $setup.VersionInfo.FileVersionRaw) {
         throw 'Setup and its installed executable have different versions.'
     }
+    $expectedMachine = @{ x64 = 0x8664; ARM64 = 0xaa64 }[$Architecture]
+    $binary = [IO.BinaryReader]::new([IO.File]::OpenRead($exe))
+    try {
+        $binary.BaseStream.Position = 0x3c
+        $peOffset = $binary.ReadInt32()
+        $binary.BaseStream.Position = $peOffset
+        if ($binary.ReadUInt32() -ne 0x4550 -or $binary.ReadUInt16() -ne $expectedMachine) {
+            throw "Setup did not install the native $Architecture executable."
+        }
+    }
+    finally {
+        $binary.Dispose()
+    }
     if (!(Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'Setup did not create the Start shortcut.' }
     if ((Get-Item -LiteralPath $protocol).GetValue('') -ne ('"' + $exe + '" "----ms-protocol:%1"')) {
         throw 'Setup did not register the expected protocol command.'
@@ -45,4 +69,4 @@ finally {
 foreach ($entry in @($exe, $registration, $protocol, $shortcut)) {
     if (Test-Path -LiteralPath $entry) { throw "Uninstall left a registered installation entry: $entry" }
 }
-'Setup installed and removed the manager, Start shortcut and protocol on Windows.'
+"Setup installed and removed the native $Architecture manager, Start shortcut and protocol."
