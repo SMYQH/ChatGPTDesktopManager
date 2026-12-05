@@ -11,6 +11,10 @@ on:
         description: Verify a Setup upgrade from the published v0.0.1
         type: boolean
         default: false
+      verify_wallpaper:
+        description: Install ChatGPT on the disposable x64 runner and verify wallpaper
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -67,7 +71,15 @@ jobs:
       - name: Check the native WinUI window
         id: portable-window
         shell: pwsh
-        run: ./scripts/Test-ManagerWindow.ps1 -Executable artifacts/native-app/ChatGPTDesktopManager.App.exe -ScreenshotDirectory artifacts/portable-screenshots
+        env:
+          VERIFY_WALLPAPER: ${{ inputs.verify_wallpaper && matrix.architecture == 'x64' }}
+        run: |
+          $options = @{
+            Executable = 'artifacts/native-app/ChatGPTDesktopManager.App.exe'
+            ScreenshotDirectory = 'artifacts/portable-screenshots'
+            VerifyWallpaper = $env:VERIFY_WALLPAPER -eq 'true'
+          }
+          ./scripts/Test-ManagerWindow.ps1 @options
       - name: Upload portable UI screenshots
         if: ${{ !cancelled() && steps.portable-window.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

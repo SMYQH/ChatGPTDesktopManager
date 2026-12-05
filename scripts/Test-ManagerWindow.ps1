@@ -4,10 +4,14 @@ param(
     [string] $Executable,
     [switch] $ExpectInactiveDailySchedule,
     [string] $ScreenshotDirectory,
-    [switch] $CheckPackageCatalog
+    [switch] $CheckPackageCatalog,
+    [switch] $VerifyWallpaper
 )
 
 $ErrorActionPreference = 'Stop'
+if ($VerifyWallpaper -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$ScreenshotDirectory)) {
+    throw 'Wallpaper acceptance installs and restarts ChatGPT. Use a GitHub-hosted runner and specify a screenshot directory.'
+}
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
 if ($ScreenshotDirectory) {
@@ -67,7 +71,7 @@ public static class ManagerWindowCapture
 }
 $script:previousScreenshotHash = $null
 
-function Wait-WindowElement($Window, $Condition, [string] $Description) {
+function Wait-WindowElement($Window, $Condition, [string] $Description, [int] $TimeoutSeconds = 15) {
     $scope = [System.Windows.Automation.TreeScope]::Descendants
     $wait = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -75,7 +79,7 @@ function Wait-WindowElement($Window, $Condition, [string] $Description) {
             if (!$element.Current.IsOffscreen) { return $element }
         }
         Start-Sleep -Milliseconds 200
-    } while ($wait.Elapsed.TotalSeconds -lt 15)
+    } while ($wait.Elapsed.TotalSeconds -lt $TimeoutSeconds)
 
     throw "Manager window did not show $Description."
 }
@@ -197,7 +201,145 @@ function Find-ScheduleOption($Mode, [string] $Key) {
     Wait-WindowElement $Mode $option $Key
 }
 
+function Invoke-LocalizedButton([string] $Key) {
+    $buttonType = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    $condition = [System.Windows.Automation.AndCondition]::new($buttonType, (New-LocalizedNameCondition $Key))
+    $button = Wait-WindowElement $window $condition $Key
+    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Add-WallpaperFixture {
+    $themeDirectory = Join-Path $app.DirectoryName 'test-data/Themes'
+    $null = [IO.Directory]::CreateDirectory($themeDirectory)
+    $archive = [IO.Compression.ZipFile]::Open((Join-Path $themeDirectory 'wallpaper-smoke-test.zip'),
+        [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $manifest = [IO.StreamWriter]::new($archive.CreateEntry('manifest.json').Open())
+        try {
+            $manifest.Write('{"schemaVersion":1,"id":"wallpaper-smoke-test","name":"Wallpaper smoke test","css":"","wallpaper":"assets/test.png"}')
+        }
+        finally { $manifest.Dispose() }
+        $image = [Drawing.Bitmap]::new(48, 48)
+        try {
+            $color = [Drawing.Graphics]::FromImage($image)
+            try { $color.Clear([Drawing.Color]::Magenta) }
+            finally { $color.Dispose() }
+            $entry = $archive.CreateEntry('assets/test.png', [IO.Compression.CompressionLevel]::NoCompression).Open()
+            try { $image.Save($entry, [Drawing.Imaging.ImageFormat]::Png) }
+            finally { $entry.Dispose() }
+        }
+        finally { $image.Dispose() }
+    }
+    finally { $archive.Dispose() }
+}
+
+function Get-OfficialChatGptProcess {
+    Get-Process -Name ChatGPT -ErrorAction SilentlyContinue | Where-Object {
+        $_.Path -match '\\WindowsApps\\OpenAI\.Codex_[^\\]+__2p2nqsd0c76g0\\app\\ChatGPT\.exe$'
+    }
+}
+
+function Save-ChatGptScreenshot([string] $Step, [switch] $ExpectWallpaper) {
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
+        if ($browser) {
+            $null = [ManagerWindowCapture]::DwmFlush()
+            $image = Get-WindowScreenshot $browser.MainWindowHandle $Step
+            [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step.png"), $image)
+            if (!$ExpectWallpaper) { return }
+            $stream = [IO.MemoryStream]::new($image)
+            $bitmap = [Drawing.Bitmap]::new($stream)
+            try {
+                $wallpaperPixels = 0
+                for ($y = 80; $y -lt $bitmap.Height - 25; $y += 16) {
+                    for ($x = 25; $x -lt $bitmap.Width - 25; $x += 16) {
+                        $pixel = $bitmap.GetPixel($x, $y)
+                        if ($pixel.R -gt $pixel.G + 28 -and $pixel.B -gt $pixel.G + 28) { $wallpaperPixels++ }
+                    }
+                }
+                if ($wallpaperPixels -gt 50) { return }
+            }
+            finally {
+                $bitmap.Dispose()
+                $stream.Dispose()
+            }
+        }
+        Start-Sleep -Milliseconds 250
+    } while ($wait.Elapsed.TotalSeconds -lt 15)
+    throw "ChatGPT did not display the expected content for $Step."
+}
+
+function Test-InAppWallpaper {
+    Set-CaptureWindowSize 1440
+    Select-ManagerSection 'Install'
+    (Find-WindowControl 'CheckPackage').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition InstallAvailable) 'the official package offer'
+    Save-WindowScreenshot '12-official-package-offer'
+    Invoke-LocalizedButton 'PackageInstall.Content'
+    try {
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition PackageCompleted) 'a successful ChatGPT installation' 240
+    }
+    catch {
+        Save-WindowScreenshot '13-install-result'
+        throw (Find-WindowControl 'PackageStatus').Current.Name
+    }
+    Save-WindowScreenshot '13-install-result'
+
+    Select-ManagerSection 'Appearance'
+    Invoke-LocalizedButton 'ThemeRefreshLibrary.Content'
+    $themeName = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Wallpaper smoke test')
+    $listItem = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $theme = Wait-WindowElement $window ([System.Windows.Automation.AndCondition]::new($themeName, $listItem)) 'the wallpaper fixture'
+    $theme.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemePreviewLabel) 'the wallpaper preview'
+    Save-WindowScreenshot '14-wallpaper-preview'
+
+    Invoke-LocalizedButton 'ThemeStart.Content'
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeConsentTitle) 'the debugger consent dialog'
+    Save-WindowScreenshot '15-debugger-consent'
+    (Find-WindowControl 'PrimaryButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeStarted) 'a verified ChatGPT renderer' 20
+    Save-WindowScreenshot '16-debugger-ready'
+    Save-ChatGptScreenshot '16-chatgpt-before-wallpaper'
+    $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
+    $debugCommand = (Get-CimInstance Win32_Process -Filter "ProcessId = $($browser.Id)").CommandLine
+    $debugPort = [regex]::Match($debugCommand, '--remote-debugging-port=(\d+)').Groups[1].Value
+    if (!$debugPort) { throw 'The ChatGPT browser has no debug port in its launch arguments.' }
+
+    Invoke-LocalizedButton 'ThemeApply.Content'
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeApplied) 'a successful wallpaper application'
+    Save-WindowScreenshot '17-theme-applied'
+    Save-ChatGptScreenshot '17-chatgpt-wallpaper' -ExpectWallpaper
+
+    Get-OfficialChatGptProcess | Stop-Process
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    while ((Get-OfficialChatGptProcess) -and $wait.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 200 }
+    if (Get-OfficialChatGptProcess) { throw 'The test ChatGPT processes did not exit.' }
+    Invoke-LocalizedButton 'ThemeRestore.Content'
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeRestoreTitle) 'the restore dialog'
+    Save-WindowScreenshot '18-restore-consent'
+    Invoke-LocalizedButton 'ThemeRestoreConfirm'
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeRestored) 'restored official appearance'
+    Save-WindowScreenshot '19-official-appearance-restored'
+    Save-ChatGptScreenshot '19-chatgpt-restored'
+    $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
+    if ((Get-CimInstance Win32_Process -Filter "ProcessId = $($browser.Id)").CommandLine -match '--remote-debugging-' -or
+        (Get-NetTCPConnection -State Listen -LocalPort ([int]$debugPort) -ErrorAction SilentlyContinue)) {
+        throw 'The ChatGPT debug port did not close during restore.'
+    }
+}
+
 $app = Get-Item -LiteralPath $Executable
+if ($VerifyWallpaper) {
+    if (Get-Process -Name ChatGPT -ErrorAction SilentlyContinue) {
+        throw 'Wallpaper acceptance requires a fresh runner with ChatGPT closed.'
+    }
+    Add-WallpaperFixture
+}
 $process = Start-Process -FilePath $app.FullName -WorkingDirectory $app.DirectoryName -PassThru
 $previousDpi = [IntPtr]::Zero
 try {
@@ -286,12 +428,14 @@ try {
             Save-WindowScreenshot '11-narrow-schedule-closed'
         }
     }
+    if ($VerifyWallpaper) { Test-InAppWallpaper }
     if (!$process.CloseMainWindow() -or !$process.WaitForExit(15000)) { throw 'Manager window did not close.' }
     if ($process.ExitCode -ne 0) { throw "Manager exited with code $($process.ExitCode)." }
 
     'Manager opened and closed its WinUI window.'
 }
 finally {
+    if ($VerifyWallpaper) { Get-OfficialChatGptProcess | Stop-Process -ErrorAction SilentlyContinue }
     if ($previousDpi -ne [IntPtr]::Zero) {
         $null = [ManagerWindowCapture]::SetThreadDpiAwarenessContext($previousDpi)
     }
