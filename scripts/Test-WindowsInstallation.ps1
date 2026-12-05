@@ -27,6 +27,17 @@ if ((Test-Path -LiteralPath $program) -or (Test-Path -LiteralPath $registration)
 }
 
 $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+try { $sid = $identity.User.Value }
+finally { $identity.Dispose() }
+$ownedTask = "ChatGPTDesktopManager-$sid"
+$foreignTask = "$ownedTask-ci-fixture"
+$existingTasks = @(Get-ScheduledTask | Where-Object TaskPath -eq '\').TaskName
+if ($ownedTask -in $existingTasks -or $foreignTask -in $existingTasks) {
+    throw 'This installer test requires unused fixture task names.'
+}
+$createdTasks = [Collections.Generic.List[string]]::new()
+
 try {
     $install = Start-Process -FilePath $setup.FullName -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
     if ($install.ExitCode -ne 0) { throw "Setup exit code $($install.ExitCode)." }
@@ -56,13 +67,34 @@ try {
     }
     $probe = Start-Process -FilePath $exe -ArgumentList '--scheduled-chatgpt-update' -Wait -PassThru -WindowStyle Hidden
     if ($probe.ExitCode -ne 0) { throw "The installed app could not start in its default update mode ($($probe.ExitCode))." }
+
+    $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
+    $settings = New-ScheduledTaskSettingsSet -Disable
+    foreach ($name in $ownedTask, $foreignTask) {
+        $argument = if ($name -ceq $ownedTask) { '--scheduled-chatgpt-update' } else { '--ci-fixture' }
+        $action = New-ScheduledTaskAction -Execute $exe -Argument $argument
+        Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Principal $principal -Settings $settings | Out-Null
+        $createdTasks.Add($name)
+    }
 }
 finally {
-    $uninstaller = Get-ChildItem -LiteralPath $program -Filter 'unins*.exe' -File -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if ($uninstaller) {
-        $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
-        if ($remove.ExitCode -ne 0) { throw "Uninstaller exit code $($remove.ExitCode)." }
+    try {
+        $uninstaller = Get-ChildItem -LiteralPath $program -Filter 'unins*.exe' -File -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($uninstaller) {
+            $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+            if ($remove.ExitCode -ne 0) { throw "Uninstaller exit code $($remove.ExitCode)." }
+        }
+        if ($createdTasks.Count -eq 2) {
+            $remainingTasks = @(Get-ScheduledTask -TaskPath '\').TaskName
+            if ($ownedTask -in $remainingTasks) { throw 'Uninstall left the manager update task registered.' }
+            if ($foreignTask -notin $remainingTasks) { throw 'Uninstall removed an unrelated scheduled task.' }
+        }
+    }
+    finally {
+        foreach ($name in $createdTasks) {
+            Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -70,3 +102,4 @@ foreach ($entry in @($exe, $registration, $protocol, $shortcut)) {
     if (Test-Path -LiteralPath $entry) { throw "Uninstall left a registered installation entry: $entry" }
 }
 "Setup installed and removed the native $Architecture manager, Start shortcut and protocol."
+'Uninstall removed the manager schedule and preserved the unrelated task.'
