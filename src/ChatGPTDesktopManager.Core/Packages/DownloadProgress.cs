@@ -1,3 +1,6 @@
 namespace ChatGPTDesktopManager.Core.Packages;
 
-public sealed record DownloadProgress(long ReceivedBytes, long? TotalBytes, bool CanResume);
+public enum PackageDownloadPhase { Transferring, Verifying, Verified }
+
+public sealed record DownloadProgress(long ReceivedBytes, long? TotalBytes, bool CanResume,
+    PackageDownloadPhase Phase = PackageDownloadPhase.Transferring);

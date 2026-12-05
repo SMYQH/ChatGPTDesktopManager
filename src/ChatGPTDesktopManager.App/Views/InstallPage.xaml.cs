@@ -38,7 +38,10 @@ public sealed partial class InstallPage : Page
         OperationStatus.Text = Strings.Get(ViewModel.StatusKey);
         InstallButton.Content = Strings.Get(ViewModel.IsDownloadPaused ? "PackageResume.Content" : "PackageInstall.Content");
         StopButton.Content = Strings.Get(ViewModel.CanPauseDownload ? "PackagePause.Content" : "PackageCancel.Content");
-        PackageProgress.Visibility = ViewModel.StatusKey == "InstallWorking" ? Visibility.Visible : Visibility.Collapsed;
+        var indeterminate = ViewModel.StatusKey is "InstallVerifying" or "InstallDeploying";
+        PackageProgress.IsIndeterminate = indeterminate;
+        PackageProgress.Visibility = indeterminate || ViewModel.StatusKey == "InstallWorking"
+            ? Visibility.Visible : Visibility.Collapsed;
         Cleanup.IsEnabled = UninstallButton.IsEnabled = ViewModel.IsInstalled && !ViewModel.IsBusy;
     }
 

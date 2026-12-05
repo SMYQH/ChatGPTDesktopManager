@@ -20,7 +20,9 @@
   <data name="InstallChecking" xml:space="preserve"><value>Checking for a release…</value></data>
   <data name="InstallAvailable" xml:space="preserve"><value>An official release is available.</value></data>
   <data name="InstallNoRelease" xml:space="preserve"><value>No release is available for this device.</value></data>
-  <data name="InstallWorking" xml:space="preserve"><value>Downloading and verifying the package…</value></data>
+  <data name="InstallWorking" xml:space="preserve"><value>Downloading the package…</value></data>
+  <data name="InstallVerifying" xml:space="preserve"><value>Verifying the package…</value></data>
+  <data name="InstallDeploying" xml:space="preserve"><value>Installing the package with Windows…</value></data>
   <data name="InstallPaused" xml:space="preserve"><value>Download paused. Partial data is saved.</value></data>
   <data name="InstallTimeout" xml:space="preserve"><value>The request timed out. Try again.</value></data>
   <data name="InstallSourceUnreachable" xml:space="preserve"><value>Could not check the official ChatGPT download source. Check your connection and try again.</value></data>
@@ -59,7 +61,7 @@
   <data name="PackageResume.Content" xml:space="preserve"><value>Resume and install</value></data>
   <data name="PackagePause.Content" xml:space="preserve"><value>Pause download</value></data>
   <data name="PackageCancel.Content" xml:space="preserve"><value>Cancel</value></data>
-  <data name="PackageProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Download progress</value></data>
+  <data name="PackageProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Package progress</value></data>
   <data name="PackageCleanup.Content" xml:space="preserve"><value>Also remove local ChatGPT data</value></data>
   <data name="PackageUninstall.Content" xml:space="preserve"><value>Uninstall ChatGPT</value></data>
   <data name="PackageCleanupTitle" xml:space="preserve"><value>Remove ChatGPT and its local data?</value></data>

@@ -154,6 +154,12 @@ public sealed class InstallViewModel : ObservableObject
 
             CanPauseDownload = value.CanResume && value.ReceivedBytes > 0;
             Percent = value.TotalBytes is > 0 ? 100d * value.ReceivedBytes / value.TotalBytes.Value : 0;
+            StatusKey = value.Phase switch
+            {
+                PackageDownloadPhase.Verifying => "InstallVerifying",
+                PackageDownloadPhase.Verified => "InstallDeploying",
+                _ => "InstallWorking"
+            };
         });
         using var operation = await Task.Run(_acquireOperation, cancellationToken);
         var coordinator = await _createCoordinator(cancellationToken);

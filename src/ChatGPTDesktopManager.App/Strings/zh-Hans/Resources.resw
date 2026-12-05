@@ -20,7 +20,9 @@
   <data name="InstallChecking" xml:space="preserve"><value>正在检查版本…</value></data>
   <data name="InstallAvailable" xml:space="preserve"><value>有可用的官方版本。</value></data>
   <data name="InstallNoRelease" xml:space="preserve"><value>没有适用于本设备的版本。</value></data>
-  <data name="InstallWorking" xml:space="preserve"><value>正在下载并验证安装包…</value></data>
+  <data name="InstallWorking" xml:space="preserve"><value>正在下载安装包…</value></data>
+  <data name="InstallVerifying" xml:space="preserve"><value>正在验证安装包…</value></data>
+  <data name="InstallDeploying" xml:space="preserve"><value>Windows 正在安装应用…</value></data>
   <data name="InstallPaused" xml:space="preserve"><value>下载已暂停，已下载的数据已保存。</value></data>
   <data name="InstallTimeout" xml:space="preserve"><value>请求超时，请重试。</value></data>
   <data name="InstallSourceUnreachable" xml:space="preserve"><value>无法检查 ChatGPT 官方下载源。请检查网络连接后重试。</value></data>
@@ -59,7 +61,7 @@
   <data name="PackageResume.Content" xml:space="preserve"><value>继续下载并安装</value></data>
   <data name="PackagePause.Content" xml:space="preserve"><value>暂停下载</value></data>
   <data name="PackageCancel.Content" xml:space="preserve"><value>取消</value></data>
-  <data name="PackageProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>下载进度</value></data>
+  <data name="PackageProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>安装包操作进度</value></data>
   <data name="PackageCleanup.Content" xml:space="preserve"><value>同时删除 ChatGPT 本地数据</value></data>
   <data name="PackageUninstall.Content" xml:space="preserve"><value>卸载 ChatGPT</value></data>
   <data name="PackageCleanupTitle" xml:space="preserve"><value>卸载 ChatGPT 并删除本地数据？</value></data>

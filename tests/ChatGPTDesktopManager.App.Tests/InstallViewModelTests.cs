@@ -273,6 +273,44 @@ public sealed class InstallViewModelTests
         Assert.Equal("PackageCompleted", model.StatusKey);
     }
 
+    [Fact]
+    public async Task Verified_download_shows_installation_while_Windows_is_working()
+    {
+        var continueDeployment = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var packages = new PackageWorkflow(false)
+        {
+            WaitForFirstDownloadCancellation = false,
+            ContinueDeployment = continueDeployment.Task
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, "cache");
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator),
+            () => new MemoryStream(), new UninstallChatGpt(packages));
+        await model.CheckCommand.ExecuteAsync(null);
+        var installing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        model.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(InstallViewModel.StatusKey) && model.StatusKey == "InstallDeploying")
+                installing.TrySetResult();
+        };
+        var operation = model.InstallCommand.ExecuteAsync(null);
+        try
+        {
+            await installing.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.True(model.IsBusy);
+            Assert.False(model.CanPauseDownload);
+            Assert.False(packages.Deployed);
+        }
+        finally
+        {
+            continueDeployment.TrySetResult();
+            await operation;
+        }
+
+        Assert.True(packages.Deployed);
+        Assert.Equal("PackageCompleted", model.StatusKey);
+    }
+
     private sealed class PackageWorkflow(bool canResume) : IReleaseCatalog, IChatGptInstallation,
         IPackageDownloadService, IChatGptPackageInstaller
     {
@@ -287,6 +325,7 @@ public sealed class InstallViewModelTests
         public Exception? DownloadError { get; init; }
         public Exception? DeploymentError { get; init; }
         public PackageOperationStatus? DeploymentResult { get; init; }
+        public Task? ContinueDeployment { get; init; }
 
         public async Task DownloadAsync(PackageRelease release, string path, IProgress<DownloadProgress> progress,
             CancellationToken cancellationToken)
@@ -298,7 +337,7 @@ public sealed class InstallViewModelTests
                 progress.Report(new DownloadProgress(1024, release.Size, canResume));
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             }
-            progress.Report(new DownloadProgress(release.Size, release.Size, false));
+            progress.Report(new DownloadProgress(release.Size, release.Size, false, PackageDownloadPhase.Verified));
         }
 
         public Task<PackageRelease?> GetLatestAsync(PackageArchitecture architecture, CancellationToken cancellationToken) =>
@@ -310,20 +349,22 @@ public sealed class InstallViewModelTests
         public Task<Version?> GetInstalledVersionAsync(CancellationToken cancellationToken) =>
             Task.FromResult(InstalledVersion);
 
-        public Task<PackageOperationStatus> InstallAsync(string path, PackageRelease release,
+        public async Task<PackageOperationStatus> InstallAsync(string path, PackageRelease release,
             CancellationToken cancellationToken, Func<CancellationToken, Task<PackageOperationStatus?>>? checkDeployment)
         {
+            if (ContinueDeployment is not null)
+                await ContinueDeployment.WaitAsync(cancellationToken);
             if (DeploymentError is { } error)
-                return Task.FromException<PackageOperationStatus>(error);
+                throw error;
             if (DeploymentResult is { } result)
-                return Task.FromResult(result);
+                return result;
             if (InstalledOnDeployment is { } newer)
             {
                 InstalledVersion = newer;
-                return Task.FromResult(PackageOperationStatus.AlreadyCurrent);
+                return PackageOperationStatus.AlreadyCurrent;
             }
             Deployed = true;
-            return Task.FromResult(PackageOperationStatus.Completed);
+            return PackageOperationStatus.Completed;
         }
 
         public Task<PackageOperationStatus> UninstallAsync(bool removeAppData, CancellationToken cancellationToken) =>

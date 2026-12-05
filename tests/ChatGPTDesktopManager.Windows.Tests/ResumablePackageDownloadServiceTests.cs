@@ -266,7 +266,9 @@ public sealed class ResumablePackageDownloadServiceTests
 
             await downloader.DownloadAsync(release, Path.Combine(directory.FullName, "ChatGPT-x64.msix"), recorded, token);
 
-            Assert.Equal(new long[] { 0, checkpoint, size }, recorded.Values);
+            Assert.Equal(new long[] { 0, checkpoint, size, size }, recorded.Values);
+            Assert.Equal([PackageDownloadPhase.Transferring, PackageDownloadPhase.Transferring,
+                PackageDownloadPhase.Verifying, PackageDownloadPhase.Verified], recorded.Phases);
         }
         finally
         {
@@ -445,7 +447,12 @@ public sealed class ResumablePackageDownloadServiceTests
     private sealed class RecordedProgress : IProgress<DownloadProgress>
     {
         public List<long> Values { get; } = [];
-        public void Report(DownloadProgress value) => Values.Add(value.ReceivedBytes);
+        public List<PackageDownloadPhase> Phases { get; } = [];
+        public void Report(DownloadProgress value)
+        {
+            Values.Add(value.ReceivedBytes);
+            Phases.Add(value.Phase);
+        }
     }
 
     private sealed class FixedProgressClock : TimeProvider

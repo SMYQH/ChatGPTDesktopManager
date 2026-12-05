@@ -73,13 +73,14 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
 
         if (File.Exists(target))
         {
+            progress.Report(new DownloadProgress(release.Size, release.Size, false, PackageDownloadPhase.Verifying));
             var cached = await _verifier.VerifyAsync(target, release, cancellationToken).ConfigureAwait(false);
             if (!cached.IsValid)
                 throw new PackageVerificationException(cached.Failure);
 
             if (isManagedName)
                 PackageCacheRetention.ReuseVerifiedPackage(_root, target, prefix, release.Version);
-            progress.Report(new DownloadProgress(release.Size, release.Size, false));
+            progress.Report(new DownloadProgress(release.Size, release.Size, false, PackageDownloadPhase.Verified));
             return;
         }
 
@@ -143,6 +144,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 await CopyBodyAsync(body, file, offset, release.Size, resumable, progress, cancellationToken).ConfigureAwait(false);
             }
 
+            progress.Report(new DownloadProgress(release.Size, release.Size, resumable, PackageDownloadPhase.Verifying));
             var result = await _verifier.VerifyAsync(partial, release, cancellationToken).ConfigureAwait(false);
             if (!result.IsValid)
                 throw new PackageVerificationException(result.Failure);
@@ -153,7 +155,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 File.Delete(metadata);
             if (isManagedName)
                 PackageCacheRetention.RememberVerifiedPackage(_root, target, prefix, release.Version);
-            progress.Report(new DownloadProgress(release.Size, release.Size, false));
+            progress.Report(new DownloadProgress(release.Size, release.Size, false, PackageDownloadPhase.Verified));
         }
         catch (Exception error) when (!ownsMetadata
             || error is InvalidDataException or PackageVerificationException or PackageRevisionChangedException)
