@@ -5,6 +5,8 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 
 public sealed class SafeThemeArchiveImporterTests
 {
+    private const int MiB = 1024 * 1024;
+
     [Fact]
     public async Task Supports_a_valid_plain_theme()
     {
@@ -56,15 +58,72 @@ public sealed class SafeThemeArchiveImporterTests
         }
     }
 
-    private static MemoryStream Archive((string Path, string Data)[] items)
+    [Fact]
+    public async Task Refuses_excessive_entry_compression()
+    {
+        var items = new[] { ("manifest.json", Manifest(1) + new string(' ', 30_000)) };
+        using var stored = Archive(items, CompressionLevel.NoCompression);
+        using var compressed = Archive(items, CompressionLevel.Optimal);
+        var importer = new SafeThemeArchiveImporter();
+        var token = TestContext.Current.CancellationToken;
+
+        Assert.Equal("sample", (await importer.ImportAsync(stored, token)).Manifest.Id);
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => importer.ImportAsync(compressed, token));
+        Assert.Equal("Invalid theme archive entry.", error.Message);
+    }
+
+    [Theory]
+    [InlineData(1, 10 * MiB + 1, CompressionLevel.NoCompression)]
+    [InlineData(7, 10 * MiB, CompressionLevel.Fastest)]
+    public async Task Refuses_entries_over_the_individual_or_total_expanded_size_limit(
+        int imageCount, int bytesPerImage, CompressionLevel compression)
+    {
+        using var archive = ArchiveWithImageEntries(imageCount, bytesPerImage, compression);
+        Assert.True(archive.Length <= 32 * MiB);
+        using (var zip = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            Assert.All(zip.Entries, entry =>
+                Assert.True(entry.Length <= 200 * entry.CompressedLength));
+        }
+        archive.Position = 0;
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new SafeThemeArchiveImporter().ImportAsync(archive, TestContext.Current.CancellationToken));
+        Assert.Equal("Invalid theme archive entry.", error.Message);
+    }
+
+    private static MemoryStream Archive((string Path, string Data)[] items,
+        CompressionLevel compression = CompressionLevel.Optimal)
     {
         var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
             foreach (var item in items)
             {
-                using var writer = new StreamWriter(zip.CreateEntry(item.Path).Open());
+                using var writer = new StreamWriter(zip.CreateEntry(item.Path, compression).Open());
                 writer.Write(item.Data);
+            }
+        }
+        stream.Position = 0;
+        return stream;
+    }
+
+    private static MemoryStream ArchiveWithImageEntries(int imageCount, int bytesPerImage, CompressionLevel compression)
+    {
+        var stream = new MemoryStream();
+        var block = new byte[16 * 1024];
+        new Random(0).NextBytes(block);
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                writer.Write(Manifest(1, "assets/wallpaper-0.png"));
+
+            for (var index = 0; index < imageCount; index++)
+            {
+                using var entry = zip.CreateEntry($"assets/wallpaper-{index}.png", compression).Open();
+                for (var remaining = bytesPerImage; remaining > 0; remaining -= block.Length)
+                    entry.Write(block, 0, Math.Min(block.Length, remaining));
             }
         }
         stream.Position = 0;

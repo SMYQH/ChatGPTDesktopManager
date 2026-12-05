@@ -50,7 +50,7 @@
 - IThemeArchiveImporter.ImportAsync(Stream archive, CancellationToken cancellationToken) : Task<ValidatedTheme>。
 - ValidatedTheme 只能由完整校验后的 manifest、CSS 和资产组成。
 
-- [ ] **步骤 1：** 写测试：拒绝绝对路径、.. 路径、重复目标路径、超大压缩比、单文件/总解压体积超限、未知 schema、缺失资产和非法图片。
+- [x] **步骤 1：** 写测试：拒绝绝对路径、.. 路径、重复目标路径、超大压缩比、单文件/总解压体积超限、未知 schema、缺失资产和非法图片。
 - [ ] **步骤 2：** 运行 Core.Tests 与 Windows.Tests，确认导入测试失败。
 - [ ] **步骤 3：** 定义新 schema；采用上面列明的初始安全上限。解包到隔离临时目录；验证路径、文件数、总字节、图片格式和引用完整性。新 schema 不承诺旧主题包兼容。
 - [ ] **步骤 4：** 测试 CSS allowlist；拒绝 @import、外部 URL、脚本表达式和危险属性；只允许针对当前 renderer 重新核验过的注册组件；拒绝时不写入主题库。
@@ -160,6 +160,8 @@
 ## Implementation checkpoint
 
 The theme guide documents the manifest, allowed CSS and file limits. Both ZIP commands in the guide produced archives that imported and reloaded through the Windows theme library. The wallpaper example decoded a preview. All 21 focused manifest, archive and decoder tests passed. [Theme format and examples](../../THEMES.md)
+
+Archive tests now exercise the 200:1 per-entry compression ratio, the 10 MiB entry size limit, and the 64 MiB total expanded size limit. The expanded size cases are within the compressed archive and compression ratio limits.
 
 An isolated x64 WinUI walkthrough used a test file picker, a temporary theme library, and a simulated renderer. The empty library, corrupt ZIP, truncated PNG, and damaged saved theme showed their expected localized states. Valid portrait and landscape PNGs rendered in the preview, and selecting a CSS-only theme cleared it. Import and preview left the renderer idle. With the renderer unavailable, Apply stayed disabled.
 
