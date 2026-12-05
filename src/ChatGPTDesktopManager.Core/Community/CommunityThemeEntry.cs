@@ -17,7 +17,7 @@ public sealed partial record CommunityThemeEntry(string Id, string VersionId, st
             || !Sha256.All(Uri.IsHexDigit) || Size is < 22 or > 32 * 1024 * 1024
             || downloadRoot.Scheme != "https" || !downloadRoot.IsDefaultPort || downloadRoot.UserInfo.Length > 0
             || downloadRoot.Query.Length > 0 || downloadRoot.Fragment.Length > 0 || !downloadRoot.AbsolutePath.EndsWith('/')
-            || !DownloadUri.IsAbsoluteUri
+            || DownloadUri is not { IsAbsoluteUri: true }
             || DownloadUri.AbsoluteUri != new Uri(downloadRoot, VersionId + ".zip").AbsoluteUri)
             throw new InvalidDataException("The community theme metadata is not trusted.");
     }

@@ -4,6 +4,7 @@ using ChatGPTDesktopManager.App.Services;
 using ChatGPTDesktopManager.App.ViewModels;
 using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Core.Appearance;
+using ChatGPTDesktopManager.Core.Community;
 using ChatGPTDesktopManager.Windows.Appearance;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -15,16 +16,22 @@ namespace ChatGPTDesktopManager.App.Views;
 public sealed partial class AppearancePage : Page
 {
     private readonly ThemeFilePicker _picker;
+    private readonly CommunityThemesPage? _community;
     private CancellationTokenSource? _preview;
     private bool _pickerOpen;
     private bool _loadedOnce;
     private bool _dialogOpen;
 
-    public AppearancePage(AppearanceViewModel viewModel, ThemeFilePicker picker)
+    public AppearancePage(AppearanceViewModel viewModel, ThemeFilePicker picker, CommunityThemesViewModel? community = null)
     {
         ViewModel = viewModel;
         _picker = picker;
         InitializeComponent();
+        if (community is not null)
+        {
+            _community = new CommunityThemesPage(community, ConfirmCommunityImportAsync);
+            Layout.Children.Add(_community);
+        }
         AutomationProperties.SetName(ThemeList, Strings.Get("ThemeLibraryLabel.Text"));
         AutomationProperties.SetName(WallpaperPreview, Strings.Get("ThemePreviewLabel"));
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -38,6 +45,11 @@ public sealed partial class AppearancePage : Page
     }
 
     public AppearanceViewModel ViewModel { get; }
+
+    internal bool HasCommunitySource => _community is not null;
+
+    internal Task OpenCommunityThemeAsync(string versionId) =>
+        _community?.OpenVersionAsync(versionId) ?? Task.CompletedTask;
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -76,7 +88,7 @@ public sealed partial class AppearancePage : Page
         finally
         {
             _pickerOpen = false;
-            ArchiveButton.IsEnabled = WallpaperButton.IsEnabled = !ViewModel.IsBusy;
+            RefreshImportAvailability();
         }
     }
 
@@ -129,7 +141,7 @@ public sealed partial class AppearancePage : Page
 
     private async void OnStartSession(object sender, RoutedEventArgs e)
     {
-        if (await ConfirmAsync("ThemeConsentTitle", "ThemeConsentMessage", "ThemeStart.Content"))
+        if (await ConfirmAsync("ThemeConsentTitle", Strings.Get("ThemeConsentMessage"), "ThemeStart.Content"))
             await ViewModel.StartSessionAsync(consent: true);
     }
 
@@ -141,21 +153,25 @@ public sealed partial class AppearancePage : Page
 
     public async Task ConfirmRestoreAsync(XamlRoot? owner = null)
     {
-        if (await ConfirmAsync("ThemeRestoreTitle", "ThemeRestoreMessage", "ThemeRestoreConfirm", owner))
+        if (await ConfirmAsync("ThemeRestoreTitle", Strings.Get("ThemeRestoreMessage"), "ThemeRestoreConfirm", owner))
             await ViewModel.RestoreAsync();
     }
+
+    private Task<bool> ConfirmCommunityImportAsync(CommunityThemeEntry entry) => ConfirmAsync(
+        "CommunityConfirmTitle", string.Format(System.Globalization.CultureInfo.CurrentCulture,
+            Strings.Get("CommunityConfirmMessage"), entry.Name, entry.VersionId), "CommunityImport.Content");
 
     private async Task<bool> ConfirmAsync(string title, string content, string primary, XamlRoot? owner = null)
     {
         var root = owner ?? XamlRoot;
-        if (root is null || _dialogOpen || ViewModel.IsBusy)
+        if (root is null || _dialogOpen || _pickerOpen || ViewModel.IsBusy)
             return false;
 
         var dialog = new ContentDialog
         {
             XamlRoot = root,
             Title = Strings.Get(title),
-            Content = new TextBlock { Text = Strings.Get(content), TextWrapping = TextWrapping.Wrap },
+            Content = new TextBlock { Text = content, TextWrapping = TextWrapping.Wrap },
             PrimaryButtonText = Strings.Get(primary),
             CloseButtonText = Strings.Get("ThemeCancel"),
             DefaultButton = ContentDialogButton.Close
@@ -191,6 +207,13 @@ public sealed partial class AppearancePage : Page
         ResumeButton.IsEnabled = available && open && ViewModel.SessionState == ThemeApplicationState.Paused;
         RestoreButton.IsEnabled = available && risk;
         PortWarning.Visibility = risk ? Visibility.Visible : Visibility.Collapsed;
-        ArchiveButton.IsEnabled = WallpaperButton.IsEnabled = !_pickerOpen && !ViewModel.IsBusy;
+        RefreshImportAvailability();
+    }
+
+    private void RefreshImportAvailability()
+    {
+        var available = !_pickerOpen && !ViewModel.IsBusy;
+        ArchiveButton.IsEnabled = WallpaperButton.IsEnabled = available;
+        _community?.SetAppearanceAvailable(available);
     }
 }

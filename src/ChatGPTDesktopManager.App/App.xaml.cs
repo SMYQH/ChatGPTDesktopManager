@@ -68,7 +68,7 @@ public partial class App : Microsoft.UI.Xaml.Application
         });
     }
 
-    private void HandleActivation(AppActivationArguments? activation)
+    private async void HandleActivation(AppActivationArguments? activation)
     {
         if (activation?.Kind == ExtendedActivationKind.AppNotification)
         {
@@ -76,14 +76,15 @@ public partial class App : Microsoft.UI.Xaml.Application
             return;
         }
 
-        if (activation?.Kind == ExtendedActivationKind.Protocol
-            && activation.Data is IProtocolActivatedEventArgs protocol
-            && ChatGPTDesktopManager.Windows.Community.CommunityUriActivationHandler.ReadVersionId(protocol.Uri.OriginalString) is not null)
-        {
-            _window?.OpenThemeLink();
-        }
-
         _window?.Activate();
+        if (_window is { } window
+            && activation?.Kind == ExtendedActivationKind.Protocol
+            && activation.Data is IProtocolActivatedEventArgs protocol
+            && ChatGPTDesktopManager.Windows.Community.CommunityUriActivationHandler.ReadVersionId(protocol.Uri.OriginalString)
+                is { } versionId)
+        {
+            await window.OpenThemeLinkAsync(versionId);
+        }
     }
 
     private void RegisterForNotifications(MainWindow window)

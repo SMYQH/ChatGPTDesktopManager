@@ -87,7 +87,7 @@ public sealed partial class MainWindow : Window
         ];
     }
 
-    public void OpenThemeLink() => _shell.OpenThemeLink();
+    public Task OpenThemeLinkAsync(string versionId) => _shell.OpenThemeLinkAsync(versionId);
 
     public void OpenUpdates()
     {

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl x:Class="ChatGPTDesktopManager.App.Views.CommunityThemesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Padding="16" CornerRadius="8" BorderThickness="1"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+        <StackPanel Spacing="12">
+            <TextBlock x:Uid="CommunityThemes" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <ListView x:Name="CommunityList" MaxHeight="260" DisplayMemberPath="Name"
+                      ItemsSource="{x:Bind ViewModel.Entries, Mode=OneWay}"
+                      SelectedItem="{x:Bind ViewModel.Selected, Mode=TwoWay}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="LoadButton" x:Uid="CommunityLoad" Click="OnLoad" />
+                <Button x:Name="ImportButton" x:Uid="CommunityImport" Click="OnImport" />
+                <Button x:Name="CancelButton" x:Uid="CommunityCancel" Click="OnCancel" />
+            </StackPanel>
+            <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+    </Border>
+</UserControl>

@@ -25,13 +25,15 @@ public sealed class CommunityThemeDownloadService(
     {
         var result = await catalog.GetAsync(cancellationToken).ConfigureAwait(false);
         var remaining = result.ExpiresAt - clock.GetUtcNow();
-        if (remaining <= TimeSpan.Zero || remaining > TimeSpan.FromDays(7) || result.Entries.Count > 500)
+        if (remaining <= TimeSpan.Zero || remaining > TimeSpan.FromDays(7) || result.Entries is not { Count: <= 500 })
             throw new InvalidDataException("The community catalog is stale or exceeds its limits.");
 
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var versions = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in result.Entries)
         {
+            if (entry is null)
+                throw new InvalidDataException("The community catalog contains an empty entry.");
             entry.Validate(source, downloadRoot);
             if (!ids.Add(entry.Id) || !versions.Add(entry.VersionId))
                 throw new InvalidDataException("The community catalog contains duplicate themes.");
@@ -39,15 +41,17 @@ public sealed class CommunityThemeDownloadService(
         return result.Entries;
     }
 
-    public async Task<ValidatedTheme> DownloadAndValidateAsync(string versionId, bool confirmed,
+    public async Task<ValidatedTheme> DownloadAndValidateAsync(CommunityThemeEntry selected, bool confirmed,
         CancellationToken cancellationToken)
     {
-        if (!confirmed || !CommunityThemeEntry.IsVersionId(versionId))
+        if (!confirmed || !CommunityThemeEntry.IsVersionId(selected.VersionId))
             throw new InvalidOperationException("A selected catalog version and user confirmation are required.");
 
         var entries = await ListAsync(cancellationToken).ConfigureAwait(false);
-        var entry = entries.SingleOrDefault(item => item.VersionId == versionId)
-            ?? throw new InvalidDataException("The selected version is no longer in the catalog.");
+        var entry = entries.SingleOrDefault(item => item.VersionId == selected.VersionId);
+        if (entry is null || entry != selected)
+            throw new InvalidDataException("The selected community version has changed or is unavailable.");
+        cancellationToken.ThrowIfCancellationRequested();
         await using var package = await transport.OpenAsync(entry.DownloadUri, cancellationToken).ConfigureAwait(false);
         var bytes = new byte[checked((int)entry.Size + 1)];
         var read = await package.ReadAtLeastAsync(bytes, bytes.Length, false, cancellationToken).ConfigureAwait(false);
@@ -59,6 +63,7 @@ public sealed class CommunityThemeDownloadService(
         var theme = await importer.ImportAsync(archive, cancellationToken).ConfigureAwait(false);
         if (theme.Manifest.Id != entry.Id)
             throw new InvalidDataException("The theme identity differs from the catalog.");
+        cancellationToken.ThrowIfCancellationRequested();
         await store.SaveAsync(theme, cancellationToken).ConfigureAwait(false);
         return theme;
     }

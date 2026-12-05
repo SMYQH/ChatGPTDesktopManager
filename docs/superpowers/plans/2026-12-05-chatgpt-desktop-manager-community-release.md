@@ -67,11 +67,13 @@
 - 服务先验证来源、版本和完整包哈希，再调用 Appearance 模块的 IThemeArchiveImporter。
 - 下载成功不等于应用主题；用户仍须在本地预览后单独确认应用。
 
-- [ ] **步骤 1：** 写测试：hash 不符、重定向到外域、大小超限、catalog 过期或主题 schema 不兼容均拒绝；无失败包进入主题库。
-- [ ] **步骤 2：** 运行 Application.Tests，确认失败。
-- [ ] **步骤 3：** 实现版本 ID 激活、原生确认、下载、固定 host 校验、摘要比对和安全导入委托；拒绝重定向；社区模块不持有 CDP 接口。
-- [ ] **步骤 4：** 覆盖成功预览、下载取消、catalog 不可用和恶意压缩包；测试全过。
-- [ ] **步骤 5：** 提交社区列表和下载流程。
+- [x] **步骤 1：** 写测试：hash 不符、重定向到外域、大小超限、catalog 过期或主题 schema 不兼容均拒绝；无失败包进入主题库。
+- [x] **步骤 2：** 运行 Application.Tests，确认失败。
+- [x] **步骤 3：** 实现版本 ID 激活、原生确认、下载、固定 host 校验、摘要比对和安全导入委托；拒绝重定向；社区模块不持有 CDP 接口。
+- [x] **步骤 4：** 覆盖成功预览、下载取消、catalog 不可用和恶意压缩包；测试全过。
+- [x] **步骤 5：** 提交社区列表和下载流程。
+
+An isolated x64 WinUI test used an in-memory catalog and package transport with the production archive importer and local theme store. It exercised version selection, the confirmation dialog, cancellation, wallpaper preview, and rejection of an archive containing an undeclared entry. Packaged URI activation and a live approved catalog still require validation.
 
 ### 任务 3：防止本机旧项目进入 GitHub 与发行包
 

@@ -144,4 +144,20 @@
   <data name="TrayOpen" xml:space="preserve"><value>打开管理器</value></data>
   <data name="TrayExit" xml:space="preserve"><value>退出</value></data>
   <data name="ThemeConnectionLost" xml:space="preserve"><value>ChatGPT 页面已更改或关闭。请先恢复官方外观，再启动新的会话。</value></data>
+  <data name="CommunityThemes.Text" xml:space="preserve"><value>社区主题</value></data>
+  <data name="CommunityLoad.Content" xml:space="preserve"><value>加载目录</value></data>
+  <data name="CommunityImport.Content" xml:space="preserve"><value>导入主题</value></data>
+  <data name="CommunityCancel.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="CommunityLoadPrompt" xml:space="preserve"><value>加载目录以浏览已审核的主题。</value></data>
+  <data name="CommunityLoading" xml:space="preserve"><value>正在加载社区主题…</value></data>
+  <data name="CommunityChoose" xml:space="preserve"><value>选择要导入本地主题库的主题。</value></data>
+  <data name="CommunityEmpty" xml:space="preserve"><value>目录中没有主题。</value></data>
+  <data name="CommunityVersionMissing" xml:space="preserve"><value>链接中的主题版本不可用。</value></data>
+  <data name="CommunityCatalogUnavailable" xml:space="preserve"><value>无法加载社区主题目录。请重试。</value></data>
+  <data name="CommunityConfirmTitle" xml:space="preserve"><value>要导入社区主题吗？</value></data>
+  <data name="CommunityConfirmMessage" xml:space="preserve"><value>下载 {0}（{1}）并保存到本地主题库以供预览。</value></data>
+  <data name="CommunityDownloading" xml:space="preserve"><value>正在下载并验证主题…</value></data>
+  <data name="CommunityCanceled" xml:space="preserve"><value>社区主题操作已取消。</value></data>
+  <data name="CommunityImported" xml:space="preserve"><value>主题已导入并在本地主题库中选中。</value></data>
+  <data name="CommunityImportFailed" xml:space="preserve"><value>无法导入主题。请重新加载目录后重试。</value></data>
 </root>

@@ -19,7 +19,7 @@ public static class CommunityUriActivationHandler
     }
 }
 
-public sealed class CommunityThemeEndpoint(Uri catalogUri) : ICommunityThemeCatalog, ICommunityThemeTransport
+public sealed class CommunityThemeEndpoint : ICommunityThemeCatalog, ICommunityThemeTransport
 {
     private const int MaximumCatalogSize = 256 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -31,10 +31,20 @@ public sealed class CommunityThemeEndpoint(Uri catalogUri) : ICommunityThemeCata
     {
         Timeout = TimeSpan.FromSeconds(30)
     };
+    private readonly Uri _catalogUri;
+    private readonly HttpClient _http;
+
+    public CommunityThemeEndpoint(Uri catalogUri) : this(catalogUri, Http) { }
+
+    internal CommunityThemeEndpoint(Uri catalogUri, HttpClient http)
+    {
+        _catalogUri = catalogUri;
+        _http = http;
+    }
 
     public async Task<CommunityCatalog> GetAsync(CancellationToken cancellationToken)
     {
-        await using var input = await OpenAsync(catalogUri, cancellationToken).ConfigureAwait(false);
+        await using var input = await OpenAsync(_catalogUri, cancellationToken).ConfigureAwait(false);
         var bytes = new byte[MaximumCatalogSize + 1];
         var read = await input.ReadAtLeastAsync(bytes, bytes.Length, false, cancellationToken).ConfigureAwait(false);
         if (read == bytes.Length)
@@ -45,17 +55,17 @@ public sealed class CommunityThemeEndpoint(Uri catalogUri) : ICommunityThemeCata
 
     public async Task<Stream> OpenAsync(Uri fixedPackageUri, CancellationToken cancellationToken)
     {
-        if (fixedPackageUri.Scheme != "https" || fixedPackageUri.Authority != catalogUri.Authority
+        if (fixedPackageUri.Scheme != "https" || fixedPackageUri.Authority != _catalogUri.Authority
             || fixedPackageUri.UserInfo.Length > 0 || !fixedPackageUri.IsDefaultPort)
             throw new InvalidDataException("Unexpected community endpoint.");
 
         // Buffering is bounded by the independent limit even when the server omits Content-Length.
-        using var response = await Http.GetAsync(fixedPackageUri, HttpCompletionOption.ResponseHeadersRead,
+        using var response = await _http.GetAsync(fixedPackageUri, HttpCompletionOption.ResponseHeadersRead,
             cancellationToken).ConfigureAwait(false);
         if (response.StatusCode != HttpStatusCode.OK)
             throw new HttpRequestException("The community endpoint did not return an authorized response.");
 
-        var limit = fixedPackageUri == catalogUri ? MaximumCatalogSize : 32 * 1024 * 1024;
+        var limit = fixedPackageUri == _catalogUri ? MaximumCatalogSize : 32 * 1024 * 1024;
         if (response.Content.Headers.ContentLength > limit)
             throw new InvalidDataException("The community endpoint exceeded the response limit.");
 

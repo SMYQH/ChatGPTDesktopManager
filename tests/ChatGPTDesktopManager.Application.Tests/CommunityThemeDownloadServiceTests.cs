@@ -12,10 +12,17 @@ public sealed class CommunityThemeDownloadServiceTests
     [InlineData("valid")]
     [InlineData("hash")]
     [InlineData("size")]
+    [InlineData("oversize")]
     [InlineData("host")]
     [InlineData("schema")]
     [InlineData("duplicate")]
     [InlineData("stale")]
+    [InlineData("null-entries")]
+    [InlineData("null-entry")]
+    [InlineData("null-uri")]
+    [InlineData("changed-version")]
+    [InlineData("missing-version")]
+    [InlineData("cancel-download")]
     [InlineData("no-confirmation")]
     public async Task CommitsOnlyConfirmedReviewedPackages(string scenario)
     {
@@ -25,32 +32,64 @@ public sealed class CommunityThemeDownloadServiceTests
         var file = new byte[24];
         var digest = scenario == "hash" ? new string('A', 64) : Convert.ToHexString(SHA256.HashData(file));
         var entry = new CommunityThemeEntry("theme", "ver_1", "Theme", "test",
-            new Uri(catalogUrl, "ver_1.zip"), digest, scenario == "size" ? file.Length - 1 : file.Length,
+            new Uri(catalogUrl, "ver_1.zip"), digest, file.Length,
             true, scenario == "schema" ? 2 : 1);
+        entry = scenario switch
+        {
+            "size" => entry with { Size = file.Length - 1 },
+            "oversize" => entry with { Size = 32 * 1024 * 1024 + 1 },
+            _ => entry
+        };
         var expiration = DateTimeOffset.UtcNow.AddHours(scenario == "stale" ? -1 : 1);
-        var transport = new Fixture(new CommunityCatalog(expiration, scenario == "duplicate" ? [entry, entry] : [entry]), file);
+        IReadOnlyList<CommunityThemeEntry> entries = scenario switch
+        {
+            "duplicate" => [entry, entry],
+            "null-entries" => null!,
+            "null-entry" => [null!],
+            "null-uri" => [entry with { DownloadUri = null! }],
+            "changed-version" => [entry with { Name = "Changed Theme" }],
+            "missing-version" => [],
+            _ => [entry]
+        };
+        var transport = new Fixture(new CommunityCatalog(expiration, entries), file, scenario == "cancel-download");
         var service = new CommunityThemeDownloadService("test", origin, transport, transport, transport, transport, TimeProvider.System);
 
         if (scenario == "valid")
         {
-            Assert.Equal("theme", (await service.DownloadAndValidateAsync("ver_1", true, token)).Manifest.Id);
+            Assert.Equal("theme", (await service.DownloadAndValidateAsync(entry, true, token)).Manifest.Id);
             Assert.Equal(1, transport.Writes);
             return;
         }
 
         if (scenario == "no-confirmation")
-            await Assert.ThrowsAsync<InvalidOperationException>(() => service.DownloadAndValidateAsync("ver_1", false, token));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.DownloadAndValidateAsync(entry, false, token));
+        else if (scenario == "cancel-download")
+        {
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var download = service.DownloadAndValidateAsync(entry, true, cancellation.Token);
+            await transport.Opened.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            await cancellation.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download);
+        }
         else
-            await Assert.ThrowsAsync<InvalidDataException>(() => service.DownloadAndValidateAsync("ver_1", true, token));
+            await Assert.ThrowsAsync<InvalidDataException>(() => service.DownloadAndValidateAsync(entry, true, token));
         Assert.Equal(0, transport.Writes);
+        Assert.Equal(scenario is "hash" or "size" or "cancel-download", transport.Opened.Task.IsCompleted);
     }
 
-    private sealed class Fixture(CommunityCatalog catalog, byte[] file) :
+    private sealed class Fixture(CommunityCatalog catalog, byte[] file, bool blockDownload) :
         ICommunityThemeCatalog, ICommunityThemeTransport, IThemeArchiveImporter, IThemeStore
     {
         public int Writes { get; private set; }
+        public TaskCompletionSource Opened { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<CommunityCatalog> GetAsync(CancellationToken token) => Task.FromResult(catalog);
-        public Task<Stream> OpenAsync(Uri uri, CancellationToken token) => Task.FromResult<Stream>(new MemoryStream(file));
+        public async Task<Stream> OpenAsync(Uri uri, CancellationToken token)
+        {
+            Opened.SetResult();
+            if (blockDownload)
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return new MemoryStream(file);
+        }
         public Task<ValidatedTheme> ImportAsync(Stream archive, CancellationToken token) =>
             Task.FromResult(new ValidatedTheme(new(1, "theme", "Theme", "", null), ReadOnlyMemory<byte>.Empty));
         public Task<ValidatedTheme> ImportWallpaperAsync(Stream image, string name, CancellationToken token) =>

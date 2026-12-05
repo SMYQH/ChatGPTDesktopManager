@@ -144,4 +144,20 @@
   <data name="TrayOpen" xml:space="preserve"><value>Open manager</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Exit</value></data>
   <data name="ThemeConnectionLost" xml:space="preserve"><value>The ChatGPT page changed or closed. Restore the official appearance before starting another session.</value></data>
+  <data name="CommunityThemes.Text" xml:space="preserve"><value>Community themes</value></data>
+  <data name="CommunityLoad.Content" xml:space="preserve"><value>Load catalog</value></data>
+  <data name="CommunityImport.Content" xml:space="preserve"><value>Import theme</value></data>
+  <data name="CommunityCancel.Content" xml:space="preserve"><value>Cancel</value></data>
+  <data name="CommunityLoadPrompt" xml:space="preserve"><value>Load the catalog to browse reviewed themes.</value></data>
+  <data name="CommunityLoading" xml:space="preserve"><value>Loading community themes…</value></data>
+  <data name="CommunityChoose" xml:space="preserve"><value>Select a theme to import into your library.</value></data>
+  <data name="CommunityEmpty" xml:space="preserve"><value>The catalog has no themes.</value></data>
+  <data name="CommunityVersionMissing" xml:space="preserve"><value>The linked theme version is unavailable.</value></data>
+  <data name="CommunityCatalogUnavailable" xml:space="preserve"><value>The community catalog is unavailable. Try loading it again.</value></data>
+  <data name="CommunityConfirmTitle" xml:space="preserve"><value>Import community theme?</value></data>
+  <data name="CommunityConfirmMessage" xml:space="preserve"><value>Download {0} ({1}) and save it to your local library for preview.</value></data>
+  <data name="CommunityDownloading" xml:space="preserve"><value>Downloading and validating the theme…</value></data>
+  <data name="CommunityCanceled" xml:space="preserve"><value>Community theme operation canceled.</value></data>
+  <data name="CommunityImported" xml:space="preserve"><value>Theme imported and selected in your local library.</value></data>
+  <data name="CommunityImportFailed" xml:space="preserve"><value>Could not import the theme. Reload the catalog before trying again.</value></data>
 </root>

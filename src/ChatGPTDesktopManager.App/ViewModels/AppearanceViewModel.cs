@@ -164,6 +164,22 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         }
     }
 
+    internal async Task ImportCommunityThemeAsync(Func<CancellationToken, Task<ValidatedTheme>> import,
+        CancellationToken cancellationToken)
+    {
+        IsBusy = true;
+        try
+        {
+            var theme = await import(cancellationToken);
+            await LoadThemesAsync(theme.Manifest.Id, CancellationToken.None);
+            StatusKey = "ThemeImported";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     private async Task LoadThemesAsync(string? selectedId, CancellationToken cancellationToken)
     {
         var themes = await library.ListAsync(cancellationToken);

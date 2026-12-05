@@ -87,25 +87,33 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             ? appearance.ConfirmRestoreAsync(XamlRoot) : Task.CompletedTask;
     }
 
-    public void OpenThemeLink()
+    public Task OpenThemeLinkAsync(string versionId)
     {
-        Navigation.SelectedItem = Navigation.MenuItems[(int)ShellSection.Appearance];
-        _protocolNotice.IsOpen = true;
+        Select(ShellSection.Appearance);
+        var appearance = (AppearancePage)GetOrCreateSection(ShellSection.Appearance);
+        _protocolNotice.IsOpen = !appearance.HasCommunitySource;
+        return appearance.OpenCommunityThemeAsync(versionId);
     }
 
     public void Navigate(ShellSection destination)
     {
         _header.Text = Strings.Get(destination.ToString());
-        if (!_pages.TryGetValue(destination, out var page))
-        {
-            page = CreateSection(destination);
-            _pages.Add(destination, page);
-        }
+        var page = GetOrCreateSection(destination);
 
         if (Body.Children.Count > 3)
             Body.Children.RemoveAt(3);
         Body.Children.Add(page);
         BodyScroll.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    private UIElement GetOrCreateSection(ShellSection section)
+    {
+        if (_pages.TryGetValue(section, out var page))
+            return page;
+
+        page = CreateSection(section);
+        _pages.Add(section, page);
+        return page;
     }
 
     private void OnSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -150,7 +158,8 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "ChatGPTDesktopManager", "Themes");
             var importer = new SafeThemeArchiveImporter();
-            var library = new ThemeLibrary(importer, new LocalThemeStore(directory, importer));
+            var store = new LocalThemeStore(directory, importer);
+            var library = new ThemeLibrary(importer, store);
             _renderer ??= new WindowsChatGptRendererSession(AppDataDirectory);
             var session = new ThemeApplicationService(_renderer);
             var model = new AppearanceViewModel(library, session, AppActivityLog.Log);
@@ -165,7 +174,9 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                     _themeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
                 ThemeRiskChanged?.Invoke(_themeNotice.IsOpen);
             };
-            return new AppearancePage(model, new ThemeFilePicker(_windowId));
+            var source = CommunityThemeSource.Approved?.CreateService(importer, store);
+            var community = source is null ? null : new CommunityThemesViewModel(source, model);
+            return new AppearancePage(model, new ThemeFilePicker(_windowId), community);
         }
 
         if (section == ShellSection.Settings)
