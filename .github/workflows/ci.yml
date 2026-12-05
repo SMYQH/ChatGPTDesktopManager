@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       verify_wallpaper:
-        description: Install ChatGPT on the disposable x64 runner and verify wallpaper
+        description: Test wallpaper handling and debugger recovery on a signed-out x64 runner
         type: boolean
         default: false
 

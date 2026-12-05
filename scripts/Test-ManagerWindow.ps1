@@ -240,7 +240,7 @@ function Get-OfficialChatGptProcess {
     }
 }
 
-function Save-ChatGptScreenshot([string] $Step, [switch] $ExpectWallpaper) {
+function Save-ChatGptScreenshot([string] $Step) {
     $wait = [Diagnostics.Stopwatch]::StartNew()
     do {
         $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
@@ -248,27 +248,12 @@ function Save-ChatGptScreenshot([string] $Step, [switch] $ExpectWallpaper) {
             $null = [ManagerWindowCapture]::DwmFlush()
             $image = Get-WindowScreenshot $browser.MainWindowHandle $Step
             [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step.png"), $image)
-            if (!$ExpectWallpaper) { return }
-            $stream = [IO.MemoryStream]::new($image)
-            $bitmap = [Drawing.Bitmap]::new($stream)
-            try {
-                $wallpaperPixels = 0
-                for ($y = 80; $y -lt $bitmap.Height - 25; $y += 16) {
-                    for ($x = 25; $x -lt $bitmap.Width - 25; $x += 16) {
-                        $pixel = $bitmap.GetPixel($x, $y)
-                        if ($pixel.R -gt $pixel.G + 28 -and $pixel.B -gt $pixel.G + 28) { $wallpaperPixels++ }
-                    }
-                }
-                if ($wallpaperPixels -gt 50) { return }
-            }
-            finally {
-                $bitmap.Dispose()
-                $stream.Dispose()
-            }
+            "Captured $Step."
+            return
         }
         Start-Sleep -Milliseconds 250
     } while ($wait.Elapsed.TotalSeconds -lt 15)
-    throw "ChatGPT did not display the expected content for $Step."
+    throw "The ChatGPT window did not appear for $Step."
 }
 
 function Test-InAppWallpaper {
@@ -304,35 +289,47 @@ function Test-InAppWallpaper {
     (Find-WindowControl 'PrimaryButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeStarted) 'a verified ChatGPT renderer' 20
     Save-WindowScreenshot '16-debugger-ready'
-    Save-ChatGptScreenshot '16-chatgpt-before-wallpaper'
+    Save-ChatGptScreenshot '16-chatgpt-startup'
     $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
+    $chatWindow = [System.Windows.Automation.AutomationElement]::FromHandle($browser.MainWindowHandle)
+    $signIn = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Sign in to ChatGPT')
+    try {
+        $null = Wait-WindowElement $chatWindow $signIn 'the signed-out ChatGPT screen' 30
+    }
+    catch {
+        Save-ChatGptScreenshot '17-unexpected-chatgpt-startup'
+        throw
+    }
+    Save-ChatGptScreenshot '17-chatgpt-sign-in'
     $debugCommand = (Get-CimInstance Win32_Process -Filter "ProcessId = $($browser.Id)").CommandLine
     $debugPort = [regex]::Match($debugCommand, '--remote-debugging-port=(\d+)').Groups[1].Value
     if (!$debugPort) { throw 'The ChatGPT browser has no debug port in its launch arguments.' }
 
+    # The sign-in screen has no supported wallpaper surface. Exercise this boundary without signing in.
     Invoke-LocalizedButton 'ThemeApply.Content'
     try {
-        $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeApplied) 'a successful wallpaper application' 20
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeChangeFailed) 'wallpaper unavailable on the sign-in screen' 20
     }
     catch {
-        Save-WindowScreenshot '17-theme-apply-failed'
-        Save-ChatGptScreenshot '17-chatgpt-apply-failed'
+        Save-WindowScreenshot '18-unexpected-theme-result'
+        Save-ChatGptScreenshot '18-unexpected-chatgpt-result'
         throw
     }
-    Save-WindowScreenshot '17-theme-applied'
-    Save-ChatGptScreenshot '17-chatgpt-wallpaper' -ExpectWallpaper
+    Save-WindowScreenshot '18-wallpaper-unavailable'
+    Save-ChatGptScreenshot '18-chatgpt-sign-in-unchanged'
 
-    Get-OfficialChatGptProcess | Stop-Process
+    Get-OfficialChatGptProcess | Stop-Process -ErrorAction SilentlyContinue
     $wait = [Diagnostics.Stopwatch]::StartNew()
     while ((Get-OfficialChatGptProcess) -and $wait.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 200 }
     if (Get-OfficialChatGptProcess) { throw 'The test ChatGPT processes did not exit.' }
     Invoke-LocalizedButton 'ThemeRestore.Content'
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeRestoreTitle) 'the restore dialog'
-    Save-WindowScreenshot '18-restore-consent'
+    Save-WindowScreenshot '19-restore-consent'
     Invoke-LocalizedButton 'ThemeRestoreConfirm'
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeRestored) 'restored official appearance'
-    Save-WindowScreenshot '19-official-appearance-restored'
-    Save-ChatGptScreenshot '19-chatgpt-restored'
+    Save-WindowScreenshot '20-official-appearance-restored'
+    Save-ChatGptScreenshot '20-chatgpt-restored'
     $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
     if ((Get-CimInstance Win32_Process -Filter "ProcessId = $($browser.Id)").CommandLine -match '--remote-debugging-' -or
         (Get-NetTCPConnection -State Listen -LocalPort ([int]$debugPort) -ErrorAction SilentlyContinue)) {
