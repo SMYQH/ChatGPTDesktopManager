@@ -28,6 +28,17 @@ public sealed class LoopbackCdpConnectionTests
     }
 
     [Fact]
+    public async Task WaitsForTheBundledPageAfterTheDebugPortOpens()
+    {
+        await using var renderer = new Renderer("[]", """[{"type":"page","url":"about:blank"}]""");
+        using var connection = await renderer.ConnectAsync(Token);
+
+        await connection.SetStyleAsync("body { color: #123; }", usesWallpaper: true, Token);
+
+        Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
+    }
+
+    [Fact]
     public async Task MissingWallpaperSurfaceLeavesTheStylesheetAlone()
     {
         await using var renderer = new Renderer { SurfaceExists = false };
@@ -99,11 +110,11 @@ public sealed class LoopbackCdpConnectionTests
         public bool SurfaceExists { get; init; } = true;
         public TaskCompletionSource SuppressedStyle { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Renderer()
+        public Renderer(params string[] startupTargetLists)
         {
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-            _serve = ServeAsync(_lifetime.Token);
+            _serve = ServeAsync(startupTargetLists, _lifetime.Token);
         }
 
         private int Port { get; }
@@ -137,16 +148,17 @@ public sealed class LoopbackCdpConnectionTests
             }
         }
 
-        private async Task ServeAsync(CancellationToken cancellationToken)
+        private async Task ServeAsync(string[] startupTargetLists, CancellationToken cancellationToken)
         {
             try
             {
-                using (var discovery = await _listener.AcceptTcpClientAsync(cancellationToken))
-                await using (var http = discovery.GetStream())
+                var bundledTargets = $$"""[{"id":"test","type":"page","url":"app://-/index.html","webSocketDebuggerUrl":"ws://127.0.0.1:{{Port}}/devtools/page/test"}]""";
+                foreach (var targets in startupTargetLists.Append(bundledTargets))
                 {
+                    using var discovery = await _listener.AcceptTcpClientAsync(cancellationToken);
+                    await using var http = discovery.GetStream();
                     var header = await ReadHeadersAsync(http, cancellationToken);
                     Assert.StartsWith("GET /json/list HTTP/1.1", header);
-                    var targets = $$"""[{"id":"test","type":"page","url":"app://-/index.html","webSocketDebuggerUrl":"ws://127.0.0.1:{{Port}}/devtools/page/test"}]""";
                     await http.WriteAsync(Encoding.ASCII.GetBytes(
                         $"HTTP/1.1 200 OK\r\nContent-Length: {Encoding.ASCII.GetByteCount(targets)}\r\nConnection: close\r\n\r\n" + targets),
                         cancellationToken);

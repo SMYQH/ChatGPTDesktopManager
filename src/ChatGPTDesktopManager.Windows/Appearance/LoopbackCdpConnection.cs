@@ -45,22 +45,9 @@ internal sealed class LoopbackCdpConnection : IDisposable
     public static async Task<LoopbackCdpConnection> ConnectAsync(int port, Func<bool> ownerMatches,
         CancellationToken cancellationToken)
     {
-        RequireOwner(ownerMatches);
         var authority = "127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture);
-        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
-        using var response = await http.GetAsync("http://" + authority + "/json/list",
-            HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MaximumReplyBytes)
-            throw new InvalidDataException("The renderer target list was rejected.");
-
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        var targetList = new byte[MaximumReplyBytes + 1];
-        var size = await stream.ReadAtLeastAsync(targetList, targetList.Length, false, cancellationToken)
+        var endpoint = await WaitForPageEndpointAsync(authority, ownerMatches, cancellationToken)
             .ConfigureAwait(false);
-        if (size == targetList.Length)
-            throw new InvalidDataException("The renderer target list exceeded the size limit.");
-
-        var endpoint = ReadPageEndpoint(targetList.AsMemory(0, size), authority);
         RequireOwner(ownerMatches);
         var socket = new ClientWebSocket();
         var transport = new HttpMessageInvoker(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
@@ -88,7 +75,35 @@ internal sealed class LoopbackCdpConnection : IDisposable
         }
     }
 
-    internal static Uri ReadPageEndpoint(ReadOnlyMemory<byte> data, string authority)
+    private static async Task<Uri> WaitForPageEndpointAsync(string authority, Func<bool> ownerMatches,
+        CancellationToken cancellationToken)
+    {
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+        var discoveryUrl = "http://" + authority + "/json/list";
+        var targetList = new byte[MaximumReplyBytes + 1];
+        while (true)
+        {
+            RequireOwner(ownerMatches);
+            using var response = await http.GetAsync(discoveryUrl,
+                HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MaximumReplyBytes)
+                throw new InvalidDataException("The renderer target list was rejected.");
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            var size = await stream.ReadAtLeastAsync(targetList, targetList.Length, false, cancellationToken)
+                .ConfigureAwait(false);
+            if (size == targetList.Length)
+                throw new InvalidDataException("The renderer target list exceeded the size limit.");
+
+            if (FindPageEndpoint(targetList.AsMemory(0, size), authority) is { } endpoint)
+                return endpoint;
+
+            // Electron can open the debug listener before the bundled page has navigated.
+            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    internal static Uri? FindPageEndpoint(ReadOnlyMemory<byte> data, string authority)
     {
         using var list = JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 12 });
         if (list.RootElement.ValueKind != JsonValueKind.Array)
@@ -108,7 +123,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
                 throw new InvalidDataException("Ambiguous or unexpected renderer endpoint.");
             endpoint = new Uri(allowed);
         }
-        return endpoint ?? throw new InvalidDataException("No official ChatGPT page was found.");
+        return endpoint;
     }
 
     private static bool IsBundledRenderer(string? url) =>

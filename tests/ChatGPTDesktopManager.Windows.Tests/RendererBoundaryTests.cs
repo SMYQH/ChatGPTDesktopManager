@@ -64,25 +64,31 @@ public sealed class RendererBoundaryTests
     }
 
     [Theory]
-    [InlineData("app://-/index.html", "ws://127.0.0.1:43210/devtools/page/abc", true)]
-    [InlineData("app://-/index.html?initialRoute=%2Fhome", "ws://127.0.0.1:43210/devtools/page/abc", true)]
-    [InlineData("https://chatgpt.com/", "ws://127.0.0.1:43210/devtools/page/abc", false)]
-    [InlineData("app://-/application-network", "ws://127.0.0.1:43210/devtools/page/abc", false)]
-    [InlineData("app://-/detached-window.html", "ws://127.0.0.1:43210/devtools/page/abc", false)]
-    [InlineData("app://fs/index.html", "ws://127.0.0.1:43210/devtools/page/abc", false)]
-    [InlineData("app://-/broken/../index.html", "ws://127.0.0.1:43210/devtools/page/abc", false)]
-    [InlineData("https://chatgpt.com:444/", "ws://127.0.0.1:43210/devtools/page/abc", false)]
-    [InlineData("https://another.example/", "ws://127.0.0.1:43210/devtools/page/abc", false)]
-    [InlineData("app://-/index.html", "ws://192.0.2.1:43210/devtools/page/abc", false)]
-    [InlineData("app://-/index.html", "ws://127.0.0.1:43211/devtools/page/abc", false)]
-    [InlineData("app://-/index.html", "ws://127.0.0.1:43210/devtools/page/xyz", false)]
-    public void RejectsUnexpectedEndpoints(string page, string socket, bool allowed)
+    [InlineData("app://-/index.html", true)]
+    [InlineData("app://-/index.html?initialRoute=%2Fhome", true)]
+    [InlineData("https://chatgpt.com/", false)]
+    [InlineData("app://-/application-network", false)]
+    [InlineData("app://-/detached-window.html", false)]
+    [InlineData("app://fs/index.html", false)]
+    [InlineData("app://-/broken/../index.html", false)]
+    [InlineData("https://chatgpt.com:444/", false)]
+    [InlineData("https://another.example/", false)]
+    public void FindsOnlyTheBundledEntryPage(string page, bool allowed)
     {
+        const string socket = "ws://127.0.0.1:43210/devtools/page/abc";
         var json = $$"""[{"type":"page","id":"abc","url":"{{page}}","webSocketDebuggerUrl":"{{socket}}"}]""";
-        var bytes = Encoding.UTF8.GetBytes(json);
-        if (allowed)
-            Assert.Equal(socket, LoopbackCdpConnection.ReadPageEndpoint(bytes, "127.0.0.1:43210").AbsoluteUri);
-        else
-            Assert.Throws<InvalidDataException>(() => LoopbackCdpConnection.ReadPageEndpoint(bytes, "127.0.0.1:43210"));
+        var endpoint = LoopbackCdpConnection.FindPageEndpoint(Encoding.UTF8.GetBytes(json), "127.0.0.1:43210");
+        Assert.Equal(allowed ? socket : null, endpoint?.AbsoluteUri);
+    }
+
+    [Theory]
+    [InlineData("ws://192.0.2.1:43210/devtools/page/abc")]
+    [InlineData("ws://127.0.0.1:43211/devtools/page/abc")]
+    [InlineData("ws://127.0.0.1:43210/devtools/page/xyz")]
+    public void RejectsUnexpectedSocketForTheBundledEntryPage(string socket)
+    {
+        var json = $$"""[{"type":"page","id":"abc","url":"app://-/index.html","webSocketDebuggerUrl":"{{socket}}"}]""";
+        Assert.Throws<InvalidDataException>(() => LoopbackCdpConnection.FindPageEndpoint(
+            Encoding.UTF8.GetBytes(json), "127.0.0.1:43210"));
     }
 }
