@@ -1,7 +1,4 @@
-using System.Globalization;
-using System.Net.Http.Headers;
 using ChatGPTDesktopManager.Application.Updates;
-using ChatGPTDesktopManager.Core.Packages;
 
 namespace ChatGPTDesktopManager.Windows.Packages;
 
@@ -16,7 +13,7 @@ public sealed class LocalDownloadCacheManager(LocalDownloadSettings settings)
             var destination = LocalDownloadSettings.ValidateLocalDirectory(downloads.CacheDirectory);
             var next = current with { Downloads = downloads with { CacheDirectory = destination } };
             if (string.Equals(source, destination, StringComparison.OrdinalIgnoreCase)
-                || !Directory.Exists(source) || !downloads.ResumeAfterRestart)
+                || !Directory.Exists(source))
             {
                 await settings.WriteAsync(next, cancellationToken).ConfigureAwait(false);
                 return;
@@ -30,7 +27,7 @@ public sealed class LocalDownloadCacheManager(LocalDownloadSettings settings)
                 foreach (var partial in Directory.EnumerateFiles(source, "ChatGPT-*.msix.partial.msix"))
                 {
                     var validator = partial + ".etag";
-                    if (!IsOwnedPartial(partial, validator))
+                    if (!PackageResumeRecord.IsOwnedPartial(partial, validator, downloads.ResumeAfterRestart))
                         continue;
 
                     await CopyAsync(partial, destination, additions, cancellationToken).ConfigureAwait(false);
@@ -62,23 +59,6 @@ public sealed class LocalDownloadCacheManager(LocalDownloadSettings settings)
         {
             // A locked redundant copy can remain without changing the active cache.
         }
-    }
-
-    internal static bool IsOwnedPartial(string partial, string metadata)
-    {
-        var file = new FileInfo(partial);
-        var etag = new FileInfo(metadata);
-        if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0 || !etag.Exists
-            || (etag.Attributes & FileAttributes.ReparsePoint) != 0 || etag.Length is <= 0 or > 4096)
-            return false;
-
-        var fields = File.ReadAllText(metadata).Split('|', 4);
-        return fields.Length == 4 && Enum.TryParse<PackageArchitecture>(fields[0], out var architecture)
-            && Enum.IsDefined(architecture) && Version.TryParse(fields[1], out var version) && version.Revision >= 0
-            && long.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var total)
-            && total is > 0 and <= PackageRelease.MaximumPackageBytes && file.Length > 0 && file.Length <= total
-            && EntityTagHeaderValue.TryParse(fields[3], out var tag) && !tag.IsWeak && tag.Tag != "*"
-            && file.Name == $"ChatGPT-{PackageRelease.GetArchitectureLabel(architecture)}-{version}.msix.partial.msix";
     }
 
     private static async Task CopyAsync(string source, string directory, List<string> additions,

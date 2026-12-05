@@ -20,7 +20,7 @@ internal static class PackageCacheRetention
 
                 try
                 {
-                    if (LocalDownloadCacheManager.IsOwnedPartial(partial, metadata))
+                    if (PackageResumeRecord.IsOwnedPartial(partial, metadata, resumeAfterRestart: true))
                     {
                         File.Delete(partial);
                         File.Delete(metadata);

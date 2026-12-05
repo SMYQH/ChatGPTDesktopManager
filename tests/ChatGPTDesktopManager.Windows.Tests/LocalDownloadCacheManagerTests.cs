@@ -51,6 +51,35 @@ public sealed class LocalDownloadCacheManagerTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Moves_current_checkpoint_with_restart_recovery_disabled()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var settings = new LocalDownloadSettings(_root);
+        var source = (await settings.ReadAsync(token)).Downloads.CacheDirectory;
+        var target = Path.Combine(_root, "new");
+        const string activeName = "ChatGPT-x64-26.1.2.3.msix.partial.msix";
+        const string pastName = "ChatGPT-x64-26.1.2.2.msix.partial.msix";
+        Directory.CreateDirectory(source);
+        var activeRecord = PackageResumeRecord.ForCurrentSession("X64|26.1.2.3|100|\"strong\"");
+        var pastRecord = "session:00000000000000000000000000000000|X64|26.1.2.2|100|\"strong\"";
+        await File.WriteAllBytesAsync(Path.Combine(source, activeName), [1, 2, 3], token);
+        await File.WriteAllTextAsync(Path.Combine(source, activeName + ".etag"), activeRecord, token);
+        await File.WriteAllBytesAsync(Path.Combine(source, pastName), [4, 5, 6], token);
+        await File.WriteAllTextAsync(Path.Combine(source, pastName + ".etag"), pastRecord, token);
+
+        var preferences = new DownloadPreferences(target, ResumeAfterRestart: false);
+        await new LocalDownloadCacheManager(settings).SavePreferencesAsync(preferences, token);
+
+        Assert.Equal(preferences, (await settings.ReadAsync(token)).Downloads);
+        Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(Path.Combine(target, activeName), token));
+        Assert.Equal(activeRecord, await File.ReadAllTextAsync(Path.Combine(target, activeName + ".etag"), token));
+        Assert.False(File.Exists(Path.Combine(source, activeName)));
+        Assert.False(File.Exists(Path.Combine(source, activeName + ".etag")));
+        Assert.True(File.Exists(Path.Combine(source, pastName)));
+        Assert.False(File.Exists(Path.Combine(target, pastName)));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root))

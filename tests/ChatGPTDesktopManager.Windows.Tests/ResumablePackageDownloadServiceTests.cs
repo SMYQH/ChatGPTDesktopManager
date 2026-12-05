@@ -118,8 +118,10 @@ public sealed class ResumablePackageDownloadServiceTests
         }
     }
 
-    [Fact]
-    public async Task Cancellation_keeps_partial_bytes_for_a_new_download_service()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cancellation_keeps_partial_bytes_for_a_new_download_service(bool resumeAfterRestart)
     {
         const int checkpoint = 1024 * 1024;
         var token = TestContext.Current.CancellationToken;
@@ -151,7 +153,7 @@ public sealed class ResumablePackageDownloadServiceTests
                 return response;
             }));
             using var pause = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var download = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+            var download = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http, resumeAfterRestart);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download.DownloadAsync(release, target,
                 new PauseAfterCheckpoint(pause, checkpoint), pause.Token));
             Assert.False(File.Exists(target));
@@ -161,7 +163,7 @@ public sealed class ResumablePackageDownloadServiceTests
             var freeBytes = payload.LongLength * 2 + 15;
             var diskSpace = new WindowsPackageDiskSpace(volume, _ => freeBytes);
             var reopened = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http,
-                diskSpace: diskSpace);
+                resumeAfterRestart, diskSpace);
             await Assert.ThrowsAsync<InsufficientPackageSpaceException>(() =>
                 reopened.DownloadAsync(release, target, new RecordedProgress(), token));
             Assert.Equal(1, requests);
@@ -172,6 +174,52 @@ public sealed class ResumablePackageDownloadServiceTests
             Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
             Assert.Equal(2, requests);
             Assert.False(File.Exists(target + ".partial.msix.etag"));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, "session:00000000000000000000000000000000|")]
+    [InlineData(false, "session:00000000000000000000000000000000|")]
+    [InlineData(true, "")]
+    [InlineData(false, "")]
+    public async Task Restart_preference_controls_previous_checkpoints(bool resumeAfterRestart, string recordPrefix)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var target = Path.Combine(directory.FullName, "ChatGPT-x64.msix");
+        var partial = target + ".partial.msix";
+        byte[] payload = [1, 2, 3, 4, 5, 6, 7, 8];
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), payload.Length, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+
+        try
+        {
+            await File.WriteAllBytesAsync(partial, payload[..4], token);
+            await File.WriteAllTextAsync(partial + ".etag", recordPrefix + "X64|26.12.5.0|8|\"revision\"", token);
+            using var http = new HttpClient(new ResponseHandler(request =>
+            {
+                Assert.Equal(resumeAfterRestart ? 4L : (long?)null, request.Headers.Range?.Ranges.Single().From);
+                var response = new HttpResponseMessage(resumeAfterRestart ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new ByteArrayContent(resumeAfterRestart ? payload[4..] : payload)
+                };
+                response.Headers.ETag = new EntityTagHeaderValue("\"revision\"");
+                if (resumeAfterRestart)
+                    response.Content.Headers.ContentRange = new ContentRangeHeaderValue(4, 7, 8);
+                return response;
+            }));
+            var download = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http, resumeAfterRestart);
+
+            await download.DownloadAsync(release, target, new RecordedProgress(), token);
+
+            Assert.Equal(payload, await File.ReadAllBytesAsync(target, token));
+            Assert.False(File.Exists(partial + ".etag"));
         }
         finally
         {

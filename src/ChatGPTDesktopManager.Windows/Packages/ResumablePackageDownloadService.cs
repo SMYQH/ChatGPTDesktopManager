@@ -82,8 +82,8 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
 
         var etag = EntityTagHeaderValue.TryParse(release.EntityTag, out var tag)
             && !tag.IsWeak && tag.Tag != "*" ? tag : null;
-        var resumeId = !_resumeAfterRestart || etag is null ? null : $"{release.Architecture}|{release.Version}|{release.Size}|{etag.Tag}";
-        var offset = await ReadResumeOffsetAsync(partial, metadata, resumeId, release.Size,
+        var revision = etag is null ? null : FormattableString.Invariant($"{release.Architecture}|{release.Version}|{release.Size}|{etag.Tag}");
+        var offset = await ReadResumeOffsetAsync(partial, metadata, revision, release.Size,
             cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (isManagedName)
@@ -92,7 +92,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         if (!_diskSpace.CanPrepare(_root, release.Size, release.Size - offset))
             throw new InsufficientPackageSpaceException();
 
-        var resumable = resumeId is not null;
+        var resumable = revision is not null;
         try
         {
             if (offset < release.Size)
@@ -115,8 +115,8 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 if (file.Length != offset)
                     throw new InvalidDataException("The partial file changed.");
                 file.Position = offset;
-                if (resumeId is not null && !append)
-                    await File.WriteAllTextAsync(metadata, resumeId, cancellationToken).ConfigureAwait(false);
+                if (revision is not null)
+                    await PackageResumeRecord.SaveAsync(metadata, revision, cancellationToken).ConfigureAwait(false);
 
                 progress.Report(new DownloadProgress(offset, release.Size, resumable));
                 await using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -142,14 +142,15 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         }
     }
 
-    private static async Task<long> ReadResumeOffsetAsync(string path, string metadata, string? id, long size,
+    private async Task<long> ReadResumeOffsetAsync(string path, string metadata, string? revision, long size,
         CancellationToken cancellationToken)
     {
-        if (id is not null && File.Exists(path) && File.Exists(metadata) && new FileInfo(metadata).Length <= 4096
-            && await File.ReadAllTextAsync(metadata, cancellationToken).ConfigureAwait(false) == id)
+        if (revision is not null && File.Exists(path) && File.Exists(metadata)
+            && new FileInfo(metadata).Length <= PackageResumeRecord.MaximumBytes)
         {
+            var record = await File.ReadAllTextAsync(metadata, cancellationToken).ConfigureAwait(false);
             var length = new FileInfo(path).Length;
-            if (length > 0 && length <= size)
+            if (length > 0 && length <= size && PackageResumeRecord.GetRevision(record, _resumeAfterRestart) == revision)
                 return length;
         }
 
