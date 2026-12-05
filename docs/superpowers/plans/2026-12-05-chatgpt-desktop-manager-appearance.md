@@ -167,4 +167,6 @@ A separate isolated x64 walkthrough used the native Windows file picker to selec
 
 An isolated x64 WinUI walkthrough exercised the tray command handlers with a simulated renderer and confirmed that Explorer registered the notification icon. Pause and Resume kept the port warnings visible. Tray Exit kept the window open while restoration was required, including when reopening with a pending restart marker. Cancelling restore left the session open. Failed restoration kept the warnings visible. Successful simulated restoration cleared the warnings and removed the icon.
 
-Narrator, selection through the Explorer tray menu, and live wallpaper, pause, and restore still need runtime verification.
+A separate unpackaged x64 walkthrough right-clicked the fixture icon in Explorer and selected every command from the native Simplified Chinese menu. Open reached the activation handler, Pause and Resume left both warnings visible, and Exit selected Appearance while restoration was required. Restore exercised cancellation, an unconfirmed port closure, and a successful retry. The final retry cleared both warnings and removed the icon. The walkthrough used a simulated renderer and temporary manager data.
+
+Narrator and live wallpaper, pause, and restore still need runtime verification. Reopening a minimized manager from the tray was outside the recorded pass.
