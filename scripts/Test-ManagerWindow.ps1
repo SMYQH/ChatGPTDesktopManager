@@ -213,19 +213,24 @@ function Save-WindowScreenshot([string] $Step, $PopupAnchor) {
     throw "The screenshot for $Step did not change."
 }
 
-function Assert-DarkScreenshot([string] $Step) {
+function Assert-DarkScreenshot([string] $Step, [switch] $SolidPopup) {
     if (!$ExpectDarkAppearance) { return }
 
     $bitmap = [Drawing.Bitmap]::new((Join-Path $ScreenshotDirectory "$Step.png"))
     try {
-        $darkSamples = 0
-        foreach ($y in 1..3) {
-            foreach ($x in 1..3) {
-                $pixel = $bitmap.GetPixel([int]($bitmap.Width * $x / 4), [int]($bitmap.Height * $y / 4))
-                if ($pixel.GetBrightness() -lt 0.5) { $darkSamples++ }
+        $offsets = if ($SolidPopup) { 2..18 | ForEach-Object { $_ / 20 } } else { 0.25, 0.5, 0.75 }
+        $pixels = foreach ($y in $offsets) {
+            foreach ($x in $offsets) {
+                $bitmap.GetPixel([int]($bitmap.Width * $x), [int]($bitmap.Height * $y))
             }
         }
-        if ($darkSamples -lt 5) { throw "The screenshot for $Step did not show dark mode." }
+        $darkPixels = @($pixels.Where({ $_.GetBrightness() -lt 0.5 }))
+        if ($darkPixels.Count * 2 -le $pixels.Count) { throw "The screenshot for $Step did not show dark mode." }
+        if ($SolidPopup) {
+            # A solid background covers most of the popup interior after accounting for text and selection.
+            $fill = $darkPixels | Group-Object { $_.ToArgb() } | Sort-Object Count -Descending | Select-Object -First 1
+            if ($fill.Count * 2 -le $pixels.Count) { throw "The popup in $Step did not show a solid dark fill." }
+        }
     }
     finally { $bitmap.Dispose() }
 }
@@ -571,7 +576,7 @@ try {
             $option = Find-ScheduleOption $scheduleMode $key
         }
         Save-WindowScreenshot '03-schedule-menu' $option
-        Assert-DarkScreenshot '03-schedule-menu-popup'
+        Assert-DarkScreenshot '03-schedule-menu-popup' -SolidPopup
         $option.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
         if ($popup.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded) { $popup.Collapse() }
         $selection = $scheduleMode.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
@@ -614,7 +619,7 @@ try {
             $popup = Open-ScheduleMenu $scheduleMode
             $option = Find-ScheduleOption $scheduleMode 'ScheduleDownloadAndInstallDaily'
             Save-WindowScreenshot '10-narrow-schedule-menu' $option
-            Assert-DarkScreenshot '10-narrow-schedule-menu-popup'
+            Assert-DarkScreenshot '10-narrow-schedule-menu-popup' -SolidPopup
             $popup.Collapse()
             Save-WindowScreenshot '11-narrow-schedule-closed'
         }
