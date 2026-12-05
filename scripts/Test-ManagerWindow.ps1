@@ -335,6 +335,9 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     $theme.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemePreviewLabel) 'the wallpaper preview'
     Save-WindowScreenshot '14-wallpaper-preview'
+    foreach ($hint in $window.FindAll($scope, (New-LocalizedNameCondition ThemeOfficialAppUnavailable))) {
+        if (!$hint.Current.IsOffscreen) { throw 'The install hint remained visible after ChatGPT was installed.' }
+    }
     Set-CaptureWindowSize 560
     Save-WindowScreenshot '14a-narrow-wallpaper-preview'
     $preview = Wait-WindowElement $window (New-LocalizedNameCondition ThemePreviewLabel) 'the narrow wallpaper preview'
@@ -547,7 +550,24 @@ try {
             Save-WindowScreenshot '22-diagnostics-copy-feedback'
         }
     }
-    if (!$process.CloseMainWindow() -or !$process.WaitForExit(15000)) { throw 'Manager window did not close.' }
+    $process.Refresh()
+    $closeSent = $process.CloseMainWindow()
+    if (!$closeSent -or !$process.WaitForExit(15000)) {
+        $process.Refresh()
+        if (!$process.HasExited) {
+            $remainingWindow = $process.MainWindowHandle
+            if ($ScreenshotDirectory -and $remainingWindow -ne [IntPtr]::Zero) {
+                try {
+                    $image = Get-WindowScreenshot $remainingWindow '23-close-timeout' -SkipBlank
+                    if ($image) {
+                        [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory '23-close-timeout.png'), $image)
+                    }
+                }
+                catch { Write-Warning "Could not capture the window after the close request. $_" }
+            }
+            throw "Manager did not exit after the close check (close sent: $closeSent, window present: $($remainingWindow -ne [IntPtr]::Zero))."
+        }
+    }
     if ($process.ExitCode -ne 0) { throw "Manager exited with code $($process.ExitCode)." }
     if ($VerifyDiagnosticClipboard) {
         $report = [Windows.Forms.Clipboard]::GetText()

@@ -132,6 +132,12 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                     return services.CreateCoordinator(settings.Downloads.CacheDirectory, settings.Downloads.ResumeAfterRestart);
                 }, store.AcquirePackageOperation, services.CreateUninstall(),
                     token => WindowsPackageServices.ReadEnvironmentAsync(store, token), AppActivityLog.Log, services.CheckAsync);
+                _installViewModel.PropertyChanged += (sender, args) =>
+                {
+                    if (args.PropertyName == nameof(InstallViewModel.IsInstalled)
+                        && sender is InstallViewModel { IsInstalled: true })
+                        AppearanceModel?.ReportChatGptInstalled();
+                };
             }
             if (section == ShellSection.Install)
                 return new InstallPage(_installViewModel, showRemoval: true);

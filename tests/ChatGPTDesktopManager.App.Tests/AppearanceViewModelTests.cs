@@ -107,6 +107,20 @@ public sealed class AppearanceViewModelTests
         Assert.Equal("ThemeRestorePending", viewModel.SessionStatusKey);
     }
 
+    [Theory]
+    [InlineData(CdpCapability.OfficialAppUnavailable, null)]
+    [InlineData(CdpCapability.RendererUnverified, "ThemeUnavailable")]
+    public async Task ConfirmedInstallationClearsOnlyTheInstallHint(CdpCapability failure, string? remainingStatus)
+    {
+        var session = new ThemeApplicationService(new UnavailableRenderer(failure));
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()), session);
+
+        await viewModel.StartSessionAsync(consent: true);
+        viewModel.ReportChatGptInstalled();
+
+        Assert.Equal(remainingStatus, viewModel.SessionStatusKey);
+    }
+
     [Fact]
     public async Task MissingLocalThemeReportsTheFileErrorAndExportsItsStage()
     {

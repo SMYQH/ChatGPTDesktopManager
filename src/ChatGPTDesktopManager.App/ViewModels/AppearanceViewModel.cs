@@ -69,6 +69,12 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         OnPropertyChanged(nameof(SessionState));
     }
 
+    public void ReportChatGptInstalled()
+    {
+        if (SessionStatusKey == "ThemeOfficialAppUnavailable")
+            SessionStatusKey = null;
+    }
+
     public Task StartSessionAsync(bool consent) =>
         RunSessionAsync("start", async (active, token) => (await active.StartAsync(consent, token)) switch
         {
