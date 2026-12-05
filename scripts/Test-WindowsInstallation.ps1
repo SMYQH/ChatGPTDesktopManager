@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)]
     [ValidateSet('x64', 'ARM64')]
     [string] $Architecture,
-    [string] $PreviousInstaller
+    [string] $PreviousInstaller,
+    [string] $ScreenshotDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -113,6 +114,11 @@ try {
     $reinstall = Start-Process -FilePath $setup.FullName -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
     if ($reinstall.ExitCode -ne 0) { throw "Second Setup exit code $($reinstall.ExitCode)." }
     Assert-InstalledManager $setup.VersionInfo.FileVersionRaw
+    foreach ($iconFile in 'AppIcon.ico', 'AppIcon.png') {
+        if (!(Test-Path -LiteralPath (Join-Path $program "Assets/$iconFile") -PathType Leaf)) {
+            throw "The installed manager is missing $iconFile."
+        }
+    }
     Assert-PreservedData 'Second installation'
     if ($PreviousInstaller) {
         "Upgraded the native $Architecture manager from $($firstSetup.VersionInfo.FileVersionRaw) to $($setup.VersionInfo.FileVersionRaw)."
@@ -133,7 +139,7 @@ try {
     if (!$task.Settings.Enabled -or @($task.Triggers).Count -ne 1 -or $task.Triggers[0].Enabled) {
         throw 'The manager fixture must be enabled with one disabled trigger.'
     }
-    & (Join-Path $PSScriptRoot 'Test-ManagerWindow.ps1') -Executable $exe -ExpectInactiveDailySchedule
+    & (Join-Path $PSScriptRoot 'Test-ManagerWindow.ps1') -Executable $exe -ExpectInactiveDailySchedule -ScreenshotDirectory $ScreenshotDirectory
 }
 finally {
     try {

@@ -43,7 +43,7 @@ public sealed partial class UpdateSchedulePage : Page
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            Status.Text = Strings.Get("ScheduleFailed");
+            ShowStatus("ScheduleFailed");
         }
     }
 
@@ -52,16 +52,16 @@ public sealed partial class UpdateSchedulePage : Page
         try
         {
             var state = await new DailyChatGptSchedule(executablePath).ReadStateAsync(CancellationToken.None);
-            Status.Text = state switch
+            ShowStatus(state switch
             {
-                DailyScheduleState.Inactive => Strings.Get("ScheduleInactive"),
-                DailyScheduleState.Conflict => Strings.Get("ScheduleConflict"),
-                _ => ""
-            };
+                DailyScheduleState.Inactive => "ScheduleInactive",
+                DailyScheduleState.Conflict => "ScheduleConflict",
+                _ => null
+            });
         }
         catch (Exception error) when (IsScheduleError(error))
         {
-            Status.Text = Strings.Get("ScheduleStatusFailed");
+            ShowStatus("ScheduleStatusFailed");
         }
     }
 
@@ -77,11 +77,11 @@ public sealed partial class UpdateSchedulePage : Page
         {
             await UpdateSettings.SaveModeAsync(_choices[selectedIndex], CancellationToken.None);
             _savedModeIndex = selectedIndex;
-            Status.Text = Strings.Get("ScheduleSaved");
+            ShowStatus("ScheduleSaved");
         }
         catch (Exception error) when (IsScheduleError(error))
         {
-            Status.Text = Strings.Get(error switch
+            ShowStatus(error switch
             {
                 DailySchedulePermissionException => "SchedulePermissionDenied",
                 DailyScheduleConflictException => "ScheduleConflict",
@@ -99,6 +99,12 @@ public sealed partial class UpdateSchedulePage : Page
 
     private static bool IsScheduleError(Exception error) => error is IOException or COMException or UnauthorizedAccessException
         or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException;
+
+    private void ShowStatus(string? key)
+    {
+        Status.Visibility = key is null ? Visibility.Collapsed : Visibility.Visible;
+        Status.Text = key is null ? "" : Strings.Get(key);
+    }
 
     private void SetEnabled(bool enabled) => Mode.IsEnabled = Save.IsEnabled = enabled && _installedExecutable is not null;
 }

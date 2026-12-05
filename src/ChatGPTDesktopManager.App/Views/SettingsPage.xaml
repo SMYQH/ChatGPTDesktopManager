@@ -2,7 +2,7 @@
 <Page x:Class="ChatGPTDesktopManager.App.Views.SettingsPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <StackPanel Spacing="16">
+    <StackPanel Spacing="12">
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup>
                 <VisualState x:Name="WideCacheFolder">
@@ -18,10 +18,8 @@
                 </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
-        <Border Padding="16" CornerRadius="8" BorderThickness="1"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-            <StackPanel Spacing="12">
+        <Border Style="{StaticResource SettingsCardStyle}">
+            <StackPanel Spacing="8">
                 <TextBlock x:Uid="SettingsDownloads" Style="{StaticResource SubtitleTextBlockStyle}" />
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
@@ -42,18 +40,16 @@
                     <TextBlock x:Uid="SettingsResumeLabel" TextWrapping="Wrap" />
                 </CheckBox>
                 <Button x:Uid="SettingsSave" x:Name="SaveButton" Click="OnSave" />
-                <TextBlock x:Name="CacheStatus" Text="{x:Bind ViewModel.CacheMessage, Mode=OneWay}" TextWrapping="Wrap"
+                <TextBlock x:Name="CacheStatus" TextWrapping="Wrap" Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
         </Border>
-        <Border Padding="16" CornerRadius="8" BorderThickness="1"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-            <StackPanel Spacing="12">
+        <Border Style="{StaticResource SettingsCardStyle}">
+            <StackPanel Spacing="8">
                 <TextBlock x:Uid="SettingsManager" Style="{StaticResource SubtitleTextBlockStyle}" />
                 <TextBlock Text="{x:Bind ViewModel.InstalledVersionText}" TextWrapping="Wrap" />
                 <Button x:Uid="SettingsManagerCheck" x:Name="CheckButton" Click="OnCheck" />
-                <TextBlock x:Name="ManagerStatus" Text="{x:Bind ViewModel.ManagerMessage, Mode=OneWay}" TextWrapping="Wrap"
+                <TextBlock x:Name="ManagerStatus" TextWrapping="Wrap" Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite" />
                 <TextBox x:Uid="SettingsManagerDigest" x:Name="ManagerDigest" IsReadOnly="True" TextWrapping="Wrap"
                          Text="{x:Bind ViewModel.ManagerPackageSha256, Mode=OneWay}" Visibility="Collapsed" />
@@ -61,6 +57,5 @@
                                  NavigateUri="{x:Bind ViewModel.Release, Mode=OneWay}" Visibility="Collapsed" />
             </StackPanel>
         </Border>
-        <Button x:Uid="SettingsDiagnostics" Click="OnDiagnostics" />
     </StackPanel>
 </Page>

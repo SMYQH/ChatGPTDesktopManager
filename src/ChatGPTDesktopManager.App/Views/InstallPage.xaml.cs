@@ -16,6 +16,7 @@ public sealed partial class InstallPage : Page
         ViewModel = viewModel;
         InitializeComponent();
         LiveRegion.WatchText(OperationStatus);
+        PackageHeading.Visibility = showRemoval ? Visibility.Collapsed : Visibility.Visible;
         RemovalOptions.Visibility = showRemoval ? Visibility.Visible : Visibility.Collapsed;
         ViewModel.PropertyChanged += (_, args) =>
         {
@@ -32,12 +33,15 @@ public sealed partial class InstallPage : Page
 
     private void UpdateStatus()
     {
+        Summary.Visibility = ViewModel.IsInstallationKnown ? Visibility.Visible : Visibility.Collapsed;
         Summary.Text = string.Format(CultureInfo.CurrentCulture, Strings.Get("PackageVersions"),
             ViewModel.Installed ?? Strings.Get(ViewModel.IsInstallationKnown ? "PackageNotInstalledVersion" : "PackageUnknown"),
             ViewModel.Available ?? Strings.Get("PackageUnknown"));
+        OperationStatus.Visibility = ViewModel.StatusKey == "InstallReady" ? Visibility.Collapsed : Visibility.Visible;
         OperationStatus.Text = Strings.Get(ViewModel.StatusKey);
         InstallButton.Content = Strings.Get(ViewModel.IsDownloadPaused ? "PackageResume.Content" : "PackageInstall.Content");
         StopButton.Content = Strings.Get(ViewModel.CanPauseDownload ? "PackagePause.Content" : "PackageCancel.Content");
+        StopButton.Visibility = ViewModel.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         var indeterminate = ViewModel.StatusKey is "InstallVerifying" or "InstallDeploying";
         PackageProgress.IsIndeterminate = indeterminate;
         PackageProgress.Visibility = indeterminate || ViewModel.StatusKey == "InstallWorking"

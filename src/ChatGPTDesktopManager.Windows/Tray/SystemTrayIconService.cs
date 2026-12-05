@@ -11,8 +11,13 @@ public sealed class SystemTrayIconService : IDisposable
     private const uint IconSelected = 0x0400;
     private const uint IconKeyboardSelected = 0x0401;
     private const uint NotificationId = 1;
+    private const uint ImageIcon = 1;
+    private const uint LoadFromFile = 0x0010;
+    private const int SmallIconWidth = 49;
+    private const int SmallIconHeight = 50;
     private readonly nint _window;
-    private readonly nint _icon;
+    private readonly bool _ownsIcon;
+    private nint _icon;
     private readonly string _title;
     private readonly Action _open;
     private readonly Func<IReadOnlyList<TrayCommand>> _getCommands;
@@ -21,7 +26,8 @@ public sealed class SystemTrayIconService : IDisposable
     private bool _attached;
     private bool _visible;
 
-    public SystemTrayIconService(nint window, string title, Action open, Func<IReadOnlyList<TrayCommand>> getCommands)
+    public SystemTrayIconService(nint window, string iconPath, string title, Action open,
+        Func<IReadOnlyList<TrayCommand>> getCommands)
     {
         _window = window;
         _title = title.Length < 128 ? title : title[..127];
@@ -29,12 +35,16 @@ public sealed class SystemTrayIconService : IDisposable
         _getCommands = getCommands;
         _callback = OnWindowMessage;
         _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
-        _icon = LoadIconW(0, 32512);
+        _icon = LoadImageW(0, iconPath, ImageIcon, GetSystemMetrics(SmallIconWidth),
+            GetSystemMetrics(SmallIconHeight), LoadFromFile);
+        _ownsIcon = _icon != 0;
+        if (!_ownsIcon)
+            _icon = LoadIconW(0, 32512);
     }
 
     public void Show()
     {
-        if (_visible)
+        if (_visible || _icon == 0)
             return;
 
         if (!_attached)
@@ -132,6 +142,9 @@ public sealed class SystemTrayIconService : IDisposable
         if (_attached)
             RemoveWindowSubclass(_window, _callback, NotificationId);
         _attached = false;
+        if (_ownsIcon && _icon != 0)
+            DestroyIcon(_icon);
+        _icon = 0;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -164,6 +177,13 @@ public sealed class SystemTrayIconService : IDisposable
     private static extern uint RegisterWindowMessageW(string message);
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint LoadIconW(nint instance, nint name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern nint LoadImageW(nint instance, string name, uint type, int width, int height, uint flags);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(nint icon);
     [DllImport("comctl32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowSubclass(nint window, SubclassProcedure callback, nuint id, nuint reference);

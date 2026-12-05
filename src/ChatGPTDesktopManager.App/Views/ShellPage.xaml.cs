@@ -9,7 +9,6 @@ using ChatGPTDesktopManager.Windows.Appearance;
 using ChatGPTDesktopManager.Windows.Packages;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
 namespace ChatGPTDesktopManager.App.Views;
@@ -22,12 +21,8 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     private readonly WindowsChatGptRendererSession _renderer = new(AppDataDirectory);
     private InstallViewModel? _installViewModel;
     private readonly Dictionary<ShellSection, UIElement> _pages = new();
-    private readonly TextBlock _header = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly InfoBar _themeNotice = new() { Severity = InfoBarSeverity.Warning, IsClosable = false };
     public event Action<bool>? ThemeRiskChanged;
     public bool ThemeRisk => _renderer.PortStatus != CdpPortStatus.Closed;
-
-    private readonly InfoBar _protocolNotice = new() { Severity = InfoBarSeverity.Informational };
 
     public ShellPage(Microsoft.UI.WindowId windowId)
     {
@@ -35,15 +30,10 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         _windowId = windowId;
         InitializeComponent();
 
-        _header.Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources["TitleTextBlockStyle"];
-        AutomationProperties.SetHeadingLevel(_header, AutomationHeadingLevel.Level1);
-        _protocolNotice.Title = Strings.Get("ProtocolReceived");
-        Body.Children.Add(_header);
-        Body.Children.Add(_protocolNotice);
-        _themeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
-        _themeNotice.Message = Strings.Get("ThemePortWarning.Text");
-        _themeNotice.IsOpen = ThemeRisk;
-        Body.Children.Add(_themeNotice);
+        ProtocolNotice.Title = Strings.Get("ProtocolReceived");
+        ThemeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
+        ThemeNotice.Message = Strings.Get("ThemePortWarning.Text");
+        SetNotice(ThemeNotice, ThemeRisk);
 
         foreach (var section in _viewModel.Sections)
         {
@@ -55,11 +45,12 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                 Icon = new SymbolIcon(GetSymbol(section))
             };
             AutomationProperties.SetName(item, label);
+            AutomationProperties.SetAutomationId(item, $"Navigation{section}");
             Navigation.MenuItems.Add(item);
         }
 
-        Navigate(ShellSection.Home);
-        Navigation.SelectedItem = Navigation.MenuItems[0];
+        Navigate(_viewModel.CurrentSection);
+        Select(_viewModel.CurrentSection);
     }
 
     public bool CanClose()
@@ -69,7 +60,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         if (!ThemeRisk)
             return true;
 
-        _themeNotice.Title = Strings.Get("ThemeMustRestoreBeforeExit");
+        ThemeNotice.Title = Strings.Get("ThemeMustRestoreBeforeExit");
         Select(ShellSection.Appearance);
         return false;
     }
@@ -91,20 +82,25 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     {
         Select(ShellSection.Appearance);
         var appearance = (AppearancePage)GetOrCreateSection(ShellSection.Appearance);
-        _protocolNotice.IsOpen = !appearance.HasCommunitySource;
+        SetNotice(ProtocolNotice, !appearance.HasCommunitySource);
         return appearance.OpenCommunityThemeAsync(versionId);
     }
 
     public void Navigate(ShellSection destination)
     {
-        _header.Text = Strings.Get(destination.ToString());
-        var page = GetOrCreateSection(destination);
-
-        if (Body.Children.Count > 3)
-            Body.Children.RemoveAt(3);
-        Body.Children.Add(page);
+        Heading.Text = Strings.Get(destination.ToString());
+        SectionContent.Content = GetOrCreateSection(destination);
         BodyScroll.ChangeView(null, 0, null, disableAnimation: true);
     }
+
+    private static void SetNotice(InfoBar notice, bool open)
+    {
+        notice.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        notice.IsOpen = open;
+    }
+
+    private void OnProtocolNoticeClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
+        sender.Visibility = Visibility.Collapsed;
 
     private UIElement GetOrCreateSection(ShellSection section)
     {
@@ -124,9 +120,6 @@ public sealed partial class ShellPage : Page, IAppNavigationService
 
     private UIElement CreateSection(ShellSection section)
     {
-        if (section == ShellSection.Home)
-            return CreateHome();
-
         if (section is ShellSection.Install or ShellSection.Updates)
         {
             if (_installViewModel is null)
@@ -149,12 +142,8 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                 return !running.HasUnknownProcess && running.StartTimes.Count > 0
                     && running.StartTimes.All(start => start > applied);
             }, TimeProvider.System);
-            var updates = new StackPanel { Spacing = 24 };
-            updates.Children.Add(new InstallPage(_installViewModel, showRemoval: false));
-            updates.Children.Add(new UpdateSchedulePage());
-            updates.Children.Add(new ManagedUpdatePolicyPage(new ManagedUpdatePolicyViewModel(policy, AppActivityLog.Log),
-                ManagerDeployment.InstalledExecutable is not null));
-            return updates;
+            return new UpdatesPage(_installViewModel, new ManagedUpdatePolicyViewModel(policy, AppActivityLog.Log),
+                ManagerDeployment.InstalledExecutable is not null);
         }
 
         if (section == ShellSection.Appearance)
@@ -171,10 +160,11 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                 if (args.PropertyName != nameof(AppearanceViewModel.PortStatus))
                     return;
 
-                _themeNotice.IsOpen = ThemeRisk;
-                if (!_themeNotice.IsOpen)
-                    _themeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
-                ThemeRiskChanged?.Invoke(_themeNotice.IsOpen);
+                var themeRisk = ThemeRisk;
+                SetNotice(ThemeNotice, themeRisk);
+                if (!themeRisk)
+                    ThemeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
+                ThemeRiskChanged?.Invoke(themeRisk);
             };
             var source = CommunityThemeSource.Approved?.CreateService(importer, store);
             var community = source is null ? null : new CommunityThemesViewModel(source, model);
@@ -184,8 +174,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         if (section == ShellSection.Settings)
         {
             var manager = new ManagerUpdateCoordinator(new GitHubManagerReleaseCatalog(), ManagerDeployment.Version);
-            return new SettingsPage(new SettingsViewModel(manager, AppActivityLog.Log), _windowId, () =>
-                Navigation.SelectedItem = Navigation.MenuItems[(int)ShellSection.Diagnostics]);
+            return new SettingsPage(new SettingsViewModel(manager, AppActivityLog.Log), _windowId);
         }
 
         if (section == ShellSection.Diagnostics)
@@ -196,48 +185,8 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         throw new ArgumentOutOfRangeException(nameof(section));
     }
 
-    private StackPanel CreateHome()
-    {
-        var actions = new StackPanel { Spacing = 12 };
-        foreach (var destination in new[] { ShellSection.Install, ShellSection.Updates, ShellSection.Appearance })
-        {
-            var title = Strings.Get(destination.ToString());
-            var description = Strings.Get($"Home{destination}Description");
-            var text = new StackPanel { Spacing = 2 };
-            text.Children.Add(new TextBlock
-            {
-                Text = title,
-                Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources["BodyStrongTextBlockStyle"],
-                TextWrapping = TextWrapping.Wrap
-            });
-            text.Children.Add(new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap });
-
-            var row = new Grid { ColumnSpacing = 16 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.Children.Add(new SymbolIcon(GetSymbol(destination)) { VerticalAlignment = VerticalAlignment.Center });
-            Grid.SetColumn(text, 1);
-            row.Children.Add(text);
-
-            var button = new Button
-            {
-                Content = row,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(16, 12, 16, 12)
-            };
-            AutomationProperties.SetAutomationId(button, $"Home{destination}");
-            AutomationProperties.SetName(button, title);
-            AutomationProperties.SetHelpText(button, description);
-            button.Click += (_, _) => Select(destination);
-            actions.Children.Add(button);
-        }
-        return actions;
-    }
-
     private static Symbol GetSymbol(ShellSection section) => section switch
     {
-        ShellSection.Home => Symbol.Home,
         ShellSection.Install => Symbol.Download,
         ShellSection.Updates => Symbol.Refresh,
         ShellSection.Appearance => Symbol.Pictures,

@@ -51,7 +51,8 @@ try {
 
         Copy-DotNetNotices $published "win-$architecture"
         foreach ($file in @('ChatGPTDesktopManager.App.exe', 'ChatGPTDesktopManager.App.pri',
-            'Microsoft.UI.Xaml.dll', 'coreclr.dll', 'Licenses/ChatGPTDesktopManager-AGPL-3.0.txt')) {
+            'Microsoft.UI.Xaml.dll', 'coreclr.dll', 'Assets/AppIcon.ico', 'Assets/AppIcon.png',
+            'Licenses/ChatGPTDesktopManager-AGPL-3.0.txt')) {
             if (!(Test-Path -LiteralPath (Join-Path $published $file) -PathType Leaf)) {
                 throw "The $platform payload is missing $file."
             }

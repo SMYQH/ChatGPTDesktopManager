@@ -15,6 +15,7 @@ UsePreviousAppDir=no
 DisableProgramGroupPage=yes
 DefaultGroupName={#ManagerName}
 UninstallDisplayIcon={app}\{#ManagerExe}
+SetupIconFile=..\src\ChatGPTDesktopManager.App\Assets\AppIcon.ico
 VersionInfoVersion={#ManagerVersion}
 VersionInfoProductName={#ManagerName}
 OutputBaseFilename=Setup

@@ -6,11 +6,27 @@
                     IsBackButtonVisible="Collapsed"
                     IsSettingsVisible="False"
                     PaneDisplayMode="Auto"
-                    OpenPaneLength="220"
+                    CompactModeThresholdWidth="0"
+                    OpenPaneLength="184"
                     SelectionChanged="OnSelectionChanged">
-        <ScrollViewer x:Name="BodyScroll">
-            <StackPanel x:Name="Body" Padding="32,24,32,32" Spacing="16"
-                        MaxWidth="900" HorizontalAlignment="Stretch" />
+        <ScrollViewer x:Name="BodyScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="1100" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Padding="24,16,24,24">
+                    <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
+                               AutomationProperties.AutomationId="SectionHeading" AutomationProperties.HeadingLevel="1"
+                               TextWrapping="Wrap" Margin="0,0,0,14" />
+                    <InfoBar x:Name="ProtocolNotice" Severity="Informational" Margin="0,0,0,12"
+                             Closed="OnProtocolNoticeClosed" Visibility="Collapsed" />
+                    <InfoBar x:Name="ThemeNotice" Severity="Warning" IsClosable="False" Margin="0,0,0,12"
+                             Visibility="Collapsed" />
+                    <ContentPresenter x:Name="SectionContent" HorizontalContentAlignment="Stretch" />
+                </StackPanel>
+            </Grid>
         </ScrollViewer>
     </NavigationView>
 </Page>

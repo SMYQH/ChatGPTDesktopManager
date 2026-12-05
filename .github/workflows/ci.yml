@@ -60,14 +60,23 @@ jobs:
       - name: Check native publish contents
         shell: pwsh
         run: |
-          foreach ($name in 'ChatGPTDesktopManager.App.exe', 'ChatGPTDesktopManager.App.pri', 'coreclr.dll') {
+          foreach ($name in 'ChatGPTDesktopManager.App.exe', 'ChatGPTDesktopManager.App.pri', 'coreclr.dll',
+              'Assets/AppIcon.ico', 'Assets/AppIcon.png') {
             if (!(Test-Path -LiteralPath "artifacts/native-app/$name" -PathType Leaf)) { throw "Missing $name." }
           }
           $app = Start-Process -FilePath 'artifacts/native-app/ChatGPTDesktopManager.App.exe' -ArgumentList '--scheduled-chatgpt-update' -Wait -PassThru -WindowStyle Hidden
           if ($app.ExitCode -ne 1) { throw "Unexpected result from the native portable executable ($($app.ExitCode))." }
       - name: Check the native WinUI window
+        id: portable-window
         shell: pwsh
-        run: ./scripts/Test-ManagerWindow.ps1 -Executable artifacts/native-app/ChatGPTDesktopManager.App.exe
+        run: ./scripts/Test-ManagerWindow.ps1 -Executable artifacts/native-app/ChatGPTDesktopManager.App.exe -ScreenshotDirectory artifacts/portable-screenshots
+      - name: Upload portable UI screenshots
+        if: ${{ !cancelled() && steps.portable-window.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-portable-ui-${{ matrix.architecture }}
+          path: artifacts/portable-screenshots/*.png
+          if-no-files-found: error
 
   delivery:
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
@@ -152,12 +161,17 @@ jobs:
           name: ${{ inputs.verify_upgrade && 'windows-upgrade-installer' || 'windows-installer' }}
           path: artifacts/windows-delivery
       - name: Test native Setup installation and removal
+        id: installed-window
         shell: pwsh
         env:
           EXPECTED_ARCHITECTURE: ${{ matrix.architecture }}
           VERIFY_UPGRADE: ${{ inputs.verify_upgrade }}
         run: |
-          $options = @{ Installer = 'artifacts/windows-delivery/Setup.exe'; Architecture = $env:EXPECTED_ARCHITECTURE }
+          $options = @{
+            Installer = 'artifacts/windows-delivery/Setup.exe'
+            Architecture = $env:EXPECTED_ARCHITECTURE
+            ScreenshotDirectory = 'artifacts/manager-screenshots'
+          }
           if ($env:VERIFY_UPGRADE -eq 'true') {
             $previous = Join-Path $env:RUNNER_TEMP 'ChatGPTDesktopManager-v0.0.1-Setup.exe'
             Invoke-WebRequest 'https://github.com/SMYQH/ChatGPTDesktopManager/releases/download/v0.0.1/Setup.exe' -OutFile $previous
@@ -167,6 +181,13 @@ jobs:
             $options.PreviousInstaller = $previous
           }
           ./scripts/Test-WindowsInstallation.ps1 @options
+      - name: Upload installed UI screenshots
+        if: ${{ !cancelled() && steps.installed-window.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-ui-${{ matrix.architecture }}
+          path: artifacts/manager-screenshots/*.png
+          if-no-files-found: error
 
   release:
     if: github.ref_type == 'tag'
@@ -201,6 +222,8 @@ jobs:
           ChatGPT Desktop Manager manages installation, updates, and appearance for ChatGPT and Codex on Windows. The interface supports English and Simplified Chinese.
 
           Run the unsigned **Setup.exe** on x64 or ARM64. Verify the download with **SHA256SUMS.txt**. The accompanying source ZIP contains the AGPL-3.0 project and build instructions.
+
+          The release workflow includes installed UI screenshots and **protable.zip** for portable testing. [Windows CI artifacts](https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID)
 
           Applying wallpaper inside ChatGPT requires a compatible renderer and explicit consent to start its local debugger. [Native acceptance and release guide](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/docs/RELEASING.md)
           "@ | Set-Content -LiteralPath $notes -Encoding utf8

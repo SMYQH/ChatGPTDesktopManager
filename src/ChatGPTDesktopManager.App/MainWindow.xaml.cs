@@ -19,6 +19,7 @@ namespace ChatGPTDesktopManager.App;
 /// </summary>
 public sealed partial class MainWindow : Window
 {
+    private static readonly string IconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
     private readonly ShellPage _shell;
     private SystemTrayIconService? _tray;
 
@@ -29,7 +30,7 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
 
-        AppWindow.SetIcon("Assets/AppIcon.ico");
+        AppWindow.SetIcon(IconPath);
 
         // Navigate the root frame to the main page on startup.
         Title = Strings.Get("AppTitle");
@@ -51,7 +52,7 @@ public sealed partial class MainWindow : Window
         }
 
         _tray ??= new SystemTrayIconService(WinRT.Interop.WindowNative.GetWindowHandle(this),
-            Strings.Get("AppTitle"), () => DispatcherQueue.TryEnqueue(ShowWindow), TrayCommands);
+            IconPath, Strings.Get("AppTitle"), () => DispatcherQueue.TryEnqueue(ShowWindow), TrayCommands);
         _tray.Show();
     }
 

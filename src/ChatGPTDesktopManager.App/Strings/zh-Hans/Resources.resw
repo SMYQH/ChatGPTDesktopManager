@@ -2,15 +2,12 @@
 <root>
   <data name="AppTitle" xml:space="preserve"><value>ChatGPT 桌面管理器</value></data>
   <data name="ProtocolReceived" xml:space="preserve"><value>社区来源当前不可用。请从此设备导入兼容的 ZIP 主题或壁纸。</value></data>
-  <data name="Home" xml:space="preserve"><value>主页</value></data>
   <data name="Install" xml:space="preserve"><value>安装</value></data>
   <data name="Updates" xml:space="preserve"><value>更新</value></data>
   <data name="Appearance" xml:space="preserve"><value>外观</value></data>
   <data name="Settings" xml:space="preserve"><value>设置</value></data>
   <data name="Diagnostics" xml:space="preserve"><value>诊断</value></data>
-  <data name="HomeInstallDescription" xml:space="preserve"><value>安装或卸载官方 Windows 应用。</value></data>
-  <data name="HomeUpdatesDescription" xml:space="preserve"><value>检查 ChatGPT 更新并管理更新计划。</value></data>
-  <data name="HomeAppearanceDescription" xml:space="preserve"><value>导入壁纸或切换主题。</value></data>
+  <data name="PackageHeading.Text" xml:space="preserve"><value>ChatGPT 桌面应用</value></data>
   <data name="DiagnosticsDescription.Text" xml:space="preserve"><value>复制近期活动记录。记录不含账号信息或应用内容。</value></data>
   <data name="DiagnosticsCopyButton.Content" xml:space="preserve"><value>复制诊断日志</value></data>
   <data name="DiagnosticCopied" xml:space="preserve"><value>已复制诊断日志。</value></data>
@@ -155,7 +152,6 @@
   <data name="SettingsManagerDigest.Header" xml:space="preserve"><value>来自 GitHub 的 SHA-256</value></data>
   <data name="SettingsManagerFailed" xml:space="preserve"><value>无法检查管理器更新。</value></data>
   <data name="SettingsOpenRelease.Content" xml:space="preserve"><value>打开发行页面</value></data>
-  <data name="SettingsDiagnostics.Content" xml:space="preserve"><value>打开诊断</value></data>
   <data name="ScheduleTitle.Text" xml:space="preserve"><value>ChatGPT 桌面版更新计划</value></data>
   <data name="ScheduleManual" xml:space="preserve"><value>手动</value></data>
   <data name="ScheduleNotifyDaily" xml:space="preserve"><value>每日检查并通知</value></data>

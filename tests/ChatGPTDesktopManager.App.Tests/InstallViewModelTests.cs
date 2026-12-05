@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Http;
 using ChatGPTDesktopManager.App.ViewModels;
 using ChatGPTDesktopManager.Application.Diagnostics;
@@ -234,8 +235,27 @@ public sealed class InstallViewModelTests
             () => new MemoryStream(), new UninstallChatGpt(packages));
         await model.CheckCommand.ExecuteAsync(null);
 
-        await model.InstallCommand.ExecuteAsync(null);
+        var originalContext = SynchronizationContext.Current;
+        var delayedProgress = new DelayedDownloadProgress(originalContext);
+        var delivered = 0;
+        model.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(InstallViewModel.StatusKey) && model.StatusKey == "PackageCancelled")
+                delivered += delayedProgress.Deliver();
+        };
+        Task operation;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(delayedProgress);
+            operation = model.InstallCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(originalContext);
+        }
+        await operation;
 
+        Assert.True(delivered > 0);
         Assert.Equal("PackageCancelled", model.StatusKey);
         Assert.Equal(installed.ToString(), model.Installed);
         Assert.False(model.IsDownloadPaused);
@@ -326,6 +346,32 @@ public sealed class InstallViewModelTests
 
         Assert.True(packages.Deployed);
         Assert.Equal("PackageCompleted", model.StatusKey);
+    }
+
+    private sealed class DelayedDownloadProgress(SynchronizationContext? originalContext) : SynchronizationContext
+    {
+        private readonly ConcurrentQueue<(SendOrPostCallback Callback, object State)> _pending = new();
+
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            if (state is DownloadProgress)
+                _pending.Enqueue((callback, state));
+            else if (originalContext is not null)
+                originalContext.Post(callback, state);
+            else
+                base.Post(callback, state);
+        }
+
+        public int Deliver()
+        {
+            var delivered = 0;
+            while (_pending.TryDequeue(out var report))
+            {
+                report.Callback(report.State);
+                delivered++;
+            }
+            return delivered;
+        }
     }
 
     private sealed class PackageWorkflow(bool canResume) : IReleaseCatalog, IChatGptInstallation,
