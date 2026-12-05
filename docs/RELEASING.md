@@ -42,11 +42,11 @@ For installed acceptance, use a Windows account and ChatGPT profile reserved for
 | Wallpaper and recovery | In the existing test profile, verify the wallpaper and normal app interaction on a compatible renderer. Confirm the unavailable state on an incompatible renderer. Restore the official appearance and confirm normal launch and debugger closure. |
 | Accessibility and clipboard | Narrator announces navigation, controls, progress and errors in English and Simplified Chinese. Keyboard navigation reaches the same controls. A copied Diagnostics report pastes into another app and contains sanitized information. |
 
-Run the hosted x64 and ARM64 CI jobs on the approved release commit. Record both results alongside the candidate checksums. The hosted matrix covers native automated checks. Run the interactive checklist in a Windows desktop session.
+The tag workflow runs the hosted x64 and ARM64 tests and starts the portable executable on both architectures. It also runs Setup, verifies installed registration and starts the installed executable on a disposable x64 runner before removing it. Record the hosted results alongside the candidate checksums. Run the remaining interactive checks in a Windows desktop session.
 
 ## GitHub release assets
 
-Release only after owner approval. Use a stable tag `v<version>` with all four version components. Provide the corresponding AGPL-3.0 source, build instructions, license and notices with any binary. For an approved binary release, upload the exact file `Setup.exe` and its SHA-256. Keep `protable.zip` in the test artifacts. Check Settings against the uploaded installer after publication. A source-only release leaves the installer offer unavailable. [GitHub release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
+After owner approval, push a stable tag such as `v0.0.1` that matches the three-part app version. Windows CI publishes `Setup.exe`, the corresponding AGPL-3.0 source ZIP and `SHA256SUMS.txt` after the native matrix, installer test and release guard pass. The source ZIP contains build instructions, the license and notices. Obtain `protable.zip` from the workflow's test artifacts. Check Settings against the uploaded installer after publication. A source-only release leaves the installer offer unavailable. [GitHub release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
 
 - [Unsigned distribution decision](decisions/0004-release-signing.md)
 - [Windows App SDK self-contained deployment](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)

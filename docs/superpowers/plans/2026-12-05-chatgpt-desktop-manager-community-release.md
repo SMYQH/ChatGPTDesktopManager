@@ -125,11 +125,11 @@ The guard now checks history reachable from the release commit. A synthetic fixt
 
 **接口：**
 - CI 在 Windows runner 构建 x64 与 ARM64，并运行适用测试。
-- CI 使用只读权限。GitHub 公开发布和推送发行物仍需用户另行授权。
+- 构建与测试任务使用只读权限。获批的版本标签触发独立的发行任务，该任务仅使用发布所需的仓库写权限。
 
 - [x] **步骤 1：** 写工作流验收检查：两种架构都构建；测试失败会阻断；release protection 失败会阻断；权限最小化。
 - [x] **步骤 2：** 用当前 GitHub Actions 官方文档核对 Windows matrix、.NET SDK、artifact 和 permissions 语法；记录所用 action 版本策略。
-- [x] **步骤 3：** 创建 CI workflow；固定第三方 actions 的安全引用策略；无发布凭据。
+- [x] **步骤 3：** 创建 CI workflow；固定第三方 actions 的安全引用策略。发行任务使用工作流令牌发布已验证的资产。
 - [ ] **步骤 4：** 在分支运行 x64/ARM64 构建、相关测试及 release guard；确认失败任务阻断总结果。
 - [x] **步骤 5：** 提交 CI 工作流。
 
@@ -156,6 +156,8 @@ Actionlint 1.7.12 accepted the workflow. Local runs of its PowerShell commands p
 - [ ] **步骤 5：** 完成 `Setup.exe` 实机安装和升级验收。源码发行可独立推进，公开发布仍需用户另行授权。
 
 The `0.1.0.39` delivery build carries the AGPL-3.0 license and third-party notices in each architecture's app payload. Both architectures publish with the .NET and Windows App SDK runtimes and the app resources. The final install and upgrade checks use the [native acceptance procedure](../../RELEASING.md#native-acceptance-before-binary-release).
+
+The owner approved publishing `v0.0.1`. The tag workflow gates publication on the x64 and ARM64 matrix, the disposable x64 installer check and the source archive guard. It publishes Setup, corresponding source and SHA-256 checksums, with the portable ZIP available as a test artifact.
 
 During the earlier `0.1.0.28` MSIX spike, a clean source restore triggered WinUI error `WMC1006` from a deep extraction path. The same source and dependencies built from a shorter path. All 213 x64 tests and both architecture archive checks passed for that candidate. [Windows path length limits](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation)
 

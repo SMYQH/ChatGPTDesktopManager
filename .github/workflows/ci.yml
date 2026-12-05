@@ -3,6 +3,8 @@ name: Windows CI
 on:
   pull_request:
   push:
+    branches: ['**']
+    tags: ['v*.*.*']
   workflow_dispatch:
 
 permissions:
@@ -56,8 +58,11 @@ jobs:
           foreach ($name in 'ChatGPTDesktopManager.App.exe', 'ChatGPTDesktopManager.App.pri', 'coreclr.dll') {
             if (!(Test-Path -LiteralPath "artifacts/native-app/$name" -PathType Leaf)) { throw "Missing $name." }
           }
+          $app = Start-Process -FilePath 'artifacts/native-app/ChatGPTDesktopManager.App.exe' -ArgumentList '--scheduled-chatgpt-update' -Wait -PassThru -WindowStyle Hidden
+          if ($app.ExitCode -ne 1) { throw "Unexpected result from the native portable executable ($($app.ExitCode))." }
 
   delivery:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     needs: windows
     runs-on: windows-2025
     steps:
@@ -89,9 +94,47 @@ jobs:
       - name: Build Setup.exe and the portable test ZIP
         shell: pwsh
         run: ./scripts/Build-WindowsDelivery.ps1 -InnoCompiler $env:INNO_COMPILER -OutputDirectory artifacts/windows-delivery
+      - name: Test Setup installation and removal
+        shell: pwsh
+        run: ./scripts/Test-WindowsInstallation.ps1 -Installer artifacts/windows-delivery/Setup.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-delivery
           path: artifacts/windows-delivery/
           if-no-files-found: error
           compression-level: 0
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: delivery
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-delivery
+          path: artifacts/windows-delivery
+      - name: Prepare the installer and corresponding source
+        shell: pwsh
+        run: ./scripts/New-WindowsReleaseAssets.ps1 -Tag $env:GITHUB_REF_NAME -DeliveryDirectory artifacts/windows-delivery -OutputDirectory artifacts/public-release
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @(Get-ChildItem -LiteralPath 'artifacts/public-release' -File | ForEach-Object FullName)
+          $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          @"
+          ChatGPT Desktop Manager manages installation, updates, and appearance for ChatGPT and Codex on Windows. The interface supports English and Simplified Chinese.
+
+          Run the unsigned **Setup.exe** on x64 or ARM64. Verify the download with **SHA256SUMS.txt**. The accompanying source ZIP contains the AGPL-3.0 project and build instructions.
+
+          Applying wallpaper inside ChatGPT requires a compatible renderer and explicit consent to start its local debugger. [Native acceptance and release guide](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/docs/RELEASING.md)
+          "@ | Set-Content -LiteralPath $notes -Encoding utf8
+          gh release create $env:GITHUB_REF_NAME @files --repo $env:GITHUB_REPOSITORY --verify-tag --title "ChatGPT Desktop Manager $env:GITHUB_REF_NAME" --notes-file $notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

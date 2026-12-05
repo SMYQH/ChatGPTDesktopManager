@@ -20,7 +20,7 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
     private string? _managerPackageSha256;
 
     public string InstalledVersionText => string.Format(CultureInfo.CurrentCulture,
-        Strings.Get("SettingsInstalledVersion"), manager.InstalledVersion);
+        Strings.Get("SettingsInstalledVersion"), DisplayVersion(manager.InstalledVersion));
     public string CacheDirectory { get => _cacheDirectory; set => SetProperty(ref _cacheDirectory, value); }
     public bool Resume { get => _resume; set => SetProperty(ref _resume, value); }
     public string CacheMessage { get => _cacheMessage; private set => SetProperty(ref _cacheMessage, value); }
@@ -52,13 +52,16 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
         if (result.Status == ManagerUpdateStatus.Available && result.Release is { } release)
         {
             ManagerMessage = string.Format(CultureInfo.CurrentCulture, Strings.Get("SettingsManagerAvailable"),
-                release.Version, release.PackageFileName);
+                DisplayVersion(release.Version), release.PackageFileName);
             Release = release.ReleasePage;
             ManagerPackageSha256 = release.PackageSha256;
         }
         else
             ManagerMessage = Strings.Get("SettingsManager" + result.Status);
     }, () => ManagerMessage = Strings.Get("SettingsManagerFailed"), recordManagerCheck: true);
+
+    private static string DisplayVersion(Version version) =>
+        version.Revision == 0 ? version.ToString(3) : version.ToString();
 
     private async Task RunAsync(Func<Task> operation, Action onFailure, bool recordManagerCheck = false)
     {

@@ -14,7 +14,7 @@ A new download removes older manager-owned checkpoints for the same architecture
 
 ## Install and test
 
-Run **Setup.exe** for the installed manager. It installs the native x64 or ARM64 build to Program Files, with a Start shortcut and an entry in Installed apps. The installer is unsigned.
+Download and run **Setup.exe** for the installed manager. It installs the native x64 or ARM64 build to Program Files, with a Start shortcut and an entry in Installed apps. The installer is unsigned. [GitHub Releases](https://github.com/SMYQH/ChatGPTDesktopManager/releases/latest)
 
 Use **protable.zip** for testing. Extract it to a writable folder, then open **ChatGPTDesktopManager.App.exe** inside **x64** or **arm64**. The portable build stores its settings, theme library, and logs in **test-data** beside the executable. Use the installed manager to test daily scheduling, registered links, notifications, and changes that require elevation.
 

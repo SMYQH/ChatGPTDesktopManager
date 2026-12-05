@@ -10,8 +10,8 @@ $compiler = (Resolve-Path -LiteralPath $InnoCompiler).Path
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $projectDirectory = Join-Path $root 'src/ChatGPTDesktopManager.App'
 $project = Join-Path $projectDirectory 'ChatGPTDesktopManager.App.csproj'
-$version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version
-if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Expected a four-part manager version.' }
+$version = ([xml](Get-Content -LiteralPath $project -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+if ($version -notmatch '^[0-9]+(\.[0-9]+){2,3}$') { throw 'Expected a three- or four-part manager version.' }
 
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $root "artifacts/windows-$version" }
 $outputRoot = [IO.Path]::GetFullPath($OutputDirectory)

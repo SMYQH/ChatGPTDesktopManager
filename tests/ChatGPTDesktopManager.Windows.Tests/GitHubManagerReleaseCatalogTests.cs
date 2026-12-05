@@ -95,18 +95,46 @@ public sealed class GitHubManagerReleaseCatalogTests
         Assert.Null(result.PackageSha256);
     }
 
-    private static string MakeRelease(params object[] assets) => JsonSerializer.Serialize(new
+    [Theory]
+    [InlineData("v0.0.1", true)]
+    [InlineData("v0.0", false)]
+    [InlineData("v00.0.1", false)]
+    [InlineData("v0.0.1-preview", false)]
+    [InlineData("v0.0.65536", false)]
+    public async Task Reads_stable_three_part_release_tags_as_windows_versions(string tag, bool accepted)
     {
-        tag_name = Tag,
+        using var http = new HttpClient(new ReleaseHandler(HttpStatusCode.OK,
+            MakeRelease(tag, MakeAsset("Setup.exe", null, tag))));
+        var catalog = new GitHubManagerReleaseCatalog(http, Architecture.X64);
+
+        var result = await catalog.CheckAsync(TestContext.Current.CancellationToken);
+
+        if (accepted)
+        {
+            Assert.NotNull(result);
+            Assert.Equal(new Version(0, 0, 1, 0), result.Version);
+            Assert.Equal(new Uri(ReleaseRoot + "tag/" + tag), result.ReleasePage);
+        }
+        else
+        {
+            Assert.Null(result);
+        }
+    }
+
+    private static string MakeRelease(params object[] assets) => MakeRelease(Tag, assets);
+
+    private static string MakeRelease(string tag, params object[] assets) => JsonSerializer.Serialize(new
+    {
+        tag_name = tag,
         draft = false,
         prerelease = false,
-        html_url = ReleaseRoot + "tag/" + Tag,
+        html_url = ReleaseRoot + "tag/" + tag,
         assets
     });
 
-    private static object MakeAsset(string name, object? digest)
+    private static object MakeAsset(string name, object? digest, string tag = Tag)
     {
-        return new { name, state = "uploaded", size = 1024, browser_download_url = ReleaseRoot + "download/" + Tag + "/" + name, digest };
+        return new { name, state = "uploaded", size = 1024, browser_download_url = ReleaseRoot + "download/" + tag + "/" + name, digest };
     }
 
     [Fact]

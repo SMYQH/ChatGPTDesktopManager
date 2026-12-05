@@ -54,10 +54,13 @@ public sealed class GitHubManagerReleaseCatalog : IManagerReleaseCatalog
         var tag = release.GetProperty("tag_name").GetString();
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean()
             || tag is null || !tag.StartsWith('v') || !Version.TryParse(tag.AsSpan(1), out var version)
-            || version.Revision < 0 || tag != "v" + version.ToString(4)
+            || version.Build < 0 || tag != "v" + version.ToString()
             || version.Major > ushort.MaxValue || version.Minor > ushort.MaxValue
             || version.Build > ushort.MaxValue || version.Revision > ushort.MaxValue)
             return null;
+
+        if (version.Revision < 0)
+            version = new Version(version.Major, version.Minor, version.Build, 0);
 
         var page = Releases + "tag/" + tag;
         if (!HasText(release, "html_url", page)
