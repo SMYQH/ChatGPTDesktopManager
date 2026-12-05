@@ -9,6 +9,118 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 public sealed class ResumablePackageDownloadServiceTests
 {
     [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    public async Task Download_preserves_unrecognized_checkpoint_files(bool hasPartial, bool hasMetadata, bool validResponse)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 8, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+        var target = Path.Combine(directory.FullName, $"ChatGPT-x64-{release.Version}.msix");
+        var partial = target + ".partial.msix";
+        var metadata = partial + ".etag";
+
+        try
+        {
+            if (hasPartial)
+                await File.WriteAllTextAsync(partial, "Unrelated file", token);
+            if (hasMetadata)
+                await File.WriteAllTextAsync(metadata, "Unrelated metadata", token);
+
+            using var http = new HttpClient(new ResponseHandler(request =>
+            {
+                Assert.Null(request.Headers.Range);
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new StringContent("12345678")
+                };
+                response.Headers.ETag = new EntityTagHeaderValue(validResponse ? "\"revision\"" : "\"changed\"");
+                return response;
+            }));
+            var downloader = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+
+            if (validResponse)
+            {
+                await downloader.DownloadAsync(release, target, new RecordedProgress(), token);
+                Assert.Equal("12345678", await File.ReadAllTextAsync(target, token));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<InvalidDataException>(() =>
+                    downloader.DownloadAsync(release, target, new RecordedProgress(), token));
+                Assert.False(File.Exists(target));
+            }
+
+            Assert.Equal(hasPartial, File.Exists(partial));
+            Assert.Equal(hasMetadata, File.Exists(metadata));
+            if (hasPartial)
+                Assert.Equal("Unrelated file", await File.ReadAllTextAsync(partial, token));
+            if (hasMetadata)
+                Assert.Equal("Unrelated metadata", await File.ReadAllTextAsync(metadata, token));
+            Assert.Empty(Directory.EnumerateFiles(directory.FullName, ".*.partial.msix"));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Checkpoint_path_claimed_during_request_is_preserved_on_retry(bool metadataPath)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 8, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+        var target = Path.Combine(directory.FullName, $"ChatGPT-x64-{release.Version}.msix");
+        var partial = target + ".partial.msix";
+        var conflict = metadataPath ? partial + ".etag" : partial;
+        var requested = false;
+
+        try
+        {
+            using var http = new HttpClient(new ResponseHandler(request =>
+            {
+                if (!requested)
+                {
+                    requested = true;
+                    File.WriteAllText(conflict, "Unrelated file");
+                }
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new StringContent("12345678")
+                };
+                response.Headers.ETag = new EntityTagHeaderValue("\"revision\"");
+                return response;
+            }));
+            var downloader = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+
+            await Assert.ThrowsAsync<IOException>(() => downloader.DownloadAsync(release, target, new RecordedProgress(), token));
+            Assert.False(File.Exists(target));
+            if (metadataPath)
+                Assert.False(File.Exists(partial));
+            Assert.Equal("Unrelated file", await File.ReadAllTextAsync(conflict, token));
+
+            await downloader.DownloadAsync(release, target, new RecordedProgress(), token);
+            Assert.Equal("12345678", await File.ReadAllTextAsync(target, token));
+            Assert.Equal("Unrelated file", await File.ReadAllTextAsync(conflict, token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData("unchanged")]
     [InlineData("replaced")]
     [InlineData("locked")]

@@ -186,6 +186,8 @@ Cache maintenance runs during package operations. It removes superseded partials
 
 Both cleanup paths compare release versions before removing a file. A regression test downloaded and reused an older release in a temporary cache. The newer verified package and newer download checkpoint both remained available.
 
+A transfer uses a separate staging file when an unrecognized file occupies its checkpoint path. The transfer can be cancelled, but cannot resume until its tracked checkpoint paths are available. Tests cover existing partial files, existing validators, rejected responses, and a conflicting file created while an HTTP request is in flight. A retry preserves the conflicting file and verifies the new download.
+
 An isolated x64 WinUI test invoked the native uninstall controls. The default confirmation requested data preservation. A simulated refusal kept the installed version visible. Cancelling the separate cleanup confirmation sent no removal request and cleared the checkbox. Confirming cleanup sent an explicit data-removal request to the test installer.
 
 The same test paused an HTTP fixture after writing 1 MiB. A conflicting destination file caused Settings to reject the cache move and retain the existing preference and files. Once the conflict was removed, Settings moved the partial file and its revision record together. Resume requested the remaining bytes with HTTP Range, and the reconstructed file matched the fixture payload. English and Simplified Chinese resources resolved for the cleanup prompt and cache failure. The test used simulated deployment and removal.

@@ -83,8 +83,22 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         var etag = EntityTagHeaderValue.TryParse(release.EntityTag, out var tag)
             && !tag.IsWeak && tag.Tag != "*" ? tag : null;
         var revision = etag is null ? null : FormattableString.Invariant($"{release.Architecture}|{release.Version}|{release.Size}|{etag.Tag}");
-        var offset = await ReadResumeOffsetAsync(partial, metadata, revision, release.Size,
+        var (offset, matchingCheckpoint) = await ReadResumeCheckpointAsync(partial, metadata, revision, release.Size,
             cancellationToken).ConfigureAwait(false);
+        var ownsCheckpoint = matchingCheckpoint || (revision is not null
+            && PackageResumeRecord.IsOwnedPartial(partial, metadata, resumeAfterRestart: true));
+        if (revision is null || (!ownsCheckpoint
+            && (File.Exists(partial) || Directory.Exists(partial) || File.Exists(metadata) || Directory.Exists(metadata))))
+        {
+            // Leave unrecognized checkpoint files in place and use a fresh staging file.
+            partial = Path.Combine(_root, $".{Guid.NewGuid():N}.partial.msix");
+            revision = null;
+        }
+
+        var ownsPartial = ownsCheckpoint;
+        var ownsMetadata = ownsCheckpoint;
+        var resumable = revision is not null;
+
         cancellationToken.ThrowIfCancellationRequested();
         if (isManagedName)
             PackageCacheRetention.TrimSupersededPartials(_root, prefix, release.Version);
@@ -92,7 +106,6 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         if (!_diskSpace.CanPrepare(_root, release.Size, release.Size - offset))
             throw new InsufficientPackageSpaceException();
 
-        var resumable = revision is not null;
         try
         {
             if (offset < release.Size)
@@ -108,15 +121,19 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 var append = ValidateResponse(response, release, etag, offset);
                 offset = append ? offset : 0;
 
-                if (!append)
-                    File.Delete(metadata);
-                await using var file = new FileStream(partial, append ? FileMode.Open : FileMode.Create, FileAccess.Write,
+                await using var file = new FileStream(partial, ownsPartial ? FileMode.Open : FileMode.CreateNew, FileAccess.Write,
                     FileShare.None, 1, useAsync: true);
-                if (file.Length != offset)
+                ownsPartial = true;
+                if (append && file.Length != offset)
                     throw new InvalidDataException("The partial file changed.");
+                if (!append)
+                    file.SetLength(0);
                 file.Position = offset;
                 if (revision is not null)
-                    await PackageResumeRecord.SaveAsync(metadata, revision, cancellationToken).ConfigureAwait(false);
+                {
+                    await PackageResumeRecord.SaveAsync(metadata, revision, ownsMetadata, cancellationToken).ConfigureAwait(false);
+                    ownsMetadata = true;
+                }
 
                 progress.Report(new DownloadProgress(offset, release.Size, resumable));
                 await using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -129,20 +146,23 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
 
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(partial, target);
-            File.Delete(metadata);
+            if (ownsMetadata)
+                File.Delete(metadata);
             if (isManagedName)
                 PackageCacheRetention.RememberVerifiedPackage(_root, target, prefix, release.Version);
             progress.Report(new DownloadProgress(release.Size, release.Size, false));
         }
-        catch (Exception error) when (error is InvalidDataException or PackageVerificationException || !resumable)
+        catch (Exception error) when (error is InvalidDataException or PackageVerificationException || !ownsMetadata)
         {
-            File.Delete(metadata);
-            File.Delete(partial);
+            if (ownsMetadata)
+                File.Delete(metadata);
+            if (ownsPartial)
+                File.Delete(partial);
             throw;
         }
     }
 
-    private async Task<long> ReadResumeOffsetAsync(string path, string metadata, string? revision, long size,
+    private async Task<(long Offset, bool Matches)> ReadResumeCheckpointAsync(string path, string metadata, string? revision, long size,
         CancellationToken cancellationToken)
     {
         if (revision is not null && File.Exists(path) && File.Exists(metadata)
@@ -150,11 +170,11 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         {
             var record = await File.ReadAllTextAsync(metadata, cancellationToken).ConfigureAwait(false);
             var length = new FileInfo(path).Length;
-            if (length > 0 && length <= size && PackageResumeRecord.GetRevision(record, _resumeAfterRestart) == revision)
-                return length;
+            if (length <= size && PackageResumeRecord.GetRevision(record, resumeAfterRestart: true) == revision)
+                return (PackageResumeRecord.GetRevision(record, _resumeAfterRestart) == revision ? length : 0, true);
         }
 
-        return 0;
+        return (0, false);
     }
 
     private static bool ValidateResponse(HttpResponseMessage response, PackageRelease release,

@@ -43,7 +43,7 @@ internal static class PackageResumeRecord
             && file.Name == $"ChatGPT-{PackageRelease.GetArchitectureLabel(architecture)}-{version}.msix.partial.msix";
     }
 
-    public static async Task SaveAsync(string metadata, string revision, CancellationToken cancellationToken)
+    public static async Task SaveAsync(string metadata, string revision, bool overwrite, CancellationToken cancellationToken)
     {
         var staged = Path.Combine(Path.GetDirectoryName(metadata)!, $".{Guid.NewGuid():N}.part");
         try
@@ -55,7 +55,7 @@ internal static class PackageResumeRecord
                 await file.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
             }
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(staged, metadata, overwrite: true);
+            File.Move(staged, metadata, overwrite);
         }
         finally
         {
