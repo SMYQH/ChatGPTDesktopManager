@@ -11,6 +11,8 @@ public sealed class DailySchedulePermissionException(Exception cause)
 public sealed class DailyScheduleConflictException()
     : InvalidOperationException("A different task already uses the manager's schedule name.");
 
+public enum DailyScheduleState { Inactive, Active, Conflict }
+
 public sealed class DailyChatGptSchedule(string executablePath)
 {
     private const string TaskPrefix = "ChatGPTDesktopManager-";
@@ -19,13 +21,36 @@ public sealed class DailyChatGptSchedule(string executablePath)
     private const int UpdateTask = 4;
     private const int TaskNotFound = unchecked((int)0x80070002);
 
+    public Task<DailyScheduleState> ReadStateAsync(CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        var sid = GetUserSid();
+        dynamic service = CreateScheduler();
+        dynamic? folder = null;
+        object? task = null;
+        object? definition = null;
+        try
+        {
+            service.Connect();
+            folder = service.GetFolder("\\");
+            task = FindTask((object)folder, TaskPrefix + sid);
+            if (task is not null)
+                definition = ((dynamic)task).Definition;
+            return ReadDefinitionState(definition, executablePath, sid);
+        }
+        finally
+        {
+            if (definition is not null) Marshal.ReleaseComObject(definition);
+            if (task is not null) Marshal.ReleaseComObject(task);
+            if (folder is not null) Marshal.ReleaseComObject(folder);
+            Marshal.ReleaseComObject(service);
+        }
+    }, cancellationToken);
+
     public Task ApplyAsync(ChatGptUpdateMode mode, CancellationToken cancellationToken) => Task.Run(() =>
     {
-        using var identity = WindowsIdentity.GetCurrent();
-        var sid = identity.User?.Value ?? throw new InvalidOperationException("The current user could not be identified.");
+        var sid = GetUserSid();
         var name = TaskPrefix + sid;
-        var type = Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!;
-        dynamic service = Activator.CreateInstance(type)!;
+        dynamic service = CreateScheduler();
         dynamic? folder = null;
         dynamic? definition = null;
         object? existing = null;
@@ -82,8 +107,7 @@ public sealed class DailyChatGptSchedule(string executablePath)
 
     public static void RemoveForInstallation(string executablePath)
     {
-        var type = Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!;
-        dynamic service = Activator.CreateInstance(type)!;
+        dynamic service = CreateScheduler();
         dynamic? folder = null;
         dynamic? tasks = null;
         try
@@ -117,6 +141,15 @@ public sealed class DailyChatGptSchedule(string executablePath)
         }
     }
 
+    private static object CreateScheduler() =>
+        Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!)!;
+
+    private static string GetUserSid()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return identity.User?.Value ?? throw new InvalidOperationException("The current user could not be identified.");
+    }
+
     internal static object? FindTask(object folder, string name)
     {
         try
@@ -139,6 +172,24 @@ public sealed class DailyChatGptSchedule(string executablePath)
         finally
         {
             Marshal.ReleaseComObject(definition);
+        }
+    }
+
+    internal static DailyScheduleState ReadDefinitionState(object? definition, string executablePath, string sid)
+    {
+        if (definition is null)
+            return DailyScheduleState.Inactive;
+        if (!OwnsTaskDefinition(definition, executablePath, sid))
+            return DailyScheduleState.Conflict;
+
+        dynamic settings = ((dynamic)definition).Settings;
+        try
+        {
+            return (bool)settings.Enabled ? DailyScheduleState.Active : DailyScheduleState.Inactive;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(settings);
         }
     }
 

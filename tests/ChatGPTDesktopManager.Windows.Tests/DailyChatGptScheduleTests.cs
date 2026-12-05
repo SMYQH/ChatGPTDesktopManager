@@ -24,6 +24,7 @@ public sealed class DailyChatGptScheduleTests
             var error = Assert.ThrowsAny<Exception>(() => { _ = folder.GetTask(name); });
             Assert.Equal(unchecked((int)0x80070002), error.HResult);
             Assert.Null(DailyChatGptSchedule.FindTask((object)folder, name));
+            Assert.Equal(DailyScheduleState.Inactive, DailyChatGptSchedule.ReadDefinitionState(null, ManagerPath, ScheduleUser));
 
             DailyChatGptSchedule.DeleteTaskIfPresent((object)folder, name);
             DailyChatGptSchedule.DeleteTaskIfPresent((object)folder, name);
@@ -37,26 +38,30 @@ public sealed class DailyChatGptScheduleTests
     }
 
     [Theory]
-    [InlineData(ManagerPath, ScheduledUpdate, 1, ScheduleUser, true)]
-    [InlineData(@"c:\program files\chatgpt desktop manager\chatgptdesktopmanager.app.exe", ScheduledUpdate, 1, ScheduleUser, true)]
-    [InlineData(@"C:\Other\ChatGPTDesktopManager.App.exe", ScheduledUpdate, 1, ScheduleUser, false)]
-    [InlineData(ManagerPath, "--other-action", 1, ScheduleUser, false)]
-    [InlineData(ManagerPath, ScheduledUpdate, 2, ScheduleUser, false)]
-    [InlineData(ManagerPath, ScheduledUpdate, 1, "S-1-5-18", false)]
-    [InlineData(ManagerPath, ScheduledUpdate, 1, null, false)]
-    [InlineData(ManagerPath, ScheduledUpdate, 1, "account-name", true)]
+    [InlineData(ManagerPath, ScheduledUpdate, 1, ScheduleUser, true, DailyScheduleState.Active)]
+    [InlineData(ManagerPath, ScheduledUpdate, 1, ScheduleUser, false, DailyScheduleState.Inactive)]
+    [InlineData(@"c:\program files\chatgpt desktop manager\chatgptdesktopmanager.app.exe", ScheduledUpdate, 1, ScheduleUser, true, DailyScheduleState.Active)]
+    [InlineData(@"C:\Other\ChatGPTDesktopManager.App.exe", ScheduledUpdate, 1, ScheduleUser, true, DailyScheduleState.Conflict)]
+    [InlineData(ManagerPath, "--other-action", 1, ScheduleUser, false, DailyScheduleState.Conflict)]
+    [InlineData(ManagerPath, ScheduledUpdate, 2, ScheduleUser, true, DailyScheduleState.Conflict)]
+    [InlineData(ManagerPath, ScheduledUpdate, 1, "S-1-5-18", true, DailyScheduleState.Conflict)]
+    [InlineData(ManagerPath, ScheduledUpdate, 1, null, true, DailyScheduleState.Conflict)]
+    [InlineData(ManagerPath, ScheduledUpdate, 1, "account-name", true, DailyScheduleState.Active)]
     public void Recognizes_only_the_managers_single_update_action_for_the_expected_user(
-        string path, string arguments, int count, string? principalId, bool expected)
+        string path, string arguments, int count, string? principalId, bool enabled, DailyScheduleState expected)
     {
         var type = Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!;
         dynamic service = Activator.CreateInstance(type)!;
         dynamic? definition = null;
         dynamic? principal = null;
         dynamic? actions = null;
+        dynamic? settings = null;
         try
         {
             service.Connect();
             definition = service.NewTask(0);
+            settings = definition.Settings;
+            settings.Enabled = enabled;
             principal = definition.Principal;
             if (principalId is not null)
             {
@@ -78,10 +83,13 @@ public sealed class DailyChatGptScheduleTests
                 }
             }
 
-            Assert.Equal(expected, DailyChatGptSchedule.OwnsTaskDefinition((object)definition, ManagerPath, ScheduleUser));
+            Assert.Equal(expected != DailyScheduleState.Conflict,
+                DailyChatGptSchedule.OwnsTaskDefinition((object)definition, ManagerPath, ScheduleUser));
+            Assert.Equal(expected, DailyChatGptSchedule.ReadDefinitionState((object)definition, ManagerPath, ScheduleUser));
         }
         finally
         {
+            if (settings is not null) Marshal.ReleaseComObject(settings);
             if (actions is not null) Marshal.ReleaseComObject(actions);
             if (principal is not null) Marshal.ReleaseComObject(principal);
             if (definition is not null) Marshal.ReleaseComObject(definition);

@@ -162,6 +162,8 @@
   <data name="ScheduleInstallRequired" xml:space="preserve"><value>请使用 Setup.exe 安装管理器后设置每日更新计划。</value></data>
   <data name="ScheduleDescription" xml:space="preserve"><value>每日检查于已登录时的中午运行。无法自动安装时，Windows 会显示通知。</value></data>
   <data name="ScheduleSaved" xml:space="preserve"><value>已保存更新计划。</value></data>
+  <data name="ScheduleInactive" xml:space="preserve"><value>每日更新未启用。请保存计划以启用每日更新。</value></data>
+  <data name="ScheduleStatusFailed" xml:space="preserve"><value>无法检查已保存的计划是否已启用。</value></data>
   <data name="ScheduleFailed" xml:space="preserve"><value>无法更改更新计划。</value></data>
   <data name="ScheduleConflict" xml:space="preserve"><value>另一个任务已使用管理器的计划名称。</value></data>
   <data name="SchedulePermissionDenied" xml:space="preserve"><value>Windows 任务计划程序拒绝了此次更改。已保存的更新计划保持不变。</value></data>
