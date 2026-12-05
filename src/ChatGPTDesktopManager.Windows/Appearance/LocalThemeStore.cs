@@ -77,7 +77,7 @@ public sealed class LocalThemeStore(string directory, IThemeArchiveImporter impo
                     await using (var metadata = zip.CreateEntry("manifest.json", CompressionLevel.NoCompression).Open())
                     {
                         await JsonSerializer.SerializeAsync(metadata, theme.Manifest,
-                            SafeThemeArchiveImporter.JsonOptions, cancellationToken).ConfigureAwait(false);
+                            ThemeManifestJson.Default.ThemeManifest, cancellationToken).ConfigureAwait(false);
                     }
 
                     if (theme.Manifest.Wallpaper is { } pathInArchive)

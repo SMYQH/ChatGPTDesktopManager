@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Core.Appearance;
 using Windows.Graphics.Imaging;
@@ -16,14 +15,6 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
     private const int MaximumManifestBytes = 32 * 1024;
     private const long MaximumExpandedBytes = 64 * 1024 * 1024;
     private const int EndRecordBytes = 22;
-
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        AllowDuplicateProperties = false,
-        MaxDepth = 8
-    };
 
     public Task<ValidatedTheme> ImportAsync(Stream archive, CancellationToken cancellationToken) =>
         Task.Run(async () =>
@@ -119,7 +110,7 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
         {
             await using var stream = entry.Open();
             var bytes = await ReadDeclaredLengthAsync(stream, (int)entry.Length, cancellationToken).ConfigureAwait(false);
-            var manifest = JsonSerializer.Deserialize<ThemeManifest>(bytes.Span, JsonOptions)
+            var manifest = JsonSerializer.Deserialize(bytes.Span, ThemeManifestJson.Default.ThemeManifest)
                 ?? throw new InvalidDataException("Invalid theme manifest.");
             manifest.Validate();
             return manifest;
