@@ -6,6 +6,8 @@ The local candidate contains unsigned MSIX builds. Record the architecture, vers
 
 The release guard also checks embedded ZIP and Windows package archives. It rejects archives it cannot inspect and reports the affected entry. The scan permits four nested levels and up to 1 GiB of extracted archive data per input.
 
+Check the `Licenses` directory in both MSIX files for the project's AGPL-3.0 license, third-party notice index, and bundled license files. Confirm the selected dependency versions match that index. The candidate ZIP also provides the notice files beside the packages.
+
 The MSIX Publisher must match the production signing identity. The signing decision record compares channel eligibility, cost, key custody, and SmartScreen behavior. [Windows release signing](decisions/0004-release-signing.md)
 
 Production signing, certificate cost, GitHub release publication and channel activation require separate owner approval. There is no release workflow in the repository.

@@ -128,11 +128,13 @@ Actionlint 1.7.12 accepted the workflow. Local runs of its PowerShell commands p
 - 发行物包括架构、版本、哈希、签名状态、最低系统版本和更新说明。
 - 签名工作流只读取受保护 secret；不把证书或密码写入仓库、artifact 或日志。
 
-- [ ] **步骤 1：** 写发行文档验收：AGPL-3.0 源码义务、依赖许可证与 notices、x64/ARM64、hash 校验、签名状态和用户数据说明均明确。
+- [x] **步骤 1：** 写发行文档验收：AGPL-3.0 源码义务、依赖许可证与 notices、x64/ARM64、hash 校验、签名状态和用户数据说明均明确。
 - [x] **步骤 2：** 在决策记录中对比证书类型、成本、托管方式与 SmartScreen 体验；未经用户确认不购买、不创建或不上传证书。[Windows release signing](../../decisions/0004-release-signing.md)
-- [ ] **步骤 3：** 完成 README、SECURITY、RELEASING 和第三方许可证清单；确认公开源码只含新项目文件。
-- [ ] **步骤 4：** 生成仅供本地评审的发行候选包；运行 release guard、文件清单和哈希核验；不发布、不推送。
+- [x] **步骤 3：** 完成 README、SECURITY、RELEASING 和第三方许可证清单；确认公开源码只含新项目文件。
+- [x] **步骤 4：** 生成仅供本地评审的发行候选包；运行 release guard、文件清单和哈希核验；不发布、不推送。
 - [ ] **步骤 5：** 由用户另行授权后，才配置正式发布和签名 workflow。
+
+The unsigned x64 and ARM64 MSIX builds carry the project's AGPL-3.0 license and the third-party license files and notices. Archive verification matched all 12 files to the corresponding source files. The WinUI and Runtime component references preserve the runtime framework declaration, supported languages, and app extensions. The unpackaged x64 WinUI fixture passed the uninstall and download cache checks with the component references.
 
 ## 阶段验收
 

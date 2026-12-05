@@ -1,3 +1,6 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# Preserve the upstream license and notice files byte for byte.
+docs/third-party-licenses/* -text -whitespace
