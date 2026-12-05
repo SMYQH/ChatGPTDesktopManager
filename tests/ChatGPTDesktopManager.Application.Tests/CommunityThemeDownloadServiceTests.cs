@@ -11,11 +11,15 @@ public sealed class CommunityThemeDownloadServiceTests
     [Theory]
     [InlineData("valid")]
     [InlineData("hash")]
+    [InlineData("missing-hash")]
     [InlineData("size")]
     [InlineData("oversize")]
     [InlineData("host")]
+    [InlineData("insecure-uri")]
     [InlineData("schema")]
-    [InlineData("duplicate")]
+    [InlineData("duplicate-id")]
+    [InlineData("duplicate-version")]
+    [InlineData("invalid-version")]
     [InlineData("stale")]
     [InlineData("null-entries")]
     [InlineData("null-entry")]
@@ -28,7 +32,12 @@ public sealed class CommunityThemeDownloadServiceTests
     {
         var token = TestContext.Current.CancellationToken;
         var origin = new Uri("https://themes.example/releases/");
-        var catalogUrl = scenario == "host" ? new Uri("https://other.example/releases/") : origin;
+        var catalogUrl = scenario switch
+        {
+            "host" => new Uri("https://other.example/releases/"),
+            "insecure-uri" => new Uri("http://themes.example/releases/"),
+            _ => origin
+        };
         var file = new byte[24];
         var digest = scenario == "hash" ? new string('A', 64) : Convert.ToHexString(SHA256.HashData(file));
         var entry = new CommunityThemeEntry("theme", "ver_1", "Theme", "test",
@@ -38,12 +47,15 @@ public sealed class CommunityThemeDownloadServiceTests
         {
             "size" => entry with { Size = file.Length - 1 },
             "oversize" => entry with { Size = 32 * 1024 * 1024 + 1 },
+            "missing-hash" => entry with { Sha256 = null! },
             _ => entry
         };
         var expiration = DateTimeOffset.UtcNow.AddHours(scenario == "stale" ? -1 : 1);
         IReadOnlyList<CommunityThemeEntry> entries = scenario switch
         {
-            "duplicate" => [entry, entry],
+            "duplicate-id" => [entry, entry with { VersionId = "ver_2", DownloadUri = new Uri(origin, "ver_2.zip") }],
+            "duplicate-version" => [entry, entry with { Id = "other-theme" }],
+            "invalid-version" => [entry with { VersionId = "ver_1/extra" }],
             "null-entries" => null!,
             "null-entry" => [null!],
             "null-uri" => [entry with { DownloadUri = null! }],

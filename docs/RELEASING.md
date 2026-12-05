@@ -12,6 +12,22 @@ The MSIX Publisher must match the production signing identity. The signing decis
 
 Production signing, certificate cost, GitHub release publication and channel activation require separate owner approval. There is no release workflow in the repository.
 
+## Native acceptance before binary release
+
+Use disposable Windows installations on x64 and native ARM64. Record the Windows build, processor architecture, manager commit and MSIX version, ChatGPT package version, and observed result for each check. Run the packaged checks using the intended release identity and a signed test package trusted by the test machine.
+
+| Check | Passing evidence |
+| --- | --- |
+| Packaged launch and links | A standard user opens the manager from Start and Settings shows the installed version. A valid `dreamskin://apply?version=ver_test123` link reaches Community Themes on cold and warm launch. Extra query parameters are rejected. With online imports disabled, the page explains availability. |
+| Manager upgrade and removal | A higher version in the same package family upgrades in place. The theme library and update preferences survive the upgrade. Windows removes the manager and its protocol registration when the user uninstalls it. |
+| ChatGPT install and removal | The verified official package installs or upgrades in the test account. Cancelling UAC leaves deployment incomplete. The default removal request preserves app data where Windows supports it and leaves the package installed if preservation is unavailable. A separate cleanup confirmation permits removal. Full app-data preservation for a standard ChatGPT MSIX remains open. [Windows removal options](https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.removaloptions) |
+| Scheduled updates | Windows registers and runs the daily task for the signed-in user. The update notification arrives, and clicking it opens Updates. Disabling the schedule removes the task. |
+| In-app update policy | Declining UAC leaves the policy unchanged. After consent, restart ChatGPT and check for its Managed indicator. Restore the original policy and confirm the previous state after another restart. |
+| Wallpaper and recovery | In the existing test profile, verify visible wallpaper and normal interaction when the renderer supports themes, or a disabled theme session when it does not. Restore the official appearance and verify normal launch and debugger closure. |
+| Accessibility and clipboard | Narrator announces navigation, controls, progress and errors in English and Simplified Chinese. Keyboard navigation reaches the same controls. Copy Diagnostics and verify the sanitized report pastes into another app. |
+
+Run the hosted x64 and ARM64 CI jobs on the approved release commit. Record the workflow run and results for both architectures with the candidate's checksums.
+
 ## GitHub release assets
 
 For an approved GitHub release, use a stable tag `v<version>` with all four MSIX version components. Attach the signed packages as `ChatGPTDesktopManager.App_<version>_x64.msix` and `ChatGPTDesktopManager.App_<version>_arm64.msix`. Include SHA-256 checksums and the corresponding source. Settings uses the uploaded asset for the native Windows architecture to decide whether to offer the release page. Signature and checksum verification occur during the manual upgrade. [GitHub release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)

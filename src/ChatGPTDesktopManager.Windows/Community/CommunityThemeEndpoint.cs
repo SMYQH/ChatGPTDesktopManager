@@ -32,6 +32,7 @@ public sealed class CommunityThemeEndpoint : ICommunityThemeCatalog, ICommunityT
     private const int MaximumCatalogSize = 256 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
+        AllowDuplicateProperties = false,
         MaxDepth = 10,
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
     };

@@ -14,6 +14,21 @@ public sealed class SafeThemeArchiveImporterTests
         Assert.True(result.WallpaperBytes.IsEmpty);
     }
 
+    [Fact]
+    public async Task Refuses_a_DreamSkin_gallery_layout()
+    {
+        using var zip = Archive(new[]
+        {
+            ("manifest.json", """{"packageVersion":1}"""),
+            ("theme.json", """{"schemaVersion":1,"id":"sample","name":"Sample"}"""),
+            ("background.png", "placeholder"),
+            ("theme.css", "body { color: #abc; }")
+        });
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new SafeThemeArchiveImporter().ImportAsync(zip, TestContext.Current.CancellationToken));
+    }
+
     [Theory]
     [InlineData("../outside.png")]
     [InlineData("/assets/outside.png")]

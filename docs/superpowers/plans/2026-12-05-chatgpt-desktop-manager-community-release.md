@@ -38,19 +38,23 @@
 **文件：**
 - 新建：docs/decisions/0002-community-theme-source.md
 - 新建：src/ChatGPTDesktopManager.Core/Community/CommunityThemeEntry.cs
-- 新建：src/ChatGPTDesktopManager.Application/Community/ICommunityThemeCatalog.cs
-- 新建：tests/ChatGPTDesktopManager.Core.Tests/CommunityThemeEntryTests.cs
+- 新建：src/ChatGPTDesktopManager.Application/Community/CommunityThemeDownloadService.cs
+- 新建：src/ChatGPTDesktopManager.Windows/Community/CommunityThemeEndpoint.cs
+- 新建：tests/ChatGPTDesktopManager.Application.Tests/CommunityThemeDownloadServiceTests.cs
+- 新建：tests/ChatGPTDesktopManager.Windows.Tests/CommunityThemeEndpointTests.cs
 
 **接口：**
 - CommunityThemeEntry 包含稳定 id、版本、显示名、固定来源标识、下载 URI、SHA-256、审核状态、兼容 schema。
-- ICommunityThemeCatalog.GetEntriesAsync(CancellationToken cancellationToken) : Task<IReadOnlyList<CommunityThemeEntry>>。
+- ICommunityThemeCatalog.GetAsync(CancellationToken cancellationToken) : Task<CommunityCatalog>。
 - catalog 网络来源由应用配置决定；entry 不能覆盖 host allowlist。
 
-- [ ] **步骤 1：** 写测试：拒绝非 HTTPS、非允许主机、重复 id、无哈希、未知 schema 和异常版本。
-- [ ] **步骤 2：** 运行 Core.Tests，确认测试失败。
-- [ ] **步骤 3：** 只读检查旧项目所列 DreamSkin.cc、固定 API 主机和 dreamskin://apply?version=… 流程；用官方源确认域名所有权、HTTPS、审核元数据、实际字节数、SHA-256 和新主题 schema。不得复用旧 handler 或接受旧包格式。
-- [ ] **步骤 4：** 在 decision 记录固定来源和失效策略。URI 只能携带已校验版本 ID；不得携带任意 URL、路径、命令或静默应用参数。来源或新 schema 不可验证时保留本地导入，关闭在线入口。
-- [ ] **步骤 5：** 重跑测试并提交 catalog 契约。
+- [x] **步骤 1：** 写测试：拒绝非 HTTPS、非允许主机、重复 id、无哈希、未知 schema 和异常版本。
+- [x] **步骤 2：** 运行 Windows.Tests，确认重复 JSON 字段的回归测试失败。
+- [x] **步骤 3：** 对照 DreamSkin.cc 公开的归档格式和版本链接，确认其格式与新主题 schema 不兼容。
+- [x] **步骤 4：** 在 decision 记录来源要求和失效策略。URI 只能携带已校验版本 ID；不得携带任意 URL、路径、命令或静默应用参数。来源或新 schema 不可验证时保留本地导入，关闭在线入口。
+- [x] **步骤 5：** 重跑测试并提交 catalog 契约。
+
+DreamSkin.cc served the gallery and its theme format guide over HTTPS. An importer fixture rejects that archive layout. Catalog fixtures cover non-HTTPS URLs, missing hashes, invalid versions, and independent theme ID and version ID duplicates. The duplicate JSON field test failed before the parser fix. A live source that serves the manager's format still needs approval. [Community theme source decision](../../decisions/0002-community-theme-source.md)
 
 ### 任务 2：社区下载接入安全导入链
 
