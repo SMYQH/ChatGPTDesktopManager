@@ -17,6 +17,9 @@ public sealed class WindowsPackageServices
 
     public UninstallChatGpt CreateUninstall() => new(_installer);
 
+    public Task<ChatGptReleaseStatus> CheckAsync(CancellationToken cancellationToken) =>
+        ChatGptUpdateCoordinator.CheckAsync(RequireArchitecture(), _catalog, _installer, cancellationToken);
+
     public static Task<PackageEnvironment> ReadEnvironmentAsync(LocalDownloadSettings settings, CancellationToken cancellationToken)
         => Task.Run(async () =>
     {
@@ -37,10 +40,12 @@ public sealed class WindowsPackageServices
 
     public ChatGptUpdateCoordinator CreateCoordinator(string cacheDirectory, bool resumeAfterRestart = true)
     {
-        var architecture = ReadArchitecture() ?? throw new PlatformNotSupportedException();
+        var architecture = RequireArchitecture();
         var downloader = new ResumablePackageDownloadService(cacheDirectory, _verifier, resumeAfterRestart);
         return new ChatGptUpdateCoordinator(architecture, _catalog, _installer, downloader, _installer, cacheDirectory);
     }
+
+    private static PackageArchitecture RequireArchitecture() => ReadArchitecture() ?? throw new PlatformNotSupportedException();
 
     internal static PackageArchitecture? ReadArchitecture() => RuntimeInformation.OSArchitecture switch
     {

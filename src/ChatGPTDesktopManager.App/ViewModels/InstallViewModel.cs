@@ -12,6 +12,7 @@ namespace ChatGPTDesktopManager.App.ViewModels;
 public sealed class InstallViewModel : ObservableObject
 {
     private readonly Func<CancellationToken, Task<ChatGptUpdateCoordinator>> _createCoordinator;
+    private readonly Func<CancellationToken, Task<ChatGptReleaseStatus>> _checkRelease;
     private readonly Func<IDisposable> _acquireOperation;
     private readonly UninstallChatGpt _uninstall;
     private readonly Func<CancellationToken, Task<PackageEnvironment>>? _readEnvironment;
@@ -28,9 +29,11 @@ public sealed class InstallViewModel : ObservableObject
 
     public InstallViewModel(Func<CancellationToken, Task<ChatGptUpdateCoordinator>> createCoordinator,
         Func<IDisposable> acquireOperation, UninstallChatGpt uninstall,
-        Func<CancellationToken, Task<PackageEnvironment>>? readEnvironment = null, IDiagnosticLog? diagnostics = null)
+        Func<CancellationToken, Task<PackageEnvironment>>? readEnvironment = null, IDiagnosticLog? diagnostics = null,
+        Func<CancellationToken, Task<ChatGptReleaseStatus>>? checkRelease = null)
     {
         _createCoordinator = createCoordinator;
+        _checkRelease = checkRelease ?? CheckWithCoordinatorAsync;
         _acquireOperation = acquireOperation;
         _uninstall = uninstall;
         _readEnvironment = readEnvironment;
@@ -124,8 +127,7 @@ public sealed class InstallViewModel : ObservableObject
             }
         }
 
-        var coordinator = await _createCoordinator(cancellationToken);
-        var release = await coordinator.CheckAsync(cancellationToken);
+        var release = await _checkRelease(cancellationToken);
         SetRelease(release);
         StatusKey = release.Failure switch
         {
@@ -139,6 +141,12 @@ public sealed class InstallViewModel : ObservableObject
         };
         return release.Failure == ChatGptReleaseCheckFailure.None ? "completed" : "failed";
     }, cancellationToken);
+
+    private async Task<ChatGptReleaseStatus> CheckWithCoordinatorAsync(CancellationToken cancellationToken)
+    {
+        var coordinator = await _createCoordinator(cancellationToken);
+        return await coordinator.CheckAsync(cancellationToken);
+    }
 
     private Task InstallAsync(CancellationToken cancellationToken) => RunAsync("deploy", async () =>
     {

@@ -64,6 +64,23 @@ public sealed class InstallViewModelTests
         Assert.False(model.InstallCommand.CanExecute(null));
     }
 
+    [Fact]
+    public async Task Release_check_succeeds_when_the_download_cache_cannot_be_opened()
+    {
+        var packages = new PackageWorkflow(false) { InstalledVersion = new Version(26, 12, 4, 0) };
+        var environment = new PackageEnvironment(new Version(10, 0, 19044), true, PackageArchitecture.X64, null);
+        var model = new InstallViewModel(_ => throw new IOException("The cache preferences are unavailable."),
+            () => new MemoryStream(), new UninstallChatGpt(packages), _ => Task.FromResult(environment),
+            checkRelease: token => ChatGptUpdateCoordinator.CheckAsync(PackageArchitecture.X64, packages, packages, token));
+
+        await model.CheckCommand.ExecuteAsync(null);
+
+        Assert.Equal(environment, model.Environment);
+        Assert.Equal("26.12.4.0", model.Installed);
+        Assert.Equal("26.12.5.0", model.Available);
+        Assert.Equal("InstallAvailable", model.StatusKey);
+    }
+
     [Theory]
     [InlineData("network", "InstallSourceUnreachable")]
     [InlineData("timeout", "InstallTimeout")]

@@ -138,7 +138,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                     var settings = await store.ReadAsync(token).ConfigureAwait(false);
                     return services.CreateCoordinator(settings.Downloads.CacheDirectory, settings.Downloads.ResumeAfterRestart);
                 }, store.AcquirePackageOperation, services.CreateUninstall(),
-                    token => WindowsPackageServices.ReadEnvironmentAsync(store, token), AppActivityLog.Log);
+                    token => WindowsPackageServices.ReadEnvironmentAsync(store, token), AppActivityLog.Log, services.CheckAsync);
             }
             if (section == ShellSection.Install)
                 return new InstallPage(_installViewModel, showRemoval: true);
