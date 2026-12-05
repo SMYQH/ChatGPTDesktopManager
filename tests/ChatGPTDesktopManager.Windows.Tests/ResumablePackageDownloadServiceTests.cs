@@ -51,7 +51,7 @@ public sealed class ResumablePackageDownloadServiceTests
             }
             else
             {
-                await Assert.ThrowsAsync<InvalidDataException>(() =>
+                await Assert.ThrowsAsync<PackageRevisionChangedException>(() =>
                     downloader.DownloadAsync(release, target, new RecordedProgress(), token));
                 Assert.False(File.Exists(target));
             }
@@ -384,12 +384,14 @@ public sealed class ResumablePackageDownloadServiceTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.PartialContent, 4, "revision", true)]
-    [InlineData(HttpStatusCode.OK, 0, "revision", true)]
-    [InlineData(HttpStatusCode.PartialContent, 3, "revision", false)]
-    [InlineData(HttpStatusCode.PartialContent, 4, "changed", false)]
+    [InlineData(HttpStatusCode.PartialContent, 4, "revision", null)]
+    [InlineData(HttpStatusCode.OK, 0, "revision", null)]
+    [InlineData(HttpStatusCode.PartialContent, 3, "revision", typeof(InvalidDataException))]
+    [InlineData(HttpStatusCode.PartialContent, 4, "changed", typeof(PackageRevisionChangedException))]
+    [InlineData(HttpStatusCode.PreconditionFailed, 0, "revision", typeof(PackageRevisionChangedException))]
+    [InlineData(HttpStatusCode.RequestedRangeNotSatisfiable, 0, "revision", typeof(PackageRevisionChangedException))]
     public async Task Only_resumes_compatible_entity_and_range(HttpStatusCode responseStatus,
-        int rangeStart, string tag, bool succeeds)
+        int rangeStart, string tag, Type? expectedFailure)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var directory = Directory.CreateTempSubdirectory();
@@ -406,7 +408,7 @@ public sealed class ResumablePackageDownloadServiceTests
             Assert.False(File.Exists(destination));
             Assert.True(File.Exists(destination + ".partial.msix"));
 
-            if (succeeds)
+            if (expectedFailure is null)
             {
                 progress.Values.Clear();
                 await download.DownloadAsync(release, destination, progress, cancellationToken);
@@ -416,11 +418,13 @@ public sealed class ResumablePackageDownloadServiceTests
             }
             else
             {
-                await Assert.ThrowsAsync<InvalidDataException>(() =>
+                var failure = await Record.ExceptionAsync(() =>
                     download.DownloadAsync(release, destination, progress, cancellationToken));
+                Assert.IsType(expectedFailure, failure);
                 Assert.False(File.Exists(destination));
             }
             Assert.False(File.Exists(destination + ".partial.msix"));
+            Assert.False(File.Exists(destination + ".partial.msix.etag"));
             await Assert.ThrowsAsync<ArgumentException>(() =>
                 download.DownloadAsync(release, "../escape.msix", progress, cancellationToken));
         }

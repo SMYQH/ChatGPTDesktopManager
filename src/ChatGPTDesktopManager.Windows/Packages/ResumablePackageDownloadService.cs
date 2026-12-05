@@ -155,7 +155,8 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 PackageCacheRetention.RememberVerifiedPackage(_root, target, prefix, release.Version);
             progress.Report(new DownloadProgress(release.Size, release.Size, false));
         }
-        catch (Exception error) when (error is InvalidDataException or PackageVerificationException || !ownsMetadata)
+        catch (Exception error) when (!ownsMetadata
+            || error is InvalidDataException or PackageVerificationException or PackageRevisionChangedException)
         {
             if (ownsMetadata)
                 File.Delete(metadata);
@@ -187,11 +188,11 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
             || response.Content.Headers.ContentEncoding.Count > 0)
             throw new InvalidDataException("Unexpected package response.");
         if (response.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.RequestedRangeNotSatisfiable)
-            throw new InvalidDataException("The remote package revision changed.");
+            throw new PackageRevisionChangedException();
         response.EnsureSuccessStatusCode();
 
         if (etag is not null && !etag.Equals(response.Headers.ETag))
-            throw new InvalidDataException("The remote package revision changed.");
+            throw new PackageRevisionChangedException();
         if (response.StatusCode == HttpStatusCode.OK
             && response.Content.Headers.ContentLength == release.Size
             && response.Content.Headers.ContentRange is null)

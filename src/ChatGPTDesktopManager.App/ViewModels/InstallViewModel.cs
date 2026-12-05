@@ -161,6 +161,8 @@ public sealed class InstallViewModel : ObservableObject
         if (result.Status is PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent
             or PackageOperationStatus.NotInstalled)
             SetRelease(selected with { Installed = result.Installed });
+        else if (result.Status == PackageOperationStatus.SourceChanged)
+            SetRelease(selected with { Available = null });
         if (result.Status == PackageOperationStatus.Cancelled)
             return ReportStopped();
         StatusKey = result.VerificationFailure is { } failure

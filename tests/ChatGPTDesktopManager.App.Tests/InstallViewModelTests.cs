@@ -152,6 +152,34 @@ public sealed class InstallViewModelTests
     }
 
     [Fact]
+    public async Task Changed_package_revision_requires_a_fresh_update_check()
+    {
+        var installed = new Version(26, 12, 4, 0);
+        var packages = new PackageWorkflow(false)
+        {
+            InstalledVersion = installed,
+            DownloadError = new PackageRevisionChangedException()
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, "cache");
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator),
+            () => new MemoryStream(), new UninstallChatGpt(packages));
+        await model.CheckCommand.ExecuteAsync(null);
+        Assert.True(model.InstallCommand.CanExecute(null));
+
+        await model.InstallCommand.ExecuteAsync(null);
+
+        Assert.Equal("PackageSourceChanged", model.StatusKey);
+        Assert.Equal(installed.ToString(), model.Installed);
+        Assert.Null(model.Available);
+        Assert.False(model.InstallCommand.CanExecute(null));
+        Assert.False(packages.Deployed);
+
+        await model.CheckCommand.ExecuteAsync(null);
+        Assert.True(model.InstallCommand.CanExecute(null));
+    }
+
+    [Fact]
     public async Task Uninstall_reports_the_package_already_removed_by_another_tool()
     {
         var packages = new PackageWorkflow(false)

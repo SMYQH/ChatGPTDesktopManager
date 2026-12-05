@@ -107,6 +107,10 @@ public sealed class ChatGptUpdateCoordinator(
         {
             return new(PackageOperationStatus.InsufficientSpace);
         }
+        catch (PackageRevisionChangedException)
+        {
+            return new(PackageOperationStatus.SourceChanged);
+        }
         catch (PackageVerificationException error)
         {
             return new(PackageOperationStatus.InvalidPackage, VerificationFailure: error.Failure);
