@@ -1,5 +1,6 @@
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using ChatGPTDesktopManager.Windows.Packages;
 
@@ -146,15 +147,55 @@ public sealed class GitHubManagerReleaseCatalogTests
         Assert.Null(await catalog.CheckAsync(TestContext.Current.CancellationToken));
     }
 
-    private sealed class ReleaseHandler(HttpStatusCode status, string json) : HttpMessageHandler
+    [Fact]
+    public async Task Reads_typical_streaming_metadata_with_a_small_buffer()
     {
+        using var response = new ResponseStream(Encoding.UTF8.GetBytes(MakeRelease(MakeAsset("Setup.exe", null))));
+        using var http = new HttpClient(new ReleaseHandler(HttpStatusCode.OK, new StreamContent(response)));
+        var catalog = new GitHubManagerReleaseCatalog(http, Architecture.X64);
+
+        Assert.NotNull(await catalog.CheckAsync(TestContext.Current.CancellationToken));
+        Assert.InRange(response.LargestReadRequest, 1, 8 * 1024);
+    }
+
+    [Theory]
+    [InlineData(256 * 1024, true)]
+    [InlineData(256 * 1024 + 1, false)]
+    public async Task Caps_streaming_release_metadata_even_without_a_content_length(int length, bool expected)
+    {
+        var json = MakeRelease(MakeAsset("Setup.exe", null)).PadRight(length);
+        using var response = new ResponseStream(Encoding.UTF8.GetBytes(json));
+        using var http = new HttpClient(new ReleaseHandler(HttpStatusCode.OK, new StreamContent(response)));
+        var catalog = new GitHubManagerReleaseCatalog(http, Architecture.X64);
+
+        var result = await catalog.CheckAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, result is not null);
+    }
+
+    private sealed class ReleaseHandler(HttpStatusCode status, HttpContent content) : HttpMessageHandler
+    {
+        public ReleaseHandler(HttpStatusCode status, string json) : this(status, new StringContent(json)) { }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Assert.Equal(HttpMethod.Get, request.Method);
             Assert.Equal("https://api.github.com/repos/SMYQH/ChatGPTDesktopManager/releases/latest",
                 request.RequestUri?.AbsoluteUri);
             Assert.Equal("2026-03-10", Assert.Single(request.Headers.GetValues("X-GitHub-Api-Version")));
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(json) });
+            return Task.FromResult(new HttpResponseMessage(status) { Content = content });
+        }
+    }
+
+    private sealed class ResponseStream(byte[] data) : MemoryStream(data, writable: false)
+    {
+        public override bool CanSeek => false;
+        public int LargestReadRequest { get; private set; }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            LargestReadRequest = Math.Max(LargestReadRequest, buffer.Length);
+            return base.ReadAsync(buffer, cancellationToken);
         }
     }
 }

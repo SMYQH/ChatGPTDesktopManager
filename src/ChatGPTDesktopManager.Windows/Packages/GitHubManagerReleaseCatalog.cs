@@ -12,6 +12,8 @@ public sealed class GitHubManagerReleaseCatalog : IManagerReleaseCatalog
     private const string Endpoint = "https://api.github.com/repos/" + Project + "/releases/latest";
     private const string Releases = "https://github.com/" + Project + "/releases/";
     private const string InstallerName = "Setup.exe";
+    private const int MaximumResponseBytes = 256 * 1024;
+    private const int InitialResponseBytes = 8 * 1024;
     private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(20)
@@ -43,11 +45,24 @@ public sealed class GitHubManagerReleaseCatalog : IManagerReleaseCatalog
         if (reply.StatusCode == HttpStatusCode.NotFound)
             return null;
         reply.EnsureSuccessStatusCode();
-        await using var input = await reply.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        var bytes = new byte[256 * 1024 + 1];
-        var read = await input.ReadAtLeastAsync(bytes, bytes.Length, false, timeout.Token).ConfigureAwait(false);
-        if (read == bytes.Length)
+        var contentLength = reply.Content.Headers.ContentLength;
+        if (contentLength > MaximumResponseBytes)
             return null;
+
+        await using var input = await reply.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+        var bytes = new byte[contentLength is { } known ? (int)known + 1 : InitialResponseBytes];
+        var read = 0;
+        while (true)
+        {
+            read += await input.ReadAtLeastAsync(bytes.AsMemory(read), bytes.Length - read, false, timeout.Token)
+                .ConfigureAwait(false);
+            if (read > MaximumResponseBytes)
+                return null;
+            if (read < bytes.Length)
+                break;
+
+            Array.Resize(ref bytes, Math.Min(bytes.Length * 2, MaximumResponseBytes + 1));
+        }
 
         using var document = JsonDocument.Parse(bytes.AsMemory(0, read), new JsonDocumentOptions { MaxDepth = 20 });
         var release = document.RootElement;
