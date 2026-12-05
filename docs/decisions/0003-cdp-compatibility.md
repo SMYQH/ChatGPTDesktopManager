@@ -10,6 +10,8 @@ Chrome 136 limits debug flags with the default Chrome profile. That documented C
 
 The local debugger has no peer authentication. The manager records that a launch was attempted before asking Windows to activate the debugger. The warning persists across manager restarts. Restoring the official appearance requires ChatGPT to exit before the manager clears the warning and reopens ChatGPT without debug arguments.
 
+Before opening a theme session, the manager checks `%LOCALAPPDATA%\CodexDreamSkin\state.json` after user consent and before creating its own restart marker. It compares the recorded injector PID and start time with Windows. A live match or an unverifiable record blocks activation. Missing processes and reused PIDs clear the check. The check is read-only and covers the default Dream Skin state location.
+
 - [Electron command-line switches](https://www.electronjs.org/docs/latest/api/command-line-switches)
 - [Chrome default-profile debugging restrictions](https://developer.chrome.com/blog/remote-debugging-port)
 - [Chromium DevTools Protocol CSS domain](https://chromedevtools.github.io/devtools-protocol/tot/CSS)

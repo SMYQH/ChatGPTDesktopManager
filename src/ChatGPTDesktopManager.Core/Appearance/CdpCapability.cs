@@ -8,7 +8,9 @@ public enum CdpCapability
     NoVerifiedListener,
     UnsupportedDefaultProfile,
     AccessDenied,
-    Unknown
+    Unknown,
+    DreamSkinActive,
+    DreamSkinStateUnverified
 }
 
 public enum CdpPortStatus { Closed, Open, ClosureUnconfirmed }

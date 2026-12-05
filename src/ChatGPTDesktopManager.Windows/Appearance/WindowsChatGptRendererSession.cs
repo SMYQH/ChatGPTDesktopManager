@@ -12,11 +12,20 @@ using Windows.Management.Deployment;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
 
-public sealed class WindowsChatGptRendererSession(string stateDirectory) : IChatGptRendererSession, IDisposable
+public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDisposable
 {
-    private readonly string _pending = Path.Combine(Path.GetFullPath(stateDirectory), "renderer-restart.pending");
+    private readonly string _pending;
+    private readonly string _dreamSkinState;
     private LoopbackCdpConnection? _connection;
     public event EventHandler? ConnectionLost;
+
+    public WindowsChatGptRendererSession(string stateDirectory) : this(stateDirectory, DreamSkinSession.DefaultStateFile) { }
+
+    internal WindowsChatGptRendererSession(string stateDirectory, string dreamSkinState)
+    {
+        _pending = Path.Combine(Path.GetFullPath(stateDirectory), "renderer-restart.pending");
+        _dreamSkinState = dreamSkinState;
+    }
 
     public CdpPortStatus PortStatus => _connection is { IsOpen: true }
         ? CdpPortStatus.Open
@@ -29,6 +38,11 @@ public sealed class WindowsChatGptRendererSession(string stateDirectory) : IChat
 
         try
         {
+            var conflict = await Task.Run(() => DreamSkinSession.GetBlockReason(_dreamSkinState), cancellationToken)
+                .ConfigureAwait(false);
+            if (conflict is { } reason)
+                return new(reason, CdpPortStatus.Closed);
+
             var app = await ChatGptProcesses.ReadAsync(cancellationToken).ConfigureAwait(false);
             if (!app.HasExited)
                 return new(CdpCapability.AppMustExit, CdpPortStatus.Closed);

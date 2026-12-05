@@ -106,6 +106,8 @@
   <data name="ThemeStarted" xml:space="preserve"><value>In-app themes are ready. Select a local theme and apply it.</value></data>
   <data name="ThemeAppMustExit" xml:space="preserve"><value>Save your work and fully quit ChatGPT, including its tray icon. Then retry or restore the official appearance.</value></data>
   <data name="ThemeUnavailable" xml:space="preserve"><value>A compatible ChatGPT renderer could not be verified with the current profile.</value></data>
+  <data name="ThemeDreamSkinActive" xml:space="preserve"><value>Dream Skin is still running. Save your work, restore the official appearance in Dream Skin, then exit it and retry.</value></data>
+  <data name="ThemeDreamSkinStateUnverified" xml:space="preserve"><value>The saved Dream Skin session could not be checked. Verify that it has restored the official appearance and exited, then retry.</value></data>
   <data name="ThemeAccessDenied" xml:space="preserve"><value>Windows denied access to the ChatGPT app.</value></data>
   <data name="ThemeApplied" xml:space="preserve"><value>Theme applied to the connected ChatGPT window.</value></data>
   <data name="ThemePaused" xml:space="preserve"><value>Theme paused. The debugger is still open.</value></data>

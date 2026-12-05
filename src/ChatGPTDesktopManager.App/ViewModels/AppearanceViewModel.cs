@@ -57,6 +57,8 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             CdpCapability.Started => "ThemeStarted",
             CdpCapability.AppMustExit => "ThemeAppMustExit",
             CdpCapability.AccessDenied => "ThemeAccessDenied",
+            CdpCapability.DreamSkinActive => "ThemeDreamSkinActive",
+            CdpCapability.DreamSkinStateUnverified => "ThemeDreamSkinStateUnverified",
             _ => "ThemeUnavailable"
         });
 
