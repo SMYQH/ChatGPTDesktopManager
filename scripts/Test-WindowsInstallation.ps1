@@ -22,9 +22,11 @@ $exe = Join-Path $program 'ChatGPTDesktopManager.App.exe'
 $registration = 'HKLM:\Software\ChatGPTDesktopManager'
 $protocol = 'HKLM:\Software\Classes\dreamskin\shell\open\command'
 $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'ChatGPT Desktop Manager/ChatGPT Desktop Manager.lnk'
-if ((Test-Path -LiteralPath $program) -or (Test-Path -LiteralPath $registration) -or (Test-Path -LiteralPath $protocol)) {
-    throw 'This installer test requires a clean Windows test machine.'
+$dataDirectory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ChatGPTDesktopManager'
+foreach ($entry in @($program, $registration, $protocol, $shortcut, $dataDirectory)) {
+    if (Test-Path -LiteralPath $entry) { throw 'This installer test requires a clean Windows test machine.' }
 }
+$preferencesPath = Join-Path $dataDirectory 'updates.json'
 
 $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -68,6 +70,18 @@ try {
     $probe = Start-Process -FilePath $exe -ArgumentList '--scheduled-chatgpt-update' -Wait -PassThru -WindowStyle Hidden
     if ($probe.ExitCode -ne 0) { throw "The installed app could not start in its default update mode ($($probe.ExitCode))." }
 
+    $preferences = @{
+        Downloads = @{ CacheDirectory = Join-Path $dataDirectory 'Downloads'; ResumeAfterRestart = $false }
+        ChatGptMode = 0
+    }
+    $preferences | ConvertTo-Json | Set-Content -LiteralPath $preferencesPath -Encoding utf8
+    $preferencesHash = (Get-FileHash -LiteralPath $preferencesPath -Algorithm SHA256).Hash
+    $reinstall = Start-Process -FilePath $setup.FullName -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+    if ($reinstall.ExitCode -ne 0) { throw "Setup reinstall exit code $($reinstall.ExitCode)." }
+    if ((Get-FileHash -LiteralPath $preferencesPath -Algorithm SHA256).Hash -ne $preferencesHash) {
+        throw 'Reinstall changed the existing manager preferences.'
+    }
+
     $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -Disable
     foreach ($name in $ownedTask, $foreignTask) {
@@ -101,5 +115,9 @@ finally {
 foreach ($entry in @($exe, $registration, $protocol, $shortcut)) {
     if (Test-Path -LiteralPath $entry) { throw "Uninstall left a registered installation entry: $entry" }
 }
+if ((Get-FileHash -LiteralPath $preferencesPath -Algorithm SHA256).Hash -ne $preferencesHash) {
+    throw 'Uninstall changed the existing manager preferences.'
+}
 "Setup installed and removed the native $Architecture manager, Start shortcut and protocol."
+'Reinstall and uninstall preserved the manager preferences byte for byte.'
 'Uninstall removed the manager schedule and preserved the unrelated task.'
