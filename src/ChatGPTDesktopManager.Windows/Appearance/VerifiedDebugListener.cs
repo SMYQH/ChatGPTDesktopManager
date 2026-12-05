@@ -1,4 +1,5 @@
-using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
@@ -6,68 +7,60 @@ namespace ChatGPTDesktopManager.Windows.Appearance;
 internal static class VerifiedDebugListener
 {
     private const uint InsufficientBuffer = 122;
+    private const int Ipv4LoopbackAddress = 0x7F000001;
 
-    public static bool IsOwnedLoopbackListener(int port, int expectedProcessId)
-    {
-        try
-        {
-            var found = false;
-            foreach (var family in new[] { 2, 23 })
-            {
-                var ipv4 = family == 2;
-                var table = ReadTable(family);
-                var rowLength = ipv4 ? 24 : 56;
-                for (var offset = 4; offset < table.Length; offset += rowLength)
-                {
-                    var row = table.AsSpan(offset, rowLength);
-                    var localPort = BinaryPrimitives.ReadUInt16BigEndian(row[(ipv4 ? 8 : 20)..]);
-                    if (localPort != port)
-                        continue;
+    public static bool IsOwnedLoopbackListener(int port, int expectedProcessId) =>
+        VerifyListeners(AddressFamily.InterNetwork, port, expectedProcessId)
+        && VerifyListeners(AddressFamily.InterNetworkV6, port, expectedProcessId);
 
-                    var owner = BinaryPrimitives.ReadInt32LittleEndian(row[(ipv4 ? 20 : 52)..]);
-                    if (owner != expectedProcessId || !ipv4 || !row.Slice(4, 4).SequenceEqual(new byte[] { 127, 0, 0, 1 }))
-                        return false;
-                    found = true;
-                }
-            }
-            return found;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-    }
-
-    private static byte[] ReadTable(int addressFamily)
+    private static bool VerifyListeners(AddressFamily addressFamily, int port, int expectedProcessId)
     {
         uint size = 0;
         const int ownerPidListener = 3;
-        var result = GetExtendedTcpTable(IntPtr.Zero, ref size, false, addressFamily, ownerPidListener, 0);
-        for (var attempt = 0; attempt < 3 && result == InsufficientBuffer && size is >= 4 and <= 4 * 1024 * 1024; attempt++)
+        var family = (int)addressFamily;
+        var result = GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, ownerPidListener, 0);
+        for (var attempt = 0; attempt < 3 && result == InsufficientBuffer && size is >= sizeof(int) and <= 4 * 1024 * 1024; attempt++)
         {
             var capacity = size;
             var buffer = Marshal.AllocHGlobal((int)capacity);
             try
             {
-                result = GetExtendedTcpTable(buffer, ref size, false, addressFamily, ownerPidListener, 0);
-                if (result != 0)
-                    continue;
-
-                var count = Marshal.ReadInt32(buffer);
-                var rowLength = addressFamily == 2 ? 24 : 56;
-                if (count < 0 || count > (capacity - 4) / rowLength)
-                    throw new IOException("Invalid TCP listener table.");
-
-                var bytes = new byte[4 + count * rowLength];
-                Marshal.Copy(buffer, bytes, 0, bytes.Length);
-                return bytes;
+                result = GetExtendedTcpTable(buffer, ref size, false, family, ownerPidListener, 0);
+                if (result == 0)
+                    return VerifyRows(buffer, capacity, addressFamily == AddressFamily.InterNetwork, port, expectedProcessId);
             }
             finally
             {
                 Marshal.FreeHGlobal(buffer);
             }
         }
-        throw new IOException("Unable to verify the TCP listener table.");
+        return false;
+    }
+
+    private static bool VerifyRows(IntPtr buffer, uint capacity, bool ipv4, int port, int expectedProcessId)
+    {
+        var rowLength = ipv4 ? 24 : 56;
+        var count = Marshal.ReadInt32(buffer);
+        if (count < 0 || count > (capacity - sizeof(int)) / rowLength)
+            return false;
+
+        var found = false;
+        var portOffset = ipv4 ? 8 : 20;
+        for (var index = 0; index < count; index++)
+        {
+            var offset = sizeof(int) + index * rowLength;
+            var networkPort = Marshal.ReadInt16(buffer, offset + portOffset);
+            var localPort = unchecked((ushort)IPAddress.NetworkToHostOrder(networkPort));
+            if (localPort != port)
+                continue;
+
+            if (!ipv4 || Marshal.ReadInt32(buffer, offset + 20) != expectedProcessId
+                || IPAddress.NetworkToHostOrder(Marshal.ReadInt32(buffer, offset + 4)) != Ipv4LoopbackAddress)
+                return false;
+            found = true;
+        }
+
+        return !ipv4 || found;
     }
 
     [DllImport("iphlpapi.dll", ExactSpelling = true)]

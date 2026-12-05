@@ -18,4 +18,24 @@ public sealed class VerifiedDebugListenerTests
         Assert.Equal(loopback, VerifiedDebugListener.IsOwnedLoopbackListener(port, Environment.ProcessId));
         Assert.False(VerifiedDebugListener.IsOwnedLoopbackListener(port, int.MaxValue));
     }
+
+    [Fact]
+    public void RejectsAnAdditionalIpv6ListenerOnTheSamePort()
+    {
+        if (!Socket.OSSupportsIPv6)
+            return;
+
+        using var ipv4 = new TcpListener(IPAddress.Loopback, 0);
+        ipv4.Start();
+        var port = ((IPEndPoint)ipv4.LocalEndpoint).Port;
+
+        using (var ipv6 = new TcpListener(IPAddress.IPv6Loopback, port))
+        {
+            ipv6.Server.DualMode = false;
+            ipv6.Start();
+            Assert.False(VerifiedDebugListener.IsOwnedLoopbackListener(port, Environment.ProcessId));
+        }
+
+        Assert.True(VerifiedDebugListener.IsOwnedLoopbackListener(port, Environment.ProcessId));
+    }
 }
