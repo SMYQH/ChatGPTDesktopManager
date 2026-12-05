@@ -51,11 +51,63 @@ public sealed class GitHubManagerReleaseCatalogTests
             Assert.NotNull(result);
             Assert.Equal(new Version(0, 2, 3, 4), result.Version);
             Assert.Equal(new Uri(ReleaseRoot + "tag/" + Tag), result.ReleasePage);
+            Assert.Equal(name, result.PackageFileName);
         }
         else
         {
             Assert.Null(result);
         }
+    }
+
+    [Theory]
+    [InlineData(Architecture.X64, "x64", 'a')]
+    [InlineData(Architecture.Arm64, "arm64", 'b')]
+    public async Task Reports_the_filename_and_digest_from_the_same_native_asset(Architecture architecture,
+        string architectureLabel, char digestDigit)
+    {
+        var release = MakeRelease(
+            MakeAsset("x64", "sha256:" + new string('a', 64)),
+            MakeAsset("arm64", "sha256:" + new string('b', 64)));
+        using var http = new HttpClient(new ReleaseHandler(HttpStatusCode.OK, release));
+        var catalog = new GitHubManagerReleaseCatalog(http, architecture);
+
+        var result = await catalog.CheckAsync(TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Equal($"ChatGPTDesktopManager.App_0.2.3.4_{architectureLabel}.msix", result.PackageFileName);
+        Assert.Equal(new string(digestDigit, 64), result.PackageSha256);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("sha256:short")]
+    [InlineData("sha256:zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")]
+    [InlineData(1234)]
+    public async Task Offers_the_manual_release_without_an_invalid_digest(object? digest)
+    {
+        using var http = new HttpClient(new ReleaseHandler(HttpStatusCode.OK, MakeRelease(MakeAsset("x64", digest))));
+        var catalog = new GitHubManagerReleaseCatalog(http, Architecture.X64);
+
+        var result = await catalog.CheckAsync(TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Equal("ChatGPTDesktopManager.App_0.2.3.4_x64.msix", result.PackageFileName);
+        Assert.Null(result.PackageSha256);
+    }
+
+    private static string MakeRelease(params object[] assets) => JsonSerializer.Serialize(new
+    {
+        tag_name = Tag,
+        draft = false,
+        prerelease = false,
+        html_url = ReleaseRoot + "tag/" + Tag,
+        assets
+    });
+
+    private static object MakeAsset(string architecture, object? digest)
+    {
+        var name = $"ChatGPTDesktopManager.App_0.2.3.4_{architecture}.msix";
+        return new { name, state = "uploaded", size = 1024, browser_download_url = ReleaseRoot + "download/" + Tag + "/" + name, digest };
     }
 
     [Fact]

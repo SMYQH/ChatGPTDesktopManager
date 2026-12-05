@@ -142,7 +142,8 @@
   <data name="SettingsManagerCheck.Content" xml:space="preserve"><value>检查管理器更新</value></data>
   <data name="SettingsManagerUnavailable" xml:space="preserve"><value>配置的来源当前没有管理器版本。</value></data>
   <data name="SettingsManagerCurrent" xml:space="preserve"><value>管理器已是最新版本。</value></data>
-  <data name="SettingsManagerAvailable" xml:space="preserve"><value>管理器版本 {0} 已发布。请查看发行说明，确认签名包和安装步骤。</value></data>
+  <data name="SettingsManagerAvailable" xml:space="preserve"><value>管理器 {0} 已发布。请在发行页面选择 {1}，并验证其签名。</value></data>
+  <data name="SettingsManagerDigest.Header" xml:space="preserve"><value>来自 GitHub 的 SHA-256</value></data>
   <data name="SettingsManagerFailed" xml:space="preserve"><value>无法检查管理器更新。</value></data>
   <data name="SettingsOpenRelease.Content" xml:space="preserve"><value>打开发行页面</value></data>
   <data name="SettingsDiagnostics.Content" xml:space="preserve"><value>打开诊断</value></data>

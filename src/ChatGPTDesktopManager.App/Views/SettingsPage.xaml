@@ -25,6 +25,8 @@
                 <Button x:Uid="SettingsManagerCheck" x:Name="CheckButton" Click="OnCheck" />
                 <TextBlock x:Name="ManagerStatus" Text="{x:Bind ViewModel.ManagerMessage, Mode=OneWay}" TextWrapping="Wrap"
                            AutomationProperties.LiveSetting="Polite" />
+                <TextBox x:Uid="SettingsManagerDigest" x:Name="ManagerDigest" IsReadOnly="True" TextWrapping="Wrap"
+                         Text="{x:Bind ViewModel.ManagerPackageSha256, Mode=OneWay}" Visibility="Collapsed" />
                 <HyperlinkButton x:Uid="SettingsOpenRelease" x:Name="ReleaseLink"
                                  NavigateUri="{x:Bind ViewModel.Release, Mode=OneWay}" Visibility="Collapsed" />
             </StackPanel>

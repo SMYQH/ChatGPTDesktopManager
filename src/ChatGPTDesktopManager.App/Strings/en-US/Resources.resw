@@ -142,7 +142,8 @@
   <data name="SettingsManagerCheck.Content" xml:space="preserve"><value>Check for manager updates</value></data>
   <data name="SettingsManagerUnavailable" xml:space="preserve"><value>No manager release is available from the configured source.</value></data>
   <data name="SettingsManagerCurrent" xml:space="preserve"><value>The manager is up to date.</value></data>
-  <data name="SettingsManagerAvailable" xml:space="preserve"><value>Manager version {0} is available. Review the release for signed packages and installation instructions.</value></data>
+  <data name="SettingsManagerAvailable" xml:space="preserve"><value>Manager {0} is available. Choose {1} on the release page and verify its signature.</value></data>
+  <data name="SettingsManagerDigest.Header" xml:space="preserve"><value>SHA-256 from GitHub</value></data>
   <data name="SettingsManagerFailed" xml:space="preserve"><value>Could not check for manager updates.</value></data>
   <data name="SettingsOpenRelease.Content" xml:space="preserve"><value>Open release</value></data>
   <data name="SettingsDiagnostics.Content" xml:space="preserve"><value>Open diagnostics</value></data>

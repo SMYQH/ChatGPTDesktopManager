@@ -18,7 +18,7 @@ For an approved GitHub release, use a stable tag `v<version>` with all four MSIX
 
 ## Upgrading an installed manager
 
-1. Open **Settings** in the manager and check for a release. Choose the signed x64 or ARM64 MSIX for your Windows architecture. Compare its SHA-256 with the checksum published for that release.
+1. Open **Settings** in the manager and check for a release. Open the release page and choose the MSIX filename shown in Settings. Verify its Windows signature and compare its SHA-256 with the published checksum. Settings also displays the asset's SHA-256 when GitHub provides it.
 2. If in-app themes are active, use **Restore official appearance** and finish the ChatGPT restart before closing the manager.
 3. Install the newer manager package in place. Windows requires the same package name and publisher as the existing installation, with a higher version. Use the same distribution channel to keep the package identity and trust consistent.
 4. Open the manager and confirm the version in **Settings**. Check download preferences, update scheduling, and the theme library after the first upgrade on each supported architecture. The manager upgrade and ChatGPT package update are separate operations.

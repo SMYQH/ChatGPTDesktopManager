@@ -17,6 +17,7 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
     private string _cacheMessage = "";
     private string _managerMessage = "";
     private Uri? _release;
+    private string? _managerPackageSha256;
 
     public string InstalledVersionText => string.Format(CultureInfo.CurrentCulture,
         Strings.Get("SettingsInstalledVersion"), manager.InstalledVersion);
@@ -25,6 +26,7 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
     public string CacheMessage { get => _cacheMessage; private set => SetProperty(ref _cacheMessage, value); }
     public string ManagerMessage { get => _managerMessage; private set => SetProperty(ref _managerMessage, value); }
     public Uri? Release { get => _release; private set => SetProperty(ref _release, value); }
+    public string? ManagerPackageSha256 { get => _managerPackageSha256; private set => SetProperty(ref _managerPackageSha256, value); }
     public bool IsBusy { get => _busy; private set => SetProperty(ref _busy, value); }
 
     public Task LoadAsync() => RunAsync(async () =>
@@ -44,12 +46,18 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
     public Task CheckManagerAsync() => RunAsync(async () =>
     {
         Release = null;
+        ManagerPackageSha256 = null;
+        ManagerMessage = "";
         var result = await manager.CheckAsync(CancellationToken.None);
-        ManagerMessage = result.Status == ManagerUpdateStatus.Available
-            ? string.Format(CultureInfo.CurrentCulture, Strings.Get("SettingsManagerAvailable"), result.Release!.Version)
-            : Strings.Get("SettingsManager" + result.Status);
-        if (result.Status == ManagerUpdateStatus.Available)
-            Release = result.Release!.ReleasePage;
+        if (result.Status == ManagerUpdateStatus.Available && result.Release is { } release)
+        {
+            ManagerMessage = string.Format(CultureInfo.CurrentCulture, Strings.Get("SettingsManagerAvailable"),
+                release.Version, release.PackageFileName);
+            Release = release.ReleasePage;
+            ManagerPackageSha256 = release.PackageSha256;
+        }
+        else
+            ManagerMessage = Strings.Get("SettingsManager" + result.Status);
     }, () => ManagerMessage = Strings.Get("SettingsManagerFailed"), recordManagerCheck: true);
 
     private async Task RunAsync(Func<Task> operation, Action onFailure, bool recordManagerCheck = false)

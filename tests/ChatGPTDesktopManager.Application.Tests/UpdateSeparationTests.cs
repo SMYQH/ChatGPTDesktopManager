@@ -31,7 +31,8 @@ public sealed class UpdateSeparationTests
         {
             Checks++;
             return Task.FromResult(latest is null ? null :
-                new ManagerRelease(Version.Parse(latest), new Uri("https://example.test/releases")));
+                new ManagerRelease(Version.Parse(latest), new Uri("https://example.test/releases"),
+                    $"ChatGPTDesktopManager.App_{latest}_x64.msix"));
         }
     }
 }

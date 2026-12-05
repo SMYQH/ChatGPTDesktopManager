@@ -21,6 +21,7 @@ public sealed partial class SettingsPage : Page
         {
             SaveButton.IsEnabled = CheckButton.IsEnabled = !ViewModel.IsBusy;
             ReleaseLink.Visibility = ViewModel.Release is null ? Visibility.Collapsed : Visibility.Visible;
+            ManagerDigest.Visibility = ViewModel.ManagerPackageSha256 is null ? Visibility.Collapsed : Visibility.Visible;
         };
         Loaded += OnLoaded;
     }

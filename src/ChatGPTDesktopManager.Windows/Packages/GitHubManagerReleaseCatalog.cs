@@ -76,10 +76,22 @@ public sealed class GitHubManagerReleaseCatalog : IManagerReleaseCatalog
                 && HasText(asset, "state", "uploaded") && HasText(asset, "browser_download_url", download)
                 && asset.TryGetProperty("size", out var size) && size.ValueKind == JsonValueKind.Number
                 && size.TryGetInt64(out var length) && length > 0)
-                return new ManagerRelease(version, new Uri(page));
+                return new ManagerRelease(version, new Uri(page), package, ReadSha256(asset));
         }
 
         return null;
+    }
+
+    private static string? ReadSha256(JsonElement asset)
+    {
+        const string prefix = "sha256:";
+        if (!asset.TryGetProperty("digest", out var digest) || digest.ValueKind != JsonValueKind.String
+            || digest.GetString() is not { } value || value.Length != prefix.Length + 64
+            || !value.StartsWith(prefix, StringComparison.Ordinal))
+            return null;
+
+        var hash = value[prefix.Length..];
+        return hash.All(Uri.IsHexDigit) ? hash : null;
     }
 
     private static bool HasText(JsonElement element, string property, string expected) =>
