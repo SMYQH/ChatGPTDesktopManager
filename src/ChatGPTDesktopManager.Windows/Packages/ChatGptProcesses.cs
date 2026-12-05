@@ -78,12 +78,13 @@ public static class ChatGptProcesses
             using var handle = OpenProcess(0x1000, false, processId);
             if (handle.IsInvalid)
                 return false;
-            var capacity = 256u;
+            var capacity = (uint)PackageRelease.OfficialFamily.Length + 1;
             var family = new StringBuilder((int)capacity);
             if (GetPackageFamilyName(handle, ref capacity, family) != 0 || family.ToString() != PackageRelease.OfficialFamily)
                 return false;
 
-            capacity = 32768;
+            // A longer image path cannot match. Leave room for the terminating null.
+            capacity = (uint)expectedPath.Length + 1;
             var path = new StringBuilder((int)capacity);
             return QueryFullProcessImageNameW(handle, 0, path, ref capacity)
                 && string.Equals(path.ToString(), expectedPath, StringComparison.OrdinalIgnoreCase)
