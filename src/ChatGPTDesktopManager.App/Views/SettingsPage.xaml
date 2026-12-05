@@ -8,8 +8,16 @@
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
             <StackPanel Spacing="12">
                 <TextBlock x:Uid="SettingsDownloads" Style="{StaticResource SubtitleTextBlockStyle}" />
-                <TextBox x:Uid="SettingsFolder"
-                         Text="{x:Bind ViewModel.CacheDirectory, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Uid="SettingsFolder" AutomationProperties.AutomationId="CacheDirectoryInput"
+                             Text="{x:Bind ViewModel.CacheDirectory, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button x:Name="BrowseCacheFolder" x:Uid="SettingsBrowseCache" Grid.Column="1"
+                            VerticalAlignment="Bottom" Click="OnBrowse" />
+                </Grid>
                 <CheckBox x:Uid="SettingsResume" IsChecked="{x:Bind ViewModel.Resume, Mode=TwoWay}" />
                 <Button x:Uid="SettingsSave" x:Name="SaveButton" Click="OnSave" />
                 <TextBlock x:Name="CacheStatus" Text="{x:Bind ViewModel.CacheMessage, Mode=OneWay}" TextWrapping="Wrap"

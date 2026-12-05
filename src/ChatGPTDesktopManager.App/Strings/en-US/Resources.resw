@@ -137,6 +137,9 @@
   <data name="ThemeOperationCancelledWithDebugger" xml:space="preserve"><value>Operation canceled. The debugger may still be open. Restore the official appearance to confirm closure.</value></data>
   <data name="SettingsDownloads.Text" xml:space="preserve"><value>Download cache</value></data>
   <data name="SettingsFolder.Header" xml:space="preserve"><value>Cache directory</value></data>
+  <data name="SettingsBrowseCache.Content" xml:space="preserve"><value>Browse…</value></data>
+  <data name="SettingsBrowseCache.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Browse for the download cache directory</value></data>
+  <data name="SettingsBrowseCacheFailed" xml:space="preserve"><value>Could not open the folder picker. Enter the cache directory directly.</value></data>
   <data name="SettingsResume.Content" xml:space="preserve"><value>Resume partial downloads after restart</value></data>
   <data name="SettingsSave.Content" xml:space="preserve"><value>Save download settings</value></data>
   <data name="SettingsSaved" xml:space="preserve"><value>Download settings saved.</value></data>

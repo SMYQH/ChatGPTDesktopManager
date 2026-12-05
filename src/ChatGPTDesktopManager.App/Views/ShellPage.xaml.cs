@@ -184,7 +184,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         if (section == ShellSection.Settings)
         {
             var manager = new ManagerUpdateCoordinator(new GitHubManagerReleaseCatalog(), ManagerDeployment.Version);
-            return new SettingsPage(new SettingsViewModel(manager, AppActivityLog.Log), () =>
+            return new SettingsPage(new SettingsViewModel(manager, AppActivityLog.Log), _windowId, () =>
                 Navigation.SelectedItem = Navigation.MenuItems[(int)ShellSection.Diagnostics]);
         }
 

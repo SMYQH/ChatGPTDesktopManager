@@ -36,6 +36,15 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
         Resume = preferences.Downloads.ResumeAfterRestart;
     }, () => CacheMessage = Strings.Get("SettingsCacheFailed"));
 
+    public Task ChooseCacheDirectoryAsync(Func<Task<string?>> chooseDirectory) => RunAsync(async () =>
+    {
+        if (await chooseDirectory() is { } path)
+        {
+            CacheDirectory = path;
+            CacheMessage = "";
+        }
+    }, () => CacheMessage = Strings.Get("SettingsBrowseCacheFailed"));
+
     public Task SaveAsync() => RunAsync(async () =>
     {
         var cache = new LocalDownloadCacheManager(UpdateSettings.Store);
