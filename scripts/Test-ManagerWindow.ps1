@@ -170,23 +170,32 @@ function Save-WindowScreenshot([string] $Step, $PopupAnchor) {
 
     # Wait for the native popup and navigation transitions to settle before capturing the windows.
     Start-Sleep -Milliseconds 350
-    $null = [ManagerWindowCapture]::DwmFlush()
-    $handle = $process.MainWindowHandle
-    $image = Get-WindowScreenshot $handle $Step
-    $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($image))
-    if ($PopupAnchor) {
-        $point = $PopupAnchor.Current.BoundingRectangle
-        $popupWindow = [ManagerWindowCapture]::FindPopup($handle, [int]($point.Left + $point.Width / 2),
-            [int]($point.Top + $point.Height / 2))
-        if ($popupWindow -eq [IntPtr]::Zero) { throw "Could not find the popup window for $Step." }
-        $popupImage = Get-WindowScreenshot $popupWindow "$Step-popup"
-        $hash += [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($popupImage))
-        [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step-popup.png"), $popupImage)
-    }
-    if ($hash -ceq $script:previousScreenshotHash) { throw "The screenshot for $Step did not change." }
-    [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step.png"), $image)
-    $script:previousScreenshotHash = $hash
-    "Captured $Step."
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $null = [ManagerWindowCapture]::DwmFlush()
+        $handle = $process.MainWindowHandle
+        $image = Get-WindowScreenshot $handle $Step
+        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($image))
+        if ($PopupAnchor) {
+            $point = $PopupAnchor.Current.BoundingRectangle
+            $popupWindow = [ManagerWindowCapture]::FindPopup($handle, [int]($point.Left + $point.Width / 2),
+                [int]($point.Top + $point.Height / 2))
+            if ($popupWindow -eq [IntPtr]::Zero) { throw "Could not find the popup window for $Step." }
+            $popupImage = Get-WindowScreenshot $popupWindow "$Step-popup"
+            $hash += [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($popupImage))
+        }
+        if ($hash -cne $script:previousScreenshotHash) {
+            if ($PopupAnchor) {
+                [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step-popup.png"), $popupImage)
+            }
+            [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step.png"), $image)
+            $script:previousScreenshotHash = $hash
+            "Captured $Step."
+            return
+        }
+        Start-Sleep -Milliseconds 200
+    } while ($wait.Elapsed.TotalSeconds -lt 5)
+    throw "The screenshot for $Step did not change."
 }
 
 function Open-ScheduleMenu($Mode) {
@@ -298,6 +307,11 @@ function Test-InAppWallpaper {
     $null = Wait-WindowElement $window $warning 'the debugger warning'
     Save-ChatGptScreenshot '16-chatgpt-startup'
     $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
+    $package = Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $browser.Path))
+    if ($package.Split('_')[2] -ine $env:RUNNER_ARCH) {
+        throw "Expected native $env:RUNNER_ARCH ChatGPT. Found $package."
+    }
+    "Verified native ChatGPT package $package."
     $chatWindow = [System.Windows.Automation.AutomationElement]::FromHandle($browser.MainWindowHandle)
     $signIn = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, 'Sign in to ChatGPT')

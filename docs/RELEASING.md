@@ -52,6 +52,8 @@ On hosted Windows, `windows-portable-ui-x64` and `windows-portable-ui-ARM64` als
 
 Dispatch Windows CI on a branch to run the installer checks. Set `verify_upgrade=true` to install the published v0.0.1 first. The workflow verifies its SHA-256 before running it and checks that the candidate installs a higher version. A branch at version `0.0.1` builds test revision `0.0.1.1` for this check. The workflow stores these test files under `windows-upgrade-installer` and `windows-upgrade-portable`.
 
+Set `verify_wallpaper=true` to install native ChatGPT on both signed-out runners. The check captures the sign-in screen, the wallpaper and missing-file messages, and the recovery flow. It confirms that restoration closes the debugger and that copied Diagnostics identify both failure cases.
+
 ## GitHub release assets
 
 After owner approval, push a stable tag such as `v0.0.1` that matches the three-part app version. Windows CI publishes `Setup.exe`, the corresponding AGPL-3.0 source ZIP and `SHA256SUMS.txt` after the native matrix, installer matrix and release guard pass. The source ZIP contains build instructions, the license and notices. Obtain `protable.zip` from the workflow's `windows-portable` artifact. The first release used the `windows-delivery` artifact. Check Settings against the uploaded installer after publication. A source-only release leaves the installer offer unavailable. [GitHub release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)

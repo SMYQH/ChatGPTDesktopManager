@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       verify_wallpaper:
-        description: Test wallpaper handling and debugger recovery on a signed-out x64 runner
+        description: Test wallpaper handling and debugger recovery on signed-out Windows runners
         type: boolean
         default: false
 
@@ -72,7 +72,7 @@ jobs:
         id: portable-window
         shell: pwsh
         env:
-          VERIFY_WALLPAPER: ${{ inputs.verify_wallpaper && matrix.architecture == 'x64' }}
+          VERIFY_WALLPAPER: ${{ inputs.verify_wallpaper }}
         run: |
           $options = @{
             Executable = 'artifacts/native-app/ChatGPTDesktopManager.App.exe'
