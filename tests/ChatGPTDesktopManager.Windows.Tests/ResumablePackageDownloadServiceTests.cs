@@ -238,6 +238,42 @@ public sealed class ResumablePackageDownloadServiceTests
         }
     }
 
+    [Fact]
+    public async Task Keeps_the_first_pause_checkpoint_and_completion_on_fast_downloads()
+    {
+        const int checkpoint = 1024 * 1024;
+        const int size = 4 * checkpoint;
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+                PackageRelease.GetOfficialUri(PackageArchitecture.X64), size, PackageRelease.OfficialPublisher,
+                PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+            using var http = new HttpClient(new ResponseHandler(request =>
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new ByteArrayContent(new byte[size])
+                };
+                response.Headers.ETag = new EntityTagHeaderValue("\"revision\"");
+                return response;
+            }));
+            var downloader = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http,
+                timeProvider: new FixedProgressClock());
+            var recorded = new RecordedProgress();
+
+            await downloader.DownloadAsync(release, Path.Combine(directory.FullName, "ChatGPT-x64.msix"), recorded, token);
+
+            Assert.Equal(new long[] { 0, checkpoint, size }, recorded.Values);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -406,6 +442,11 @@ public sealed class ResumablePackageDownloadServiceTests
     {
         public List<long> Values { get; } = [];
         public void Report(DownloadProgress value) => Values.Add(value.ReceivedBytes);
+    }
+
+    private sealed class FixedProgressClock : TimeProvider
+    {
+        public override long GetTimestamp() => 0;
     }
 
     private sealed class PauseAfterCheckpoint(CancellationTokenSource pause, int checkpoint) : IProgress<DownloadProgress>

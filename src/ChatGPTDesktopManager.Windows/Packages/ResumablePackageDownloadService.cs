@@ -9,24 +9,27 @@ namespace ChatGPTDesktopManager.Windows.Packages;
 public sealed class ResumablePackageDownloadService : IPackageDownloadService
 {
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(100);
     private readonly string _root;
     private readonly IPackageVerifier _verifier;
     private readonly HttpClient _http;
     private readonly bool _resumeAfterRestart;
     private readonly WindowsPackageDiskSpace _diskSpace;
+    private readonly TimeProvider _timeProvider;
     private readonly SemaphoreSlim _downloadGate = new(1, 1);
 
     public ResumablePackageDownloadService(string cacheDirectory, IPackageVerifier verifier, bool resumeAfterRestart = true)
         : this(cacheDirectory, verifier, OfficialPackageHttpClient.Shared, resumeAfterRestart) { }
 
     internal ResumablePackageDownloadService(string cacheDirectory, IPackageVerifier verifier, HttpClient http,
-        bool resumeAfterRestart = true, WindowsPackageDiskSpace? diskSpace = null)
+        bool resumeAfterRestart = true, WindowsPackageDiskSpace? diskSpace = null, TimeProvider? timeProvider = null)
     {
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(cacheDirectory));
         _verifier = verifier;
         _http = http;
         _resumeAfterRestart = resumeAfterRestart;
         _diskSpace = diskSpace ?? WindowsPackageDiskSpace.Current;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public Task DownloadAsync(PackageRelease release, string destinationPath, IProgress<DownloadProgress> progress,
@@ -202,12 +205,13 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         throw new InvalidDataException("Unexpected package length or range.");
     }
 
-    private static async Task CopyBodyAsync(Stream body, Stream file, long offset, long size,
+    private async Task CopyBodyAsync(Stream body, Stream file, long offset, long size,
         bool resumable, IProgress<DownloadProgress> progress, CancellationToken cancellationToken)
     {
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
-        long lastReport = offset;
+        var lastReport = offset;
+        long? lastReportTime = null;
         try
         {
             while (true)
@@ -222,11 +226,16 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
 
                 await file.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
                 offset += count;
-                if (offset - lastReport >= 1024 * 1024)
-                {
-                    progress.Report(new DownloadProgress(offset, size, resumable));
-                    lastReport = offset;
-                }
+                if (offset - lastReport < 1024 * 1024)
+                    continue;
+
+                var reportTime = _timeProvider.GetTimestamp();
+                if (lastReportTime is { } previous && _timeProvider.GetElapsedTime(previous, reportTime) < ProgressInterval)
+                    continue;
+
+                progress.Report(new DownloadProgress(offset, size, resumable));
+                lastReport = offset;
+                lastReportTime = reportTime;
             }
 
             if (offset != size)
