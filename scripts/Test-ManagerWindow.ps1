@@ -20,27 +20,46 @@ public static class ManagerWindowCapture
 {
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect { public int Left, Top, Right, Bottom; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Point { public int X, Y; }
+
+    private const uint RenderFullContent = 2;
+    private delegate bool WindowCallback(nint window, nint state);
 
     [DllImport("dwmapi.dll")]
-    public static extern int DwmGetWindowAttribute(nint window, int attribute, out Rect bounds, int size);
-    [DllImport("dwmapi.dll")]
     public static extern int DwmFlush();
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(nint window, out Rect bounds);
+    [DllImport("user32.dll")]
+    private static extern bool PrintWindow(nint window, nint deviceContext, uint flags);
     [DllImport("user32.dll")]
     public static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, int flags);
     [DllImport("user32.dll")]
     public static extern nint SetThreadDpiAwarenessContext(nint context);
     [DllImport("user32.dll")]
-    private static extern nint WindowFromPoint(Point point);
+    private static extern bool EnumWindows(WindowCallback callback, nint state);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint window);
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
 
-    public static uint GetProcessAt(int x, int y)
+    public static bool Capture(nint window, nint deviceContext) => PrintWindow(window, deviceContext, RenderFullContent);
+
+    public static nint FindPopup(nint manager, int x, int y)
     {
-        nint window = WindowFromPoint(new Point { X = x, Y = y });
-        GetWindowThreadProcessId(window, out uint processId);
-        return processId;
+        GetWindowThreadProcessId(manager, out uint managerProcess);
+        nint popup = 0;
+        EnumWindows((window, _) =>
+        {
+            if (window == manager || !IsWindowVisible(window))
+                return true;
+            GetWindowThreadProcessId(window, out uint process);
+            if (process != managerProcess || !GetWindowRect(window, out Rect bounds))
+                return true;
+            if (x < bounds.Left || x >= bounds.Right || y < bounds.Top || y >= bounds.Bottom)
+                return true;
+            popup = window;
+            return false;
+        }, 0);
+        return popup;
     }
 }
 '@
@@ -102,33 +121,22 @@ function Set-CaptureWindowSize([int] $Width) {
     }
 }
 
-function Save-WindowScreenshot([string] $Step) {
-    if (!$ScreenshotDirectory) { return }
-
-    # Wait for the native popup and navigation transitions to settle before copying desktop pixels.
-    Start-Sleep -Milliseconds 350
-    $null = [ManagerWindowCapture]::DwmFlush()
+function Get-WindowScreenshot([IntPtr] $Handle, [string] $Step) {
     $bounds = New-Object ManagerWindowCapture+Rect
-    if ([ManagerWindowCapture]::DwmGetWindowAttribute($process.MainWindowHandle, 9, [ref]$bounds, 16) -ne 0) {
-        throw 'Could not measure the manager frame.'
-    }
-    $width = $bounds.Right - $bounds.Left
-    $height = $bounds.Bottom - $bounds.Top
-    foreach ($column in 0.2, 0.5, 0.8) {
-        foreach ($row in 0.2, 0.5, 0.8) {
-            $x = $bounds.Left + [int]($width * $column)
-            $y = $bounds.Top + [int]($height * $row)
-            if ([ManagerWindowCapture]::GetProcessAt($x, $y) -ne $process.Id) {
-                throw "The manager window is obscured at $Step."
-            }
-        }
+    if (![ManagerWindowCapture]::GetWindowRect($Handle, [ref]$bounds)) {
+        throw "Could not measure the window for $Step."
     }
 
-    $bitmap = [Drawing.Bitmap]::new($width, $height)
+    $bitmap = [Drawing.Bitmap]::new($bounds.Right - $bounds.Left, $bounds.Bottom - $bounds.Top)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     $png = [IO.MemoryStream]::new()
     try {
-        $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size)
+        $deviceContext = $graphics.GetHdc()
+        try {
+            if (![ManagerWindowCapture]::Capture($Handle, $deviceContext)) { throw "Window capture failed for $Step." }
+        }
+        finally { $graphics.ReleaseHdc($deviceContext) }
+
         $firstPixel = $bitmap.GetPixel(4, 4).ToArgb()
         $varied = $false
         for ($y = 8; $y -lt $bitmap.Height - 4 -and !$varied; $y += 13) {
@@ -140,18 +148,37 @@ function Save-WindowScreenshot([string] $Step) {
         }
         if (!$varied) { throw "The screenshot for $Step is blank." }
         $bitmap.Save($png, [Drawing.Imaging.ImageFormat]::Png)
-        $bytes = $png.ToArray()
-        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
-        if ($hash -ceq $script:previousScreenshotHash) { throw "The screenshot for $Step did not change." }
-        [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step.png"), $bytes)
-        $script:previousScreenshotHash = $hash
-        "Captured $Step ($($bitmap.Width)x$($bitmap.Height))."
+        return ,($png.ToArray())
     }
     finally {
         $png.Dispose()
         $graphics.Dispose()
         $bitmap.Dispose()
     }
+}
+
+function Save-WindowScreenshot([string] $Step, $PopupAnchor) {
+    if (!$ScreenshotDirectory) { return }
+
+    # Wait for the native popup and navigation transitions to settle before capturing the windows.
+    Start-Sleep -Milliseconds 350
+    $null = [ManagerWindowCapture]::DwmFlush()
+    $handle = $process.MainWindowHandle
+    $image = Get-WindowScreenshot $handle $Step
+    $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($image))
+    if ($PopupAnchor) {
+        $point = $PopupAnchor.Current.BoundingRectangle
+        $popupWindow = [ManagerWindowCapture]::FindPopup($handle, [int]($point.Left + $point.Width / 2),
+            [int]($point.Top + $point.Height / 2))
+        if ($popupWindow -eq [IntPtr]::Zero) { throw "Could not find the popup window for $Step." }
+        $popupImage = Get-WindowScreenshot $popupWindow "$Step-popup"
+        $hash += [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($popupImage))
+        [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step-popup.png"), $popupImage)
+    }
+    if ($hash -ceq $script:previousScreenshotHash) { throw "The screenshot for $Step did not change." }
+    [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step.png"), $image)
+    $script:previousScreenshotHash = $hash
+    "Captured $Step."
 }
 
 function Open-ScheduleMenu($Mode) {
@@ -219,7 +246,7 @@ try {
         foreach ($key in 'ScheduleManual', 'ScheduleNotifyDaily', 'ScheduleDownloadAndInstallDaily') {
             $option = Find-ScheduleOption $scheduleMode $key
         }
-        Save-WindowScreenshot '03-schedule-menu'
+        Save-WindowScreenshot '03-schedule-menu' $option
         $option.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
         if ($popup.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded) { $popup.Collapse() }
         $selection = $scheduleMode.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
@@ -244,10 +271,17 @@ try {
         Set-CaptureWindowSize 560
         $scheduleMode = Find-WindowControl 'ScheduleMode'
         Save-WindowScreenshot '09-narrow-updates'
+        $policyHeading = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+            (New-LocalizedNameCondition PolicyTitle.Text))
+        if (!$policyHeading) { throw 'Updates did not expose the in-app policy heading.' }
+        if (!$policyHeading.Current.IsOffscreen -and
+            $policyHeading.Current.BoundingRectangle.Top -lt $scheduleMode.Current.BoundingRectangle.Bottom) {
+            throw 'The update schedule and in-app policy must stack in a narrow window.'
+        }
         if ($ExpectInactiveDailySchedule) {
             $popup = Open-ScheduleMenu $scheduleMode
-            $null = Find-ScheduleOption $scheduleMode 'ScheduleDownloadAndInstallDaily'
-            Save-WindowScreenshot '10-narrow-schedule-menu'
+            $option = Find-ScheduleOption $scheduleMode 'ScheduleDownloadAndInstallDaily'
+            Save-WindowScreenshot '10-narrow-schedule-menu' $option
             $popup.Collapse()
             Save-WindowScreenshot '11-narrow-schedule-closed'
         }

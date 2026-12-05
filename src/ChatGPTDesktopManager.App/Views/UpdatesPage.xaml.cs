@@ -1,15 +1,31 @@
 using ChatGPTDesktopManager.App.ViewModels;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace ChatGPTDesktopManager.App.Views;
 
 public sealed partial class UpdatesPage : UserControl
 {
+    private const double SideBySideMinimumWidth = 880;
+
     public UpdatesPage(InstallViewModel packages, ManagedUpdatePolicyViewModel policy, bool canChangePolicy)
     {
         InitializeComponent();
         Package.Content = new InstallPage(packages, showRemoval: false);
         Schedule.Content = new UpdateSchedulePage();
         Policy.Content = new ManagedUpdatePolicyPage(policy, canChangePolicy);
+    }
+
+    private void OnUpdateCardsSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var sideBySide = e.NewSize.Width >= SideBySideMinimumWidth;
+        var policyColumn = sideBySide ? 1 : 0;
+        if (Grid.GetColumn(Policy) == policyColumn)
+            return;
+
+        Grid.SetColumnSpan(Schedule, sideBySide ? 1 : 2);
+        Grid.SetColumnSpan(Policy, sideBySide ? 1 : 2);
+        Grid.SetRow(Policy, sideBySide ? 1 : 2);
+        Grid.SetColumn(Policy, policyColumn);
     }
 }
