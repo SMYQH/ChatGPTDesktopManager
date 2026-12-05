@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.WebSockets;
@@ -144,6 +145,9 @@ internal sealed class LoopbackCdpConnection : IDisposable
 
     public async Task SetStyleAsync(string text, bool usesWallpaper, CancellationToken cancellationToken)
     {
+        if (usesWallpaper && !await WaitForMainSurfaceAsync(cancellationToken).ConfigureAwait(false))
+            throw new InvalidDataException("The official renderer has no supported wallpaper surface.");
+
         var frame = await ReadMainFrameAsync(cancellationToken).ConfigureAwait(false);
         if (GetDocument(frame) != Volatile.Read(ref _frame) || !IsBundledOrigin(frame.GetProperty("url").GetString()))
         {
@@ -151,9 +155,6 @@ internal sealed class LoopbackCdpConnection : IDisposable
             Fail(error);
             throw error;
         }
-
-        if (usesWallpaper && !await HasMainSurfaceAsync(cancellationToken).ConfigureAwait(false))
-            throw new InvalidDataException("The official renderer has no supported wallpaper surface.");
 
         if (Volatile.Read(ref _styleSheet) is not { } styleSheet)
         {
@@ -168,6 +169,19 @@ internal sealed class LoopbackCdpConnection : IDisposable
 
         await SendAsync("CSS.setStyleSheetText", new { styleSheetId = styleSheet, text }, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private async Task<bool> WaitForMainSurfaceAsync(CancellationToken cancellationToken)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (!await HasMainSurfaceAsync(cancellationToken).ConfigureAwait(false))
+        {
+            // The bundled document can still be showing its startup screen.
+            if (elapsed.Elapsed >= TimeSpan.FromSeconds(8))
+                return false;
+            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+        }
+        return true;
     }
 
     private async Task<bool> HasMainSurfaceAsync(CancellationToken cancellationToken)

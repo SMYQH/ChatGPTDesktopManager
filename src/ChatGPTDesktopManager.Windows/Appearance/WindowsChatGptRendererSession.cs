@@ -128,11 +128,12 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             return false;
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        var usesWallpaper = theme?.Manifest.Wallpaper is not null;
+        timeout.CancelAfter(TimeSpan.FromSeconds(usesWallpaper ? 12 : 5));
         try
         {
             var css = theme is null ? "" : await Task.Run(() => BuildCss(theme), timeout.Token).ConfigureAwait(false);
-            await connection.SetStyleAsync(css, theme?.Manifest.Wallpaper is not null, timeout.Token).ConfigureAwait(false);
+            await connection.SetStyleAsync(css, usesWallpaper, timeout.Token).ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

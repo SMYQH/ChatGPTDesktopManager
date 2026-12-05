@@ -39,9 +39,21 @@ public sealed class LoopbackCdpConnectionTests
     }
 
     [Fact]
+    public async Task WaitsForTheWallpaperSurfaceAfterThePageOpens()
+    {
+        await using var renderer = new Renderer { SurfaceAppearsOnQuery = 2 };
+        using var connection = await renderer.ConnectAsync(Token);
+
+        await connection.SetStyleAsync("body { color: #123; }", usesWallpaper: true, Token);
+
+        Assert.Equal(2, renderer.Requests.Count(request => request.GetProperty("method").GetString() == "DOM.querySelector"));
+        Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
+    }
+
+    [Fact]
     public async Task MissingWallpaperSurfaceLeavesTheStylesheetAlone()
     {
-        await using var renderer = new Renderer { SurfaceExists = false };
+        await using var renderer = new Renderer { SurfaceAppearsOnQuery = int.MaxValue };
         using var connection = await renderer.ConnectAsync(Token);
 
         await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync("test", true, Token));
@@ -107,7 +119,7 @@ public sealed class LoopbackCdpConnectionTests
         private readonly ConcurrentQueue<JsonElement> _requests = new();
         public bool DisplaceStyleReply { get; init; }
         public bool DropStyleReply { get; init; }
-        public bool SurfaceExists { get; init; } = true;
+        public int SurfaceAppearsOnQuery { get; init; } = 1;
         public TaskCompletionSource SuppressedStyle { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Renderer(params string[] startupTargetLists)
@@ -179,6 +191,7 @@ public sealed class LoopbackCdpConnectionTests
                     keepAliveInterval: Timeout.InfiniteTimeSpan);
                 _socket.SetResult(ws);
                 var buffer = new byte[4096];
+                var surfaceQueries = 0;
                 while (!cancellationToken.IsCancellationRequested)
                 {
                     var packet = await ws.ReceiveAsync(buffer.AsMemory(), cancellationToken);
@@ -201,7 +214,7 @@ public sealed class LoopbackCdpConnectionTests
                     {
                         "Page.getFrameTree" => """{"frameTree":{"frame":{"url":"app://-/index.html","id":"main","loaderId":"original"}}}""",
                         "DOM.getDocument" => """{"root":{"nodeId":12}}""",
-                        "DOM.querySelector" => SurfaceExists ? """{"nodeId":18}""" : """{"nodeId":0}""",
+                        "DOM.querySelector" => ++surfaceQueries >= SurfaceAppearsOnQuery ? """{"nodeId":18}""" : """{"nodeId":0}""",
                         "CSS.createStyleSheet" => """{"styleSheetId":"style"}""",
                         _ => "{}"
                     };

@@ -311,7 +311,14 @@ function Test-InAppWallpaper {
     if (!$debugPort) { throw 'The ChatGPT browser has no debug port in its launch arguments.' }
 
     Invoke-LocalizedButton 'ThemeApply.Content'
-    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeApplied) 'a successful wallpaper application'
+    try {
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeApplied) 'a successful wallpaper application' 20
+    }
+    catch {
+        Save-WindowScreenshot '17-theme-apply-failed'
+        Save-ChatGptScreenshot '17-chatgpt-apply-failed'
+        throw
+    }
     Save-WindowScreenshot '17-theme-applied'
     Save-ChatGptScreenshot '17-chatgpt-wallpaper' -ExpectWallpaper
 
