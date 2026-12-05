@@ -24,14 +24,7 @@ public sealed class DailyChatGptSchedule
             folder = service.GetFolder("\\");
             if (mode == ChatGptUpdateMode.Manual)
             {
-                try
-                {
-                    folder.DeleteTask(name, 0);
-                }
-                catch (COMException error) when (error.HResult == unchecked((int)0x80070002))
-                {
-                    // No task was registered for this user.
-                }
+                DeleteTaskIfPresent((object)folder, name);
                 return;
             }
 
@@ -63,4 +56,16 @@ public sealed class DailyChatGptSchedule
             Marshal.ReleaseComObject(service);
         }
     }, cancellationToken);
+
+    internal static void DeleteTaskIfPresent(object folder, string name)
+    {
+        try
+        {
+            ((dynamic)folder).DeleteTask(name, 0);
+        }
+        catch (Exception error) when (error.HResult == unchecked((int)0x80070002))
+        {
+            // No task was registered for this user.
+        }
+    }
 }
