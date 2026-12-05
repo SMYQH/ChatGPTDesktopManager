@@ -10,14 +10,16 @@ namespace ChatGPTDesktopManager.App.Views;
 public sealed partial class InstallPage : Page
 {
     private const double BytesPerGibibyte = 1024d * 1024 * 1024;
+    private readonly bool _showRemoval;
 
     public InstallPage(InstallViewModel viewModel, bool showRemoval)
     {
         ViewModel = viewModel;
+        _showRemoval = showRemoval;
         InitializeComponent();
         LiveRegion.WatchText(OperationStatus);
         PackageHeading.Visibility = showRemoval ? Visibility.Collapsed : Visibility.Visible;
-        RemovalOptions.Visibility = showRemoval ? Visibility.Visible : Visibility.Collapsed;
+        Loaded += async (_, _) => await ViewModel.LoadInitialInstallationAsync();
         ViewModel.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName != nameof(InstallViewModel.Percent))
@@ -33,19 +35,26 @@ public sealed partial class InstallPage : Page
 
     private void UpdateStatus()
     {
-        Summary.Visibility = ViewModel.IsInstallationKnown ? Visibility.Visible : Visibility.Collapsed;
-        Summary.Text = string.Format(CultureInfo.CurrentCulture, Strings.Get("PackageVersions"),
-            ViewModel.Installed ?? Strings.Get(ViewModel.IsInstallationKnown ? "PackageNotInstalledVersion" : "PackageUnknown"),
-            ViewModel.Available ?? Strings.Get("PackageUnknown"));
         OperationStatus.Visibility = ViewModel.StatusKey == "InstallReady" ? Visibility.Collapsed : Visibility.Visible;
         OperationStatus.Text = Strings.Get(ViewModel.StatusKey);
+        Summary.Text = (ViewModel.Installed, ViewModel.Available) switch
+        {
+            (var installed, { } available) => string.Format(CultureInfo.CurrentCulture, Strings.Get("PackageVersions"),
+                installed ?? Strings.Get("PackageNotInstalledVersion"), available),
+            ({ } installed, null) => string.Format(CultureInfo.CurrentCulture, Strings.Get("PackageInstalledVersion"), installed),
+            _ => Strings.Get("PackageNotInstalled")
+        };
+        Summary.Visibility = ViewModel.IsInstallationKnown && Summary.Text != OperationStatus.Text
+            ? Visibility.Visible : Visibility.Collapsed;
         InstallButton.Content = Strings.Get(ViewModel.IsDownloadPaused ? "PackageResume.Content" : "PackageInstall.Content");
+        InstallButton.Visibility = ViewModel.HasInstallOffer ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Content = Strings.Get(ViewModel.CanPauseDownload ? "PackagePause.Content" : "PackageCancel.Content");
         StopButton.Visibility = ViewModel.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         var indeterminate = ViewModel.StatusKey is "InstallVerifying" or "InstallDeploying";
         PackageProgress.IsIndeterminate = indeterminate;
         PackageProgress.Visibility = indeterminate || ViewModel.StatusKey == "InstallWorking"
             ? Visibility.Visible : Visibility.Collapsed;
+        RemovalOptions.Visibility = _showRemoval && ViewModel.IsInstalled ? Visibility.Visible : Visibility.Collapsed;
         Cleanup.IsEnabled = UninstallButton.IsEnabled = ViewModel.IsInstalled && !ViewModel.IsBusy;
     }
 

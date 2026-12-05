@@ -457,6 +457,11 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
 }
 
 $app = Get-Item -LiteralPath $Executable
+$installedChatGptVersion = powershell.exe -NoProfile -NonInteractive -Command (
+    'Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main -ErrorAction Stop | ' +
+    'Where-Object PackageFamilyName -CEQ OpenAI.Codex_2p2nqsd0c76g0 | ' +
+    'Sort-Object Version -Descending | Select-Object -First 1 | ForEach-Object { $_.Version.ToString() }')
+if ($LASTEXITCODE -ne 0) { throw 'Could not check the ChatGPT package registration.' }
 if ($VerifyDiagnosticClipboard) {
     $logDirectory = [IO.Directory]::CreateDirectory((Join-Path $app.DirectoryName 'test-data/Diagnostics'))
     $timestamp = [DateTimeOffset]::UtcNow.ToString('O', [Globalization.CultureInfo]::InvariantCulture)
@@ -471,10 +476,6 @@ if ($VerifyWallpaper) {
     if (Get-Process -Name ChatGPT -ErrorAction SilentlyContinue) {
         throw 'Wallpaper acceptance requires a fresh runner with ChatGPT closed.'
     }
-    $registeredChatGpt = powershell.exe -NoProfile -NonInteractive -Command (
-        'Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main -ErrorAction Stop | Select-Object -ExpandProperty PackageFamilyName')
-    if ($LASTEXITCODE -ne 0) { throw 'Could not check the ChatGPT package registration before wallpaper acceptance.' }
-    $expectMissingChatGpt = $registeredChatGpt -cnotcontains 'OpenAI.Codex_2p2nqsd0c76g0'
 }
 $process = Start-Process -FilePath $app.FullName -WorkingDirectory $app.DirectoryName -PassThru
 $previousDpi = [IntPtr]::Zero
@@ -496,7 +497,23 @@ try {
     $heading = Find-WindowControl 'SectionHeading'
     if ($heading.Current.Name -cnotin @(Get-LocalizedNames Updates)) { throw 'Manager did not open to Updates.' }
     $scheduleMode = Find-WindowControl 'ScheduleMode'
-    Save-WindowScreenshot '01-startup-updates'
+    try {
+        $summary = Find-WindowControl 'PackageVersionSummary'
+        $expectedSummary = if ($installedChatGptVersion) {
+            Get-LocalizedNames PackageInstalledVersion | ForEach-Object { $_ -f $installedChatGptVersion }
+        }
+        else { Get-LocalizedNames PackageNotInstalled }
+        if ($summary.Current.Name -cnotin $expectedSummary) {
+            throw "Startup showed '$($summary.Current.Name)' for the local ChatGPT installation."
+        }
+        $scope = [System.Windows.Automation.TreeScope]::Descendants
+        foreach ($button in $window.FindAll($scope, (New-LocalizedNameCondition 'PackageInstall.Content'))) {
+            if (!$button.Current.IsOffscreen) { throw 'Startup offered a download before checking the official catalog.' }
+        }
+    }
+    finally {
+        Save-WindowScreenshot '01-startup-updates'
+    }
 
     if ($CheckPackageCatalog) {
         $check = Find-WindowControl 'CheckPackage'
@@ -542,6 +559,13 @@ try {
     foreach ($page in 'Install', 'Appearance', 'Settings', 'Diagnostics') {
         Select-ManagerSection $page
         Save-WindowScreenshot ('{0:00}-{1}' -f $step, $page.ToLowerInvariant())
+        if ($page -eq 'Install') {
+            $removal = $window.FindFirst($scope, (New-LocalizedNameCondition 'PackageUninstall.Content'))
+            $offersRemoval = $null -ne $removal -and !$removal.Current.IsOffscreen
+            if ($offersRemoval -ne [bool]$installedChatGptVersion) {
+                throw 'Install must expose removal only when ChatGPT is registered.'
+            }
+        }
         $step++
     }
     if ($ScreenshotDirectory) {
@@ -564,7 +588,7 @@ try {
             Save-WindowScreenshot '11-narrow-schedule-closed'
         }
     }
-    if ($VerifyWallpaper) { Test-InAppWallpaper -VerifyMissingChatGpt:$expectMissingChatGpt }
+    if ($VerifyWallpaper) { Test-InAppWallpaper -VerifyMissingChatGpt:(!$installedChatGptVersion) }
     elseif ($VerifyWallpaperPreview) { Test-WallpaperPreview }
     if ($VerifyDiagnosticClipboard) {
         Set-CaptureWindowSize 1440

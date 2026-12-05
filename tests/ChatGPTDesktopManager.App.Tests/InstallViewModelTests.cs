@@ -10,6 +10,54 @@ namespace ChatGPTDesktopManager.App.Tests;
 
 public sealed class InstallViewModelTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Initial_installation_uses_only_the_local_version_and_reads_it_once(bool installed)
+    {
+        var localVersion = installed ? new Version(26, 12, 4, 0) : null;
+        var packages = new PackageWorkflow(false);
+        var localReads = 0;
+        var model = new InstallViewModel(_ => throw new InvalidOperationException("No download is needed."),
+            () => new MemoryStream(), new UninstallChatGpt(packages),
+            checkRelease: _ => throw new InvalidOperationException("No catalog check is needed."),
+            readInstalledVersion: _ =>
+            {
+                localReads++;
+                return Task.FromResult(localVersion);
+            });
+
+        await model.LoadInitialInstallationAsync();
+        await model.LoadInitialInstallationAsync();
+
+        Assert.Equal(1, localReads);
+        Assert.True(model.IsInstallationKnown);
+        Assert.Equal(localVersion?.ToString(), model.Installed);
+        Assert.Null(model.Available);
+        Assert.False(model.InstallCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Initial_installation_read_cannot_override_a_finished_release_check()
+    {
+        var installed = new Version(26, 12, 4, 0);
+        var packages = new PackageWorkflow(false) { InstalledVersion = installed };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, "cache");
+        var initial = new TaskCompletionSource<Version?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator),
+            () => new MemoryStream(), new UninstallChatGpt(packages), readInstalledVersion: _ => initial.Task);
+
+        var startup = model.LoadInitialInstallationAsync();
+        await model.CheckCommand.ExecuteAsync(null);
+        initial.SetResult(new Version(26, 12, 3, 0));
+        await startup;
+
+        Assert.Equal(installed.ToString(), model.Installed);
+        Assert.Equal("26.12.5.0", model.Available);
+        Assert.True(model.InstallCommand.CanExecute(null));
+    }
+
     [Fact]
     public async Task Records_package_workflow_outcomes_without_catalog_details()
     {

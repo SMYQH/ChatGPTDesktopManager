@@ -13,6 +13,7 @@ public sealed class InstallViewModel : ObservableObject
 {
     private readonly Func<CancellationToken, Task<ChatGptUpdateCoordinator>> _createCoordinator;
     private readonly Func<CancellationToken, Task<ChatGptReleaseStatus>> _checkRelease;
+    private readonly Func<CancellationToken, Task<Version?>>? _readInstalledVersion;
     private readonly Func<IDisposable> _acquireOperation;
     private readonly UninstallChatGpt _uninstall;
     private readonly Func<CancellationToken, Task<PackageEnvironment>>? _readEnvironment;
@@ -20,6 +21,7 @@ public sealed class InstallViewModel : ObservableObject
     private ChatGptReleaseStatus? _release;
     private PackageEnvironment? _environment;
     private CancellationToken _activeOperation;
+    private bool _initialInstallationReadStarted;
     private bool _busy;
     private bool _canPauseDownload;
     private bool _isDownloadPaused;
@@ -30,16 +32,18 @@ public sealed class InstallViewModel : ObservableObject
     public InstallViewModel(Func<CancellationToken, Task<ChatGptUpdateCoordinator>> createCoordinator,
         Func<IDisposable> acquireOperation, UninstallChatGpt uninstall,
         Func<CancellationToken, Task<PackageEnvironment>>? readEnvironment = null, IDiagnosticLog? diagnostics = null,
-        Func<CancellationToken, Task<ChatGptReleaseStatus>>? checkRelease = null)
+        Func<CancellationToken, Task<ChatGptReleaseStatus>>? checkRelease = null,
+        Func<CancellationToken, Task<Version?>>? readInstalledVersion = null)
     {
         _createCoordinator = createCoordinator;
         _checkRelease = checkRelease ?? CheckWithCoordinatorAsync;
+        _readInstalledVersion = readInstalledVersion;
         _acquireOperation = acquireOperation;
         _uninstall = uninstall;
         _readEnvironment = readEnvironment;
         _diagnostics = diagnostics;
         CheckCommand = new AsyncRelayCommand(CheckAsync, () => !IsBusy);
-        InstallCommand = new AsyncRelayCommand(InstallAsync, () => !IsBusy && _release?.CanInstall == true);
+        InstallCommand = new AsyncRelayCommand(InstallAsync, () => !IsBusy && HasInstallOffer);
         StopCommand = new RelayCommand(Stop, CanStop);
     }
 
@@ -50,6 +54,7 @@ public sealed class InstallViewModel : ObservableObject
     public bool IsInstallationKnown => _release is not null;
     public string? Available => _release?.Available?.Version.ToString();
     public bool IsInstalled => _release?.Installed is not null;
+    internal bool HasInstallOffer => _release?.CanInstall == true;
 
     public PackageEnvironment? Environment
     {
@@ -92,6 +97,24 @@ public sealed class InstallViewModel : ObservableObject
     {
         get => _isDownloadPaused;
         private set => SetProperty(ref _isDownloadPaused, value);
+    }
+
+    public async Task LoadInitialInstallationAsync()
+    {
+        if (_readInstalledVersion is null || _initialInstallationReadStarted || IsInstallationKnown || IsBusy)
+            return;
+
+        _initialInstallationReadStarted = true;
+        try
+        {
+            var installed = await _readInstalledVersion(CancellationToken.None);
+            if (!IsInstallationKnown)
+                SetRelease(new ChatGptReleaseStatus(installed, null));
+        }
+        catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException)
+        {
+            // A manual check can retry the local query and report an error if it still fails.
+        }
     }
 
     public async Task UninstallAsync(bool removeData, bool confirmed)

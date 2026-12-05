@@ -51,6 +51,7 @@
   <data name="PackageFailed" xml:space="preserve"><value>Operation failed. Check your connection or try again.</value></data>
   <data name="PackageSourceChanged" xml:space="preserve"><value>The official package changed. Check for updates again.</value></data>
   <data name="PackageVersions" xml:space="preserve"><value>Installed: {0}    Available: {1}</value></data>
+  <data name="PackageInstalledVersion" xml:space="preserve"><value>Installed version {0}</value></data>
   <data name="PackageUnknown" xml:space="preserve"><value>Unknown</value></data>
   <data name="PackageNotInstalledVersion" xml:space="preserve"><value>Not installed</value></data>
   <data name="PackageCheck.Content" xml:space="preserve"><value>Check for updates</value></data>

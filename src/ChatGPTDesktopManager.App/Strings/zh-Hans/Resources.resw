@@ -51,6 +51,7 @@
   <data name="PackageFailed" xml:space="preserve"><value>操作失败。请检查网络或重试。</value></data>
   <data name="PackageSourceChanged" xml:space="preserve"><value>官方安装包已变更。请重新检查更新。</value></data>
   <data name="PackageVersions" xml:space="preserve"><value>已安装：{0}    可用：{1}</value></data>
+  <data name="PackageInstalledVersion" xml:space="preserve"><value>已安装版本 {0}</value></data>
   <data name="PackageUnknown" xml:space="preserve"><value>未知</value></data>
   <data name="PackageNotInstalledVersion" xml:space="preserve"><value>未安装</value></data>
   <data name="PackageCheck.Content" xml:space="preserve"><value>检查更新</value></data>

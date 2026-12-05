@@ -19,7 +19,7 @@
             <StackPanel Spacing="8">
                 <TextBlock x:Name="PackageHeading" x:Uid="PackageHeading" Style="{StaticResource SubtitleTextBlockStyle}"
                            AutomationProperties.HeadingLevel="2" TextWrapping="Wrap" />
-                <TextBlock x:Name="Summary" TextWrapping="Wrap" />
+                <TextBlock x:Name="Summary" AutomationProperties.AutomationId="PackageVersionSummary" TextWrapping="Wrap" />
                 <StackPanel x:Name="EnvironmentDetails" Spacing="2" Visibility="Collapsed">
                     <TextBlock x:Name="PlatformDetails" TextWrapping="Wrap" />
                     <TextBlock x:Name="StorageDetails" TextWrapping="Wrap" />

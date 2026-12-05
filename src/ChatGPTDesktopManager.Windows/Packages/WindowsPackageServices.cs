@@ -17,6 +17,9 @@ public sealed class WindowsPackageServices
 
     public UninstallChatGpt CreateUninstall() => new(_installer);
 
+    public Task<Version?> ReadInstalledVersionAsync(CancellationToken cancellationToken) =>
+        _installer.GetInstalledVersionAsync(cancellationToken);
+
     public Task<ChatGptReleaseStatus> CheckAsync(CancellationToken cancellationToken) =>
         ChatGptUpdateCoordinator.CheckAsync(RequireArchitecture(), _catalog, _installer, cancellationToken);
 

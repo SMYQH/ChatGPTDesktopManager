@@ -131,7 +131,8 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                     var settings = await store.ReadAsync(token).ConfigureAwait(false);
                     return services.CreateCoordinator(settings.Downloads.CacheDirectory, settings.Downloads.ResumeAfterRestart);
                 }, store.AcquirePackageOperation, services.CreateUninstall(),
-                    token => WindowsPackageServices.ReadEnvironmentAsync(store, token), AppActivityLog.Log, services.CheckAsync);
+                    token => WindowsPackageServices.ReadEnvironmentAsync(store, token), AppActivityLog.Log,
+                    services.CheckAsync, services.ReadInstalledVersionAsync);
                 _installViewModel.PropertyChanged += (sender, args) =>
                 {
                     if (args.PropertyName == nameof(InstallViewModel.IsInstalled)
