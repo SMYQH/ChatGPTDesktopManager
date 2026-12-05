@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       verify_wallpaper:
-        description: Test wallpaper handling and debugger recovery on signed-out Windows runners
+        description: Verify wallpaper rendering, sign-in handling, and debugger recovery
         type: boolean
         default: false
 
@@ -101,7 +101,17 @@ jobs:
           if-no-files-found: error
       # Windows Firewall may display a prompt when the socket tests run.
       - name: Run native tests
+        id: native-tests
+        env:
+          DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS: ${{ inputs.verify_wallpaper && format('{0}/artifacts/wallpaper-rendering', github.workspace) || '' }}
         run: dotnet test src/ChatGPTDesktopManager.sln --configuration Release -p:Platform=${{ matrix.architecture }}
+      - name: Upload wallpaper rendering screenshots
+        if: ${{ !cancelled() && inputs.verify_wallpaper && steps.native-tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-wallpaper-rendering-${{ matrix.architecture }}
+          path: artifacts/wallpaper-rendering/*.png
+          if-no-files-found: error
 
   delivery:
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
