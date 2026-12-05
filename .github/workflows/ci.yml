@@ -78,6 +78,7 @@ jobs:
             Executable = 'artifacts/native-app/ChatGPTDesktopManager.App.exe'
             ScreenshotDirectory = 'artifacts/portable-screenshots'
             VerifyWallpaper = $env:VERIFY_WALLPAPER -eq 'true'
+            VerifyDiagnosticClipboard = $true
           }
           ./scripts/Test-ManagerWindow.ps1 @options
       - name: Upload portable UI screenshots

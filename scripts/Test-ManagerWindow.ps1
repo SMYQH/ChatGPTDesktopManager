@@ -5,12 +5,16 @@ param(
     [switch] $ExpectInactiveDailySchedule,
     [string] $ScreenshotDirectory,
     [switch] $CheckPackageCatalog,
-    [switch] $VerifyWallpaper
+    [switch] $VerifyWallpaper,
+    [switch] $VerifyDiagnosticClipboard
 )
 
 $ErrorActionPreference = 'Stop'
 if ($VerifyWallpaper -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$ScreenshotDirectory)) {
     throw 'Wallpaper acceptance installs and restarts ChatGPT. Use a GitHub-hosted runner and specify a screenshot directory.'
+}
+if ($VerifyDiagnosticClipboard -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$ScreenshotDirectory)) {
+    throw 'Diagnostics acceptance uses the system clipboard. Use a GitHub-hosted runner and specify a screenshot directory.'
 }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
@@ -345,6 +349,16 @@ function Test-InAppWallpaper {
 }
 
 $app = Get-Item -LiteralPath $Executable
+if ($VerifyDiagnosticClipboard) {
+    $logDirectory = [IO.Directory]::CreateDirectory((Join-Path $app.DirectoryName 'test-data/Diagnostics'))
+    $timestamp = [DateTimeOffset]::UtcNow.ToString('O', [Globalization.CultureInfo]::InvariantCulture)
+    $allowedDiagnostic = "$timestamp`tappearance`tfailed"
+    $discardedDiagnostic = 'diagnostic-private-fixture'
+    Set-Content -LiteralPath (Join-Path $logDirectory.FullName 'activity.previous.log') -Value @(
+        $allowedDiagnostic
+        "$timestamp`tappearance`t$discardedDiagnostic"
+    )
+}
 if ($VerifyWallpaper) {
     if (Get-Process -Name ChatGPT -ErrorAction SilentlyContinue) {
         throw 'Wallpaper acceptance requires a fresh runner with ChatGPT closed.'
@@ -440,8 +454,28 @@ try {
         }
     }
     if ($VerifyWallpaper) { Test-InAppWallpaper }
+    if ($VerifyDiagnosticClipboard) {
+        Set-CaptureWindowSize 1440
+        Select-ManagerSection 'Diagnostics'
+        Save-WindowScreenshot '21-diagnostics-before-copy'
+        Invoke-LocalizedButton 'DiagnosticsCopyButton.Content'
+        try {
+            $null = Wait-WindowElement $window (New-LocalizedNameCondition DiagnosticCopied) 'Diagnostics copy confirmation'
+        }
+        finally {
+            Save-WindowScreenshot '22-diagnostics-copy-feedback'
+        }
+    }
     if (!$process.CloseMainWindow() -or !$process.WaitForExit(15000)) { throw 'Manager window did not close.' }
     if ($process.ExitCode -ne 0) { throw "Manager exited with code $($process.ExitCode)." }
+    if ($VerifyDiagnosticClipboard) {
+        $report = [Windows.Forms.Clipboard]::GetText()
+        if (($report -split '\r?\n') -cnotcontains $allowedDiagnostic) {
+            throw 'The copied Diagnostics report was unavailable after the manager closed.'
+        }
+        if ($report.Contains($discardedDiagnostic)) { throw 'The copied Diagnostics report contained a private fixture.' }
+        'Sanitized Diagnostics text remained available after the manager closed.'
+    }
 
     'Manager opened and closed its WinUI window.'
 }
