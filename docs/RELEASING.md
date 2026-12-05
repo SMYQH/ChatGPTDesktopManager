@@ -20,7 +20,14 @@ Run `scripts/Verify-PublicRelease.ps1` from a full checkout of the release commi
 
 ## Native acceptance before binary release
 
-The x64 portable build opens in a normal session on Windows 10 IoT Enterprise LTSC 2021 build 19044. This verifies the unpackaged WinUI startup and localized shell. The installer, registered Windows integrations, native ARM64 and end-to-end changes to ChatGPT still require interactive checks. The previous engineering package registration failure is recorded in the platform decision. [Local deployment evidence](decisions/0001-platform-target-and-packaging.md#evidence-and-open-checks)
+The unsigned `0.1.0.39` candidate from `7fe36b9` passed the following portable checks in a standard x64 session on Windows 10 IoT Enterprise LTSC 2021 build 19044.
+
+- The localized shell opened. Settings displayed the candidate version and saved preferences under `test-data`.
+- The native picker imported a PNG. The app previewed it and loaded it again after a restart.
+- Two separate extractions opened in separate processes and showed independent theme libraries. Daily scheduling and the system policy switch were disabled.
+- Direct invocation of Setup's link command opened Appearance on cold launch, redirected a warm link to the existing window and displayed the community availability message. A link with an extra query parameter left the current page selected.
+
+Installed registration, UAC, scheduled notifications, native ARM64 execution, live accessibility and clipboard checks, and end-to-end changes to ChatGPT remain open. The earlier engineering package registration failure is recorded in the platform decision. [Local deployment evidence](decisions/0001-platform-target-and-packaging.md#evidence-and-open-checks)
 
 For installed acceptance, use a Windows account and ChatGPT profile reserved for the tests on each architecture. A spare machine or an architecture-matched VM can provide isolation. Start `Setup.exe` with administrator consent. Run the manager from Start in the ordinary user session. Record the Windows build, architecture, manager commit and version, ChatGPT version, candidate SHA-256 and results. Save the initial system policy and app state before a test changes them, then restore and verify them during cleanup.
 
