@@ -126,6 +126,11 @@
   <data name="ThemeRestorePending" xml:space="preserve"><value>Closure is unconfirmed. Save your work, fully quit ChatGPT, and select Restore again.</value></data>
   <data name="ThemeRestoreConfirm" xml:space="preserve"><value>Restore</value></data>
   <data name="ThemeCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="ThemeCancelOperation.Content" xml:space="preserve"><value>Cancel</value></data>
+  <data name="ThemeRefreshLibrary.Content" xml:space="preserve"><value>Refresh library</value></data>
+  <data name="ThemeWorking" xml:space="preserve"><value>Working on appearance…</value></data>
+  <data name="ThemeOperationCancelled" xml:space="preserve"><value>Appearance operation canceled.</value></data>
+  <data name="ThemeOperationCancelledWithDebugger" xml:space="preserve"><value>Operation canceled. The debugger may still be open. Restore the official appearance to confirm closure.</value></data>
   <data name="SettingsDownloads.Text" xml:space="preserve"><value>Download cache</value></data>
   <data name="SettingsFolder.Header" xml:space="preserve"><value>Cache directory</value></data>
   <data name="SettingsResume.Content" xml:space="preserve"><value>Resume partial downloads after restart</value></data>

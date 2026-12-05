@@ -39,6 +39,12 @@ public sealed class ThemeApplicationService
             State = result.Capability == CdpCapability.Started ? ThemeApplicationState.NoTheme : ThemeApplicationState.Unsupported;
             return result.Capability;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            PortStatus = _renderer.PortStatus;
+            State = PortStatus == CdpPortStatus.Closed ? ThemeApplicationState.NoTheme : ThemeApplicationState.Failed;
+            throw;
+        }
         finally
         {
             _operation.Release();

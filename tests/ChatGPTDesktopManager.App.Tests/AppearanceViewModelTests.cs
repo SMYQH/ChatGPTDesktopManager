@@ -23,6 +23,41 @@ public sealed class AppearanceViewModelTests
         Assert.NotEmpty(store.Theme!.WallpaperBytes.ToArray());
     }
 
+    [Fact]
+    public async Task CancelledWallpaperImportLeavesLibraryUnchanged()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new MemoryStore();
+        var importer = new WaitingImporter();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(importer, store));
+        using var image = new MemoryStream();
+
+        var importing = viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+        await importer.Started.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+        Assert.True(viewModel.CanCancel);
+
+        viewModel.CancelOperation();
+        await importing.WaitAsync(TimeSpan.FromSeconds(2), token);
+        Assert.Equal("ThemeOperationCancelled", viewModel.StatusKey);
+        Assert.False(viewModel.CanCancel);
+        Assert.False(viewModel.IsBusy);
+        Assert.Null(store.Theme);
+    }
+
+    private sealed class WaitingImporter : IThemeArchiveImporter
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<ValidatedTheme> ImportAsync(Stream archive, CancellationToken token) => throw new NotSupportedException();
+
+        public async Task<ValidatedTheme> ImportWallpaperAsync(Stream image, string name, CancellationToken token)
+        {
+            Started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            throw new InvalidOperationException();
+        }
+    }
+
     private sealed class MemoryStore : IThemeStore
     {
         public ValidatedTheme? Theme { get; private set; }

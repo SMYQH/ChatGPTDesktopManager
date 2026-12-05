@@ -126,6 +126,11 @@
   <data name="ThemeRestorePending" xml:space="preserve"><value>无法确认端口是否关闭。请保存工作、完全退出 ChatGPT，然后再次选择恢复。</value></data>
   <data name="ThemeRestoreConfirm" xml:space="preserve"><value>恢复</value></data>
   <data name="ThemeCancel" xml:space="preserve"><value>取消</value></data>
+  <data name="ThemeCancelOperation.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="ThemeRefreshLibrary.Content" xml:space="preserve"><value>刷新主题库</value></data>
+  <data name="ThemeWorking" xml:space="preserve"><value>正在处理外观设置…</value></data>
+  <data name="ThemeOperationCancelled" xml:space="preserve"><value>外观操作已取消。</value></data>
+  <data name="ThemeOperationCancelledWithDebugger" xml:space="preserve"><value>操作已取消。调试端口可能仍开放。请恢复官方外观以确认端口已关闭。</value></data>
   <data name="SettingsDownloads.Text" xml:space="preserve"><value>下载缓存</value></data>
   <data name="SettingsFolder.Header" xml:space="preserve"><value>缓存目录</value></data>
   <data name="SettingsResume.Content" xml:space="preserve"><value>重启后继续未完成的下载</value></data>

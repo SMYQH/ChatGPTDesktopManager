@@ -167,6 +167,10 @@ The theme-session check refuses to open a new session while Dream Skin has a mat
 
 A separate isolated x64 walkthrough used the native Windows file picker to select a PNG fixture. The manager imported and previewed it without opening a renderer session.
 
+Appearance exposes Cancel during library loads, local imports, and theme session operations. Refresh library retries a canceled read. A canceled import before the library commit leaves the library intact. Cancel during Apply uses the existing rollback to restore the previous theme. Once restoration verifies that ChatGPT has exited and commits closure, the manager completes the normal restart.
+
+An isolated x64 WinUI probe verified cancellation during wallpaper import and before and after simulated activation. Cancel before activation allowed a retry. Cancel after activation retained the debugger warning and required an explicit restore. The Cancel label and closure warning resolved in English and Simplified Chinese.
+
 An isolated x64 WinUI walkthrough exercised the tray command handlers with a simulated renderer and confirmed that Explorer registered the notification icon. Pause and Resume kept the port warnings visible. Tray Exit kept the window open while restoration was required, including when reopening with a pending restart marker. Cancelling restore left the session open. Failed restoration kept the warnings visible. Successful simulated restoration cleared the warnings and removed the icon.
 
 A separate unpackaged x64 walkthrough right-clicked the fixture icon in Explorer and selected every command from the native Simplified Chinese menu. Open reached the activation handler, Pause and Resume left both warnings visible, and Exit selected Appearance while restoration was required. Restore exercised cancellation, an unconfirmed port closure, and a successful retry. The final retry cleared both warnings and removed the icon. The walkthrough used a simulated renderer and temporary manager data.

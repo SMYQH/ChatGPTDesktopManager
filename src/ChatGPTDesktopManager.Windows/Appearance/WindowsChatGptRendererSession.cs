@@ -152,11 +152,13 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 return new(cleared, CdpPortStatus.ClosureUnconfirmed);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+            // Complete the normal restart once closure has been recorded.
             Dispose();
-            await Task.Run(() => File.Delete(_pending), cancellationToken).ConfigureAwait(false);
+            await Task.Run(() => File.Delete(_pending)).ConfigureAwait(false);
             try
             {
-                await Task.Run(() => ChatGptDebugLauncher.Activate(null), cancellationToken).ConfigureAwait(false);
+                await Task.Run(() => ChatGptDebugLauncher.Activate(null)).ConfigureAwait(false);
             }
             catch (Exception error) when (IsRendererError(error))
             {

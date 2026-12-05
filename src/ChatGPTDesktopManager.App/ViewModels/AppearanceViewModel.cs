@@ -13,6 +13,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     private ThemeManifest? _selected;
     private string _statusKey = "ThemeEmpty";
     private bool _busy;
+    private CancellationTokenSource? _operation;
 
     public IReadOnlyList<ThemeManifest> Themes
     {
@@ -40,6 +41,15 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
 
     public CdpPortStatus PortStatus => session?.PortStatus ?? CdpPortStatus.Closed;
     public ThemeApplicationState SessionState => session?.State ?? ThemeApplicationState.NoTheme;
+    public bool CanCancel => _operation is { IsCancellationRequested: false };
+
+    public void CancelOperation()
+    {
+        if (_operation is not { IsCancellationRequested: false } operation)
+            return;
+        operation.Cancel();
+        OnPropertyChanged(nameof(CanCancel));
+    }
 
     public void ReportConnectionLost()
     {
@@ -52,7 +62,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     }
 
     public Task StartSessionAsync(bool consent) =>
-        RunSessionAsync(async active => (await active.StartAsync(consent, CancellationToken.None)) switch
+        RunSessionAsync(async (active, token) => (await active.StartAsync(consent, token)) switch
         {
             CdpCapability.Started => "ThemeStarted",
             CdpCapability.AppMustExit => "ThemeAppMustExit",
@@ -62,92 +72,108 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             _ => "ThemeUnavailable"
         });
 
-    public Task ApplyAsync() => RunSessionAsync(async active =>
+    public Task ApplyAsync() => RunSessionAsync(async (active, token) =>
     {
-        var theme = await PreviewAsync(CancellationToken.None);
-        return theme is not null && await active.ApplyAsync(theme, CancellationToken.None)
+        var theme = await PreviewAsync(token);
+        return theme is not null && await active.ApplyAsync(theme, token)
             ? "ThemeApplied" : "ThemeChangeFailed";
     });
 
-    public Task PauseAsync() => RunSessionAsync(async active =>
-        await active.PauseAsync(CancellationToken.None) ? "ThemePaused" : "ThemeChangeFailed");
+    public Task PauseAsync() => RunSessionAsync(async (active, token) =>
+        await active.PauseAsync(token) ? "ThemePaused" : "ThemeChangeFailed");
 
-    public Task ResumeAsync() => RunSessionAsync(async active =>
-        await active.ResumeAsync(CancellationToken.None) ? "ThemeApplied" : "ThemeChangeFailed");
+    public Task ResumeAsync() => RunSessionAsync(async (active, token) =>
+        await active.ResumeAsync(token) ? "ThemeApplied" : "ThemeChangeFailed");
 
-    public Task RestoreAsync() => RunSessionAsync(async active =>
+    public Task RestoreAsync() => RunSessionAsync(async (active, token) =>
     {
-        var result = await active.RestoreOfficialAsync(CancellationToken.None);
+        var result = await active.RestoreOfficialAsync(token);
         return result.PortStatus != CdpPortStatus.Closed ? "ThemeRestorePending"
             : result.RestartFailed ? "ThemeRestartFailed" : "ThemeRestored";
     });
 
-    private async Task RunSessionAsync(Func<ThemeApplicationService, Task<string>> action)
+    private async Task RunSessionAsync(Func<ThemeApplicationService, CancellationToken, Task<string>> action)
     {
         if (IsBusy || session is null)
             return;
 
-        IsBusy = true;
-        string outcome;
         try
         {
-            StatusKey = await action(session);
-            outcome = StatusKey is "ThemeStarted" or "ThemeApplied" or "ThemePaused" or "ThemeRestored"
-                ? "completed" : "failed";
+            await RunOperationAsync(async token => StatusKey = await action(session, token));
         }
         finally
         {
-            IsBusy = false;
             OnPropertyChanged(nameof(PortStatus));
             OnPropertyChanged(nameof(SessionState));
         }
+        var outcome = StatusKey switch
+        {
+            "ThemeStarted" or "ThemeApplied" or "ThemePaused" or "ThemeRestored" => "completed",
+            "ThemeOperationCancelled" or "ThemeOperationCancelledWithDebugger" => "cancelled",
+            _ => "failed"
+        };
         await AppActivityLog.RecordAsync(diagnostics, "appearance", outcome);
     }
 
-    public async Task RefreshAsync(CancellationToken cancellationToken)
+    private async Task RunOperationAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken = default)
     {
         if (IsBusy)
             return;
 
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _operation = operation;
         IsBusy = true;
+        StatusKey = "ThemeWorking";
+        OnPropertyChanged(nameof(CanCancel));
         try
         {
-            await LoadThemesAsync(Selected?.Id, cancellationToken);
+            operation.Token.ThrowIfCancellationRequested();
+            await action(operation.Token);
+        }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested)
+        {
+            StatusKey = PortStatus == CdpPortStatus.Closed
+                ? "ThemeOperationCancelled" : "ThemeOperationCancelledWithDebugger";
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            _operation = null;
+            IsBusy = false;
+            OnPropertyChanged(nameof(CanCancel));
+        }
+    }
+
+    public Task RefreshAsync(CancellationToken cancellationToken) => RunOperationAsync(async token =>
+    {
+        try
+        {
+            await LoadThemesAsync(Selected?.Id, token);
             StatusKey = Themes.Count == 0 ? "ThemeEmpty" : "ThemeReady";
         }
         catch (Exception error) when (IsFileError(error))
         {
             StatusKey = "ThemeReadFailed";
         }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+    }, cancellationToken);
 
-    public async Task ImportAsync(Stream content, string name, bool wallpaper, CancellationToken cancellationToken)
+    public Task ImportAsync(Stream content, string name, bool wallpaper, CancellationToken cancellationToken) => RunOperationAsync(async token =>
     {
-        if (IsBusy)
-            return;
-
-        IsBusy = true;
         try
         {
             var theme = wallpaper
-                ? await library.ImportWallpaperAsync(content, name, cancellationToken)
-                : await library.ImportArchiveAsync(content, cancellationToken);
-            await LoadThemesAsync(theme.Id, cancellationToken);
+                ? await library.ImportWallpaperAsync(content, name, token)
+                : await library.ImportArchiveAsync(content, token);
+            _operation = null;
+            OnPropertyChanged(nameof(CanCancel));
+            await LoadThemesAsync(theme.Id, CancellationToken.None);
             StatusKey = "ThemeImported";
         }
         catch (Exception error) when (IsFileError(error))
         {
             StatusKey = "ThemeInvalid";
         }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+    }, cancellationToken);
 
     public async Task<ValidatedTheme?> PreviewAsync(CancellationToken cancellationToken)
     {
@@ -185,6 +211,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     private async Task LoadThemesAsync(string? selectedId, CancellationToken cancellationToken)
     {
         var themes = await library.ListAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         Themes = themes;
         Selected = themes.FirstOrDefault(theme => theme.Id == selectedId);
     }

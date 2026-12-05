@@ -65,6 +65,7 @@ public sealed partial class AppearancePage : Page
     private async void OnImportArchive(object sender, RoutedEventArgs e) => await ImportAsync(wallpaper: false);
 
     private async void OnImportWallpaper(object sender, RoutedEventArgs e) => await ImportAsync(wallpaper: true);
+    private async void OnRefreshLibrary(object sender, RoutedEventArgs e) => await ViewModel.RefreshAsync(CancellationToken.None);
 
     private async Task ImportAsync(bool wallpaper)
     {
@@ -149,6 +150,7 @@ public sealed partial class AppearancePage : Page
     private async void OnApply(object sender, RoutedEventArgs e) => await ViewModel.ApplyAsync();
     private async void OnPause(object sender, RoutedEventArgs e) => await ViewModel.PauseAsync();
     private async void OnResume(object sender, RoutedEventArgs e) => await ViewModel.ResumeAsync();
+    private void OnCancelOperation(object sender, RoutedEventArgs e) => ViewModel.CancelOperation();
 
     private async void OnRestore(object sender, RoutedEventArgs e) => await ConfirmRestoreAsync();
 
@@ -207,6 +209,7 @@ public sealed partial class AppearancePage : Page
         PauseButton.IsEnabled = available && open && ViewModel.SessionState == ThemeApplicationState.Applied;
         ResumeButton.IsEnabled = available && open && ViewModel.SessionState == ThemeApplicationState.Paused;
         RestoreButton.IsEnabled = available && risk;
+        CancelOperationButton.Visibility = ViewModel.CanCancel ? Visibility.Visible : Visibility.Collapsed;
         PortWarning.Visibility = risk ? Visibility.Visible : Visibility.Collapsed;
         RefreshImportAvailability();
     }
@@ -215,6 +218,7 @@ public sealed partial class AppearancePage : Page
     {
         var available = !_pickerOpen && !ViewModel.IsBusy;
         ArchiveButton.IsEnabled = WallpaperButton.IsEnabled = available;
+        RefreshLibraryButton.IsEnabled = ThemeList.IsEnabled = available;
         _community?.SetAppearanceAvailable(available);
     }
 }
