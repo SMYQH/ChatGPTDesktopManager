@@ -128,12 +128,13 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             return ThemeChangeResult.Failed;
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var usesWallpaper = theme?.Manifest.Wallpaper is not null;
-        timeout.CancelAfter(TimeSpan.FromSeconds(usesWallpaper ? 12 : 5));
+        var wallpaperBytes = theme?.Manifest.Wallpaper is null ? 0 : theme.WallpaperBytes.Length;
+        timeout.CancelAfter(TimeSpan.FromSeconds(wallpaperBytes > 0 ? 12 : 5));
         try
         {
-            Func<string> prepareStyle = theme is null ? static () => "" : () => BuildCss(theme);
-            var applied = await Task.Run(() => connection.SetStyleAsync(prepareStyle, usesWallpaper, timeout.Token),
+            Action<Utf8JsonWriter>? writeStyle = theme is not null && (wallpaperBytes > 0 || theme.Manifest.Css.Length > 0)
+                ? writer => WriteCss(theme, writer, timeout.Token) : null;
+            var applied = await Task.Run(() => connection.SetStyleAsync(writeStyle, wallpaperBytes, timeout.Token),
                 timeout.Token).ConfigureAwait(false);
             return applied ? ThemeChangeResult.Completed : ThemeChangeResult.WallpaperSurfaceUnavailable;
         }
@@ -197,12 +198,15 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         _restartRequired = false;
     }
 
-    internal static string BuildCss(ValidatedTheme theme)
+    internal static void WriteCss(ValidatedTheme theme, Utf8JsonWriter writer, CancellationToken cancellationToken)
     {
         theme.Manifest.Validate();
         var wallpaper = theme.Manifest.Wallpaper;
         if (wallpaper is null || theme.WallpaperBytes.IsEmpty)
-            return theme.Manifest.Css;
+        {
+            writer.WriteStringValue(theme.Manifest.Css);
+            return;
+        }
 
         var mime = wallpaper.EndsWith(".png", StringComparison.Ordinal) ? "image/png" : "image/jpeg";
         var prefix = $$"""
@@ -223,18 +227,21 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             }
             """;
 
-        var wallpaperBytes = theme.WallpaperBytes;
-        var encodedLength = checked(4 * ((wallpaperBytes.Length + 2) / 3));
-        return string.Create(checked(prefix.Length + encodedLength + suffix.Length),
-            (prefix, wallpaperBytes, encodedLength), static (buffer, state) =>
+        writer.WriteStringValueSegment(prefix.AsSpan(), isFinalSegment: false);
+        const int charactersPerBlock = 4 * 1024;
+        const int bytesPerBlock = charactersPerBlock / 4 * 3;
+        Span<char> encoded = stackalloc char[charactersPerBlock];
+        var remaining = theme.WallpaperBytes.Span;
+        while (!remaining.IsEmpty)
         {
-            state.prefix.AsSpan().CopyTo(buffer);
-            var tail = buffer[state.prefix.Length..];
-            if (!Convert.TryToBase64Chars(state.wallpaperBytes.Span, tail[..state.encodedLength], out var written)
-                || written != state.encodedLength)
+            cancellationToken.ThrowIfCancellationRequested();
+            var length = Math.Min(remaining.Length, bytesPerBlock);
+            if (!Convert.TryToBase64Chars(remaining[..length], encoded, out var written))
                 throw new InvalidOperationException("Unable to encode the wallpaper.");
-            suffix.AsSpan().CopyTo(tail[written..]);
-        });
+            writer.WriteStringValueSegment(encoded[..written], isFinalSegment: false);
+            remaining = remaining[length..];
+        }
+        writer.WriteStringValueSegment(suffix.AsSpan(), isFinalSegment: true);
     }
 
     private static string? FindOfficialExecutable()

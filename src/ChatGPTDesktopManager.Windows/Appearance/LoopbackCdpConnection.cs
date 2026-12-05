@@ -1,8 +1,10 @@
 using System.Buffers;
+using System.Buffers.Text;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.WebSockets;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
@@ -143,13 +145,12 @@ internal sealed class LoopbackCdpConnection : IDisposable
         await SendAsync("CSS.enable", null, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<bool> SetStyleAsync(Func<string> prepareStyle, bool usesWallpaper, CancellationToken cancellationToken)
+    public async Task<bool> SetStyleAsync(Action<Utf8JsonWriter>? writeStyle, int wallpaperBytes, CancellationToken cancellationToken)
     {
-        if (usesWallpaper && !await WaitForMainSurfaceAsync(cancellationToken).ConfigureAwait(false))
+        if (wallpaperBytes > 0 && !await WaitForMainSurfaceAsync(cancellationToken).ConfigureAwait(false))
             return false;
 
         cancellationToken.ThrowIfCancellationRequested();
-        var text = prepareStyle();
         var frame = await ReadMainFrameAsync(cancellationToken).ConfigureAwait(false);
         if (GetDocument(frame) != Volatile.Read(ref _frame) || !IsBundledOrigin(frame.GetProperty("url").GetString()))
         {
@@ -160,7 +161,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
 
         if (Volatile.Read(ref _styleSheet) is not { } styleSheet)
         {
-            if (text.Length == 0)
+            if (writeStyle is null)
                 return true;
 
             var result = await SendAsync("CSS.createStyleSheet", new { frameId = _frame!.Id }, cancellationToken).ConfigureAwait(false);
@@ -169,9 +170,34 @@ internal sealed class LoopbackCdpConnection : IDisposable
             Volatile.Write(ref _styleSheet, styleSheet);
         }
 
-        await SendAsync("CSS.setStyleSheetText", new { styleSheetId = styleSheet, text }, cancellationToken)
+        await SendRequestAsync(id => WriteStyleRequest(id, styleSheet, writeStyle, wallpaperBytes), cancellationToken)
             .ConfigureAwait(false);
         return true;
+    }
+
+    private static ReadOnlyMemory<byte> WriteStyleRequest(int id, string styleSheetId,
+        Action<Utf8JsonWriter>? writeStyle, int wallpaperBytes)
+    {
+        var buffer = wallpaperBytes > 0
+            ? new ArrayBufferWriter<byte>(checked(Base64.GetMaxEncodedToUtf8Length(wallpaperBytes) + 32 * 1024))
+            : new ArrayBufferWriter<byte>();
+        // The debugger reads this as UTF-8 JSON over WebSocket. Base64 characters can go on the wire unchanged.
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("id", id);
+            writer.WriteString("method", "CSS.setStyleSheetText");
+            writer.WriteStartObject("params");
+            writer.WriteString("styleSheetId", styleSheetId);
+            writer.WritePropertyName("text");
+            if (writeStyle is null)
+                writer.WriteStringValue("");
+            else
+                writeStyle(writer);
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+        return buffer.WrittenMemory;
     }
 
     private async Task<bool> WaitForMainSurfaceAsync(CancellationToken cancellationToken)
@@ -208,7 +234,11 @@ internal sealed class LoopbackCdpConnection : IDisposable
 
     private static bool IsBundledOrigin(string? url) => url?.StartsWith(BundledOrigin + "/", StringComparison.Ordinal) == true;
 
-    private async Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken cancellationToken)
+    private Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken cancellationToken) =>
+        SendRequestAsync(id => JsonSerializer.SerializeToUtf8Bytes(new { id, method, @params = parameters ?? new { } }),
+            cancellationToken);
+
+    private async Task<JsonElement> SendRequestAsync(Func<int, ReadOnlyMemory<byte>> buildRequest, CancellationToken cancellationToken)
     {
         if (!IsOpen)
             throw new InvalidDataException("The renderer connection closed.", _failure);
@@ -219,11 +249,12 @@ internal sealed class LoopbackCdpConnection : IDisposable
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            var message = buildRequest(command.Id);
             RequireOwner(_ownerMatches);
             if (!IsOpen)
                 throw new InvalidDataException("The renderer connection closed.", _failure);
-            var message = JsonSerializer.SerializeToUtf8Bytes(new { id = command.Id, method, @params = parameters ?? new { } });
-            await _socket.SendAsync(message.AsMemory(), WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
+            await _socket.SendAsync(message, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
             var reply = await command.Reply.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             RequireOwner(_ownerMatches);
             return reply;

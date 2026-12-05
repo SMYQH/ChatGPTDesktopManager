@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -6,6 +7,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ChatGPTDesktopManager.Windows.Appearance;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
 
 namespace ChatGPTDesktopManager.Windows.Tests;
 
@@ -19,12 +22,53 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer();
         using var connection = await renderer.ConnectAsync(Token);
 
-        Assert.True(await connection.SetStyleAsync(static () => "body { color: #123; }", usesWallpaper: true, Token));
+        Assert.True(await connection.SetStyleAsync(static writer => writer.WriteStringValue("body { color: #123; }"),
+            wallpaperBytes: 1, Token));
 
         var surface = Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "DOM.querySelector");
         Assert.Equal(LoopbackCdpConnection.MainSurfaceSelector, surface.GetProperty("params").GetProperty("selector").GetString());
         var style = Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
         Assert.Equal("body { color: #123; }", style.GetProperty("params").GetProperty("text").GetString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WallpaperRequestPreservesBase64WithoutExpandingItsPlusSigns(bool jpeg)
+    {
+        await using var renderer = new Renderer();
+        using var connection = await renderer.ConnectAsync(Token);
+        using var image = new InMemoryRandomAccessStream();
+        var codec = jpeg ? BitmapEncoder.JpegEncoderId : BitmapEncoder.PngEncoderId;
+        var encoder = await BitmapEncoder.CreateAsync(codec, image).AsTask(Token);
+        var pixels = new byte[128 * 96 * 4];
+        new Random(42).NextBytes(pixels);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, 128, 96, 96, 96, pixels);
+        await encoder.FlushAsync().AsTask(Token);
+        image.Seek(0);
+        using var source = image.AsStreamForRead();
+        var theme = await new SafeThemeArchiveImporter().ImportWallpaperAsync(source, "Wallpaper", Token);
+        var base64 = Convert.ToBase64String(theme.WallpaperBytes.Span);
+        var mime = jpeg ? "image/jpeg" : "image/png";
+        Assert.True(theme.WallpaperBytes.Length > 3 * 1024);
+        Assert.Contains('+', base64);
+
+        Assert.True(await connection.SetStyleAsync(writer => WindowsChatGptRendererSession.WriteCss(theme, writer, Token),
+            theme.WallpaperBytes.Length, Token));
+        Assert.True(await connection.SetStyleAsync(writeStyle: null, wallpaperBytes: 0, Token));
+
+        var styles = renderer.Requests.Where(entry => entry.GetProperty("method").GetString() == "CSS.setStyleSheetText")
+            .Select(entry => entry.GetProperty("params")).ToArray();
+        Assert.Collection(styles, applied =>
+        {
+            var text = applied.GetProperty("text");
+            Assert.Contains($"url(\"data:{mime};base64,{base64}\")", text.GetString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("\\u002B", text.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        }, paused =>
+        {
+            Assert.Equal(styles[0].GetProperty("styleSheetId").GetString(), paused.GetProperty("styleSheetId").GetString());
+            Assert.Equal("", paused.GetProperty("text").GetString());
+        });
     }
 
     [Fact]
@@ -33,7 +77,7 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer("[]", """[{"type":"page","url":"about:blank"}]""");
         using var connection = await renderer.ConnectAsync(Token);
 
-        await connection.SetStyleAsync(static () => "body { color: #123; }", usesWallpaper: true, Token);
+        await connection.SetStyleAsync(static writer => writer.WriteStringValue("body { color: #123; }"), wallpaperBytes: 1, Token);
 
         Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
     }
@@ -44,11 +88,11 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer { SurfaceAppearsOnQuery = 2 };
         using var connection = await renderer.ConnectAsync(Token);
 
-        var applied = await connection.SetStyleAsync(() =>
+        var applied = await connection.SetStyleAsync(writer =>
         {
             Assert.Equal(2, renderer.Requests.Count(request => request.GetProperty("method").GetString() == "DOM.querySelector"));
-            return "body { color: #123; }";
-        }, usesWallpaper: true, Token);
+            writer.WriteStringValue("body { color: #123; }");
+        }, wallpaperBytes: 1, Token);
 
         Assert.True(applied);
         Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
@@ -61,12 +105,29 @@ public sealed class LoopbackCdpConnectionTests
         using var connection = await renderer.ConnectAsync(Token);
 
         Assert.False(await connection.SetStyleAsync(
-            static () => throw new InvalidOperationException("A missing surface should skip stylesheet preparation."),
-            usesWallpaper: true, Token));
+            static _ => throw new InvalidOperationException("A missing surface should skip stylesheet preparation."),
+            wallpaperBytes: 1, Token));
 
         Assert.DoesNotContain(renderer.Requests, request =>
             request.GetProperty("method").GetString() is "CSS.createStyleSheet" or "CSS.setStyleSheetText");
         Assert.True(connection.IsOpen);
+    }
+
+    [Fact]
+    public async Task ListenerOwnershipMustStillMatchAfterFormattingTheStylesheet()
+    {
+        await using var renderer = new Renderer();
+        var ownerMatches = true;
+        using var connection = await renderer.ConnectAsync(Token, () => ownerMatches);
+
+        await Assert.ThrowsAsync<IOException>(() => connection.SetStyleAsync(writer =>
+        {
+            writer.WriteStringValue("body { color: #123; }");
+            ownerMatches = false;
+        }, wallpaperBytes: 0, Token));
+
+        Assert.DoesNotContain(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
+        Assert.False(connection.IsOpen);
     }
 
     [Theory]
@@ -86,7 +147,8 @@ public sealed class LoopbackCdpConnectionTests
         await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
 
         Assert.False(connection.IsOpen);
-        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync(static () => "test", false, Token));
+        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync(static writer => writer.WriteStringValue("test"),
+            wallpaperBytes: 0, Token));
     }
 
     [Fact]
@@ -95,7 +157,8 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer { DisplaceStyleReply = true };
         using var connection = await renderer.ConnectAsync(Token);
 
-        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync(static () => "test", false, Token));
+        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync(static writer => writer.WriteStringValue("test"),
+            wallpaperBytes: 0, Token));
 
         Assert.False(connection.IsOpen);
     }
@@ -107,7 +170,7 @@ public sealed class LoopbackCdpConnectionTests
         using var connection = await renderer.ConnectAsync(Token);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
-        var write = connection.SetStyleAsync(static () => "test", false, limit.Token);
+        var write = connection.SetStyleAsync(static writer => writer.WriteStringValue("test"), wallpaperBytes: 0, limit.Token);
         await renderer.SuppressedStyle.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
         limit.CancelAfter(TimeSpan.FromMilliseconds(40));
 
@@ -138,12 +201,13 @@ public sealed class LoopbackCdpConnectionTests
 
         private int Port { get; }
 
-        public async Task<LoopbackCdpConnection> ConnectAsync(CancellationToken cancellationToken)
+        public async Task<LoopbackCdpConnection> ConnectAsync(CancellationToken cancellationToken, Func<bool>? ownerMatches = null)
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(TimeSpan.FromSeconds(8));
             return await LoopbackCdpConnection.ConnectAsync(Port,
-                () => VerifiedDebugListener.IsOwnedLoopbackListener(Port, Environment.ProcessId), limit.Token);
+                () => VerifiedDebugListener.IsOwnedLoopbackListener(Port, Environment.ProcessId) && (ownerMatches?.Invoke() ?? true),
+                limit.Token);
         }
 
         public async Task NavigateAsync(CancellationToken cancellationToken)
@@ -197,16 +261,21 @@ public sealed class LoopbackCdpConnectionTests
                 using var ws = WebSocket.CreateFromStream(connection, isServer: true, subProtocol: null,
                     keepAliveInterval: Timeout.InfiniteTimeSpan);
                 _socket.SetResult(ws);
-                var buffer = new byte[4096];
+                var buffer = new ArrayBufferWriter<byte>(4096);
                 var surfaceQueries = 0;
                 while (!cancellationToken.IsCancellationRequested)
                 {
-                    var packet = await ws.ReceiveAsync(buffer.AsMemory(), cancellationToken);
-                    if (packet.MessageType == WebSocketMessageType.Close)
-                        return;
+                    buffer.Clear();
+                    ValueWebSocketReceiveResult packet;
+                    do
+                    {
+                        packet = await ws.ReceiveAsync(buffer.GetMemory(4096), cancellationToken);
+                        if (packet.MessageType == WebSocketMessageType.Close)
+                            return;
+                        buffer.Advance(packet.Count);
+                    } while (!packet.EndOfMessage);
 
-                    Assert.True(packet.EndOfMessage);
-                    using var json = JsonDocument.Parse(buffer.AsMemory(0, packet.Count));
+                    using var json = JsonDocument.Parse(buffer.WrittenMemory);
                     var request = json.RootElement;
                     _requests.Enqueue(request.Clone());
                     var method = request.GetProperty("method").GetString();

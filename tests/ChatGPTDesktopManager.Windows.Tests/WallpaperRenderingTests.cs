@@ -115,7 +115,12 @@ public sealed class WallpaperRenderingTests
         encoder.Save(png);
         png.Position = 0;
         var theme = await new SafeThemeArchiveImporter().ImportWallpaperAsync(png, "Test wallpaper", token);
-        return WindowsChatGptRendererSession.BuildCss(theme);
+        using var encoded = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(encoded))
+            WindowsChatGptRendererSession.WriteCss(theme, writer, token);
+        encoded.Position = 0;
+        return JsonSerializer.Deserialize<string>(encoded)
+            ?? throw new InvalidDataException("The stylesheet was missing from the renderer payload.");
     }
 
     private static async Task VerifySnapshotsAsync(WebView2 view, string output, string css, CancellationToken token)
