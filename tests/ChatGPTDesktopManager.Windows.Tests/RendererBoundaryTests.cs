@@ -1,10 +1,61 @@
 using System.Text;
+using ChatGPTDesktopManager.Core.Appearance;
 using ChatGPTDesktopManager.Windows.Appearance;
+using ChatGPTDesktopManager.Windows.Packages;
 
 namespace ChatGPTDesktopManager.Windows.Tests;
 
 public sealed class RendererBoundaryTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LosingTheRestartMarkerDoesNotClearRiskBeforeProcessExit(bool removeDirectory)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            File.WriteAllText(marker, "pending");
+            ChatGptProcessState processes = new([DateTimeOffset.UtcNow], HasUnknownProcess: false);
+            var restarts = 0;
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
+                _ => Task.FromResult(processes), () => restarts++);
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, session.PortStatus);
+
+            File.Delete(marker);
+            if (removeDirectory)
+                directory.Delete();
+
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, session.PortStatus);
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var pending = await session.RestoreAsync(cancellationToken);
+            Assert.False(pending.AppearanceRestored);
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, pending.PortStatus);
+            Assert.Equal(0, restarts);
+
+            processes = new([], HasUnknownProcess: true);
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, (await session.RestoreAsync(cancellationToken)).PortStatus);
+            Assert.Equal(0, restarts);
+
+            processes = new([], HasUnknownProcess: false);
+            var restored = await session.RestoreAsync(cancellationToken);
+            Assert.True(restored.AppearanceRestored);
+            Assert.Equal(CdpPortStatus.Closed, restored.PortStatus);
+            Assert.Equal(CdpPortStatus.Closed, session.PortStatus);
+            Assert.Equal(1, restarts);
+        }
+        finally
+        {
+            if (Directory.Exists(directory.FullName))
+            {
+                File.Delete(marker);
+                directory.Delete();
+            }
+        }
+    }
+
     [Fact]
     public void DebugArgumentsUseLoopbackAndDefaultProfile()
     {

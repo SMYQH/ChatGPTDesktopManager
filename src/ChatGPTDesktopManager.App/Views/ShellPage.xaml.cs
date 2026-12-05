@@ -19,13 +19,13 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     private readonly ShellViewModel _viewModel;
     private readonly Microsoft.UI.WindowId _windowId;
     private static string AppDataDirectory => UpdateSettings.DataDirectory;
-    private WindowsChatGptRendererSession? _renderer;
+    private readonly WindowsChatGptRendererSession _renderer = new(AppDataDirectory);
     private InstallViewModel? _installViewModel;
     private readonly Dictionary<ShellSection, UIElement> _pages = new();
     private readonly TextBlock _header = new() { TextWrapping = TextWrapping.Wrap };
     private readonly InfoBar _themeNotice = new() { Severity = InfoBarSeverity.Warning, IsClosable = false };
     public event Action<bool>? ThemeRiskChanged;
-    public bool ThemeRisk => File.Exists(Path.Combine(AppDataDirectory, "renderer-restart.pending"));
+    public bool ThemeRisk => _renderer.PortStatus != CdpPortStatus.Closed;
 
     private readonly InfoBar _protocolNotice = new() { Severity = InfoBarSeverity.Informational };
 
@@ -160,7 +160,6 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             var importer = new SafeThemeArchiveImporter();
             var store = new LocalThemeStore(directory, importer);
             var library = new ThemeLibrary(importer, store);
-            _renderer ??= new WindowsChatGptRendererSession(AppDataDirectory);
             var session = new ThemeApplicationService(_renderer);
             var model = new AppearanceViewModel(library, session, AppActivityLog.Log);
             session.ConnectionLost += (_, _) => DispatcherQueue.TryEnqueue(model.ReportConnectionLost);

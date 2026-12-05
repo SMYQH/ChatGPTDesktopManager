@@ -177,4 +177,6 @@ A separate unpackaged x64 walkthrough right-clicked the fixture icon in Explorer
 
 A separate x64 probe minimized the manager and invoked its notification icon through Explorer's UI Automation. The window returned to its restored state.
 
+The manager retains a known restart requirement in memory if the marker or its directory disappears while the manager is open. The shell, exit check, and Appearance page all use the renderer's status. An isolated x64 WinUI test removed a marker after launch and verified that the visible warning and exit block persisted. Confirming Restore while a simulated ChatGPT process was still running kept closure unconfirmed. After simulated process exit, Restore cleared the warning, permitted exit, and requested exactly one normal restart. Tests also cover an unknown process and a missing state directory.
+
 Narrator and live wallpaper, pause, and restore still need runtime verification.

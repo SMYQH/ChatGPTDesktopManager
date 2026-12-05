@@ -16,20 +16,27 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
 {
     private readonly string _pending;
     private readonly string _dreamSkinState;
+    private readonly Func<CancellationToken, Task<ChatGptProcessState>> _readProcesses;
+    private readonly Action _restart;
+    private volatile bool _restartRequired;
     private LoopbackCdpConnection? _connection;
     public event EventHandler? ConnectionLost;
 
     public WindowsChatGptRendererSession(string stateDirectory) : this(stateDirectory, DreamSkinSession.DefaultStateFile) { }
 
-    internal WindowsChatGptRendererSession(string stateDirectory, string dreamSkinState)
+    internal WindowsChatGptRendererSession(string stateDirectory, string dreamSkinState,
+        Func<CancellationToken, Task<ChatGptProcessState>>? readProcesses = null, Action? restart = null)
     {
         _pending = Path.Combine(Path.GetFullPath(stateDirectory), "renderer-restart.pending");
         _dreamSkinState = dreamSkinState;
+        _readProcesses = readProcesses ?? ChatGptProcesses.ReadAsync;
+        _restart = restart ?? (() => ChatGptDebugLauncher.Activate(null));
+        _restartRequired = File.Exists(_pending);
     }
 
     public CdpPortStatus PortStatus => _connection is { IsOpen: true }
         ? CdpPortStatus.Open
-        : File.Exists(_pending) ? CdpPortStatus.ClosureUnconfirmed : CdpPortStatus.Closed;
+        : _restartRequired || File.Exists(_pending) ? CdpPortStatus.ClosureUnconfirmed : CdpPortStatus.Closed;
 
     public async Task<RendererConnectionResult> StartAsync(CancellationToken cancellationToken)
     {
@@ -43,7 +50,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             if (conflict is { } reason)
                 return new(reason, CdpPortStatus.Closed);
 
-            var app = await ChatGptProcesses.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var app = await _readProcesses(cancellationToken).ConfigureAwait(false);
             if (!app.HasExited)
                 return new(CdpCapability.AppMustExit, CdpPortStatus.Closed);
 
@@ -71,6 +78,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             Directory.CreateDirectory(Path.GetDirectoryName(_pending)!);
             using (var journal = new FileStream(_pending, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
             {
+                _restartRequired = true;
                 journal.WriteByte(1);
                 journal.Flush(flushToDisk: true);
             }
@@ -140,12 +148,12 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
 
     public async Task<RendererRestoreResult> RestoreAsync(CancellationToken cancellationToken)
     {
-        if (!File.Exists(_pending))
+        if (PortStatus == CdpPortStatus.Closed)
             return new(true, CdpPortStatus.Closed);
 
         try
         {
-            var process = await ChatGptProcesses.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var process = await _readProcesses(cancellationToken).ConfigureAwait(false);
             if (!process.HasExited)
             {
                 var cleared = _connection is not null && await SetThemeAsync(null, cancellationToken).ConfigureAwait(false);
@@ -155,10 +163,10 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             cancellationToken.ThrowIfCancellationRequested();
             // Complete the normal restart once closure has been recorded.
             Dispose();
-            await Task.Run(() => File.Delete(_pending)).ConfigureAwait(false);
+            await Task.Run(ClearRestartMarker).ConfigureAwait(false);
             try
             {
-                await Task.Run(() => ChatGptDebugLauncher.Activate(null)).ConfigureAwait(false);
+                await Task.Run(_restart).ConfigureAwait(false);
             }
             catch (Exception error) when (IsRendererError(error))
             {
@@ -171,6 +179,19 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         {
             return new(false, CdpPortStatus.ClosureUnconfirmed);
         }
+    }
+
+    private void ClearRestartMarker()
+    {
+        try
+        {
+            File.Delete(_pending);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // The marker's directory was already removed.
+        }
+        _restartRequired = false;
     }
 
     internal static string BuildCss(ValidatedTheme theme)
