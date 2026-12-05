@@ -13,6 +13,7 @@ internal sealed class WinUiClipboardService : IClipboardService
             var data = new DataPackage();
             data.SetText(text);
             Clipboard.SetContent(data);
+            Clipboard.Flush();
             return Task.FromResult(true);
         }
         catch (Exception exception) when (exception is COMException or UnauthorizedAccessException)
