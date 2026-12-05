@@ -60,9 +60,20 @@ public sealed class ChatGptUpdateCoordinator(
     public Task<ChatGptInstallResult> InstallAsync(PackageRelease release, IProgress<DownloadProgress> progress,
         CancellationToken cancellationToken) => DeployAsync(release, progress, cancellationToken, null);
 
-    public Task<ChatGptInstallResult> UpdateInstalledAsync(PackageRelease release, IProgress<DownloadProgress> progress,
-        CancellationToken cancellationToken, Func<CancellationToken, Task<bool>> mayUpdate) =>
-        DeployAsync(release, progress, cancellationToken, mayUpdate);
+    public async Task<ChatGptInstallResult> UpdateInstalledAsync(PackageRelease release, IProgress<DownloadProgress> progress,
+        CancellationToken cancellationToken, Func<CancellationToken, Task<bool>> mayUpdate)
+    {
+        try
+        {
+            return await DeployAsync(release, progress, cancellationToken, mayUpdate).ConfigureAwait(false);
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested
+            && error is (HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException
+                or OperationCanceledException))
+        {
+            return new(PackageOperationStatus.Failed);
+        }
+    }
 
     private async Task<ChatGptInstallResult> DeployAsync(PackageRelease release, IProgress<DownloadProgress> progress,
         CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayUpdate)

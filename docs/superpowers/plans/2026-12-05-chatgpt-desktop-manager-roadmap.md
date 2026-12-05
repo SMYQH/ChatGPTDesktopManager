@@ -90,3 +90,5 @@ flowchart LR
 | Community and release | Isolated x64 WinUI verified a linked catalog version, native confirmation, cancellation, archive rejection, and preview through the local library. Verified downloads require the confirmed catalog entry. The release guard checks the Git index and nested source and package archives. | Approve a source for the new theme schema before enabling online downloads. Validate packaged URI activation, complete native CI, and choose a signing channel before public release. |
 
 The local x64 host rejected AppX runtime registration. The release guide lists the native acceptance checks and evidence required on disposable Windows systems. [Native acceptance](../../RELEASING.md#native-acceptance-before-binary-release) · [Platform decision](../../decisions/0001-platform-target-and-packaging.md) · [Community source decision](../../decisions/0002-community-theme-source.md) · [Renderer compatibility decision](../../decisions/0003-cdp-compatibility.md)
+
+Windows VM setup and VM-dependent runtime checks are deferred. The verified source and unsigned candidate are available for local review.

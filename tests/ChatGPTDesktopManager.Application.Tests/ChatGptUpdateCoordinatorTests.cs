@@ -68,6 +68,59 @@ public sealed class ChatGptUpdateCoordinatorTests
     }
 
     [Theory]
+    [InlineData("network")]
+    [InlineData("cache")]
+    [InlineData("response")]
+    [InlineData("permissions")]
+    [InlineData("timeout")]
+    public async Task Scheduled_download_failures_return_a_status_for_the_update_reminder(string problem)
+    {
+        Exception failure = problem switch
+        {
+            "network" => new HttpRequestException(),
+            "cache" => new IOException(),
+            "response" => new InvalidDataException(),
+            "permissions" => new UnauthorizedAccessException(),
+            "timeout" => new OperationCanceledException(),
+            _ => throw new ArgumentOutOfRangeException(nameof(problem))
+        };
+        var releases = new PackageFlow(false, failure) { InstalledVersion = new Version(26, 12, 4, 0) };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, releases, releases,
+            releases, releases, releases, "cache");
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 2048, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity);
+
+        var result = await coordinator.UpdateInstalledAsync(release, releases,
+            TestContext.Current.CancellationToken, releases.MayDeployAsync);
+
+        Assert.Equal(PackageOperationStatus.Failed, result.Status);
+        Assert.True(releases.Downloaded);
+        Assert.False(releases.Deployed);
+    }
+
+    [Fact]
+    public async Task Scheduled_download_propagates_caller_cancellation()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var releases = new PackageFlow(false, new OperationCanceledException(cancellation.Token))
+        {
+            InstalledVersion = new Version(26, 12, 4, 0),
+            OnDownload = cancellation.Cancel
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, releases, releases,
+            releases, releases, releases, "cache");
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 2048, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => coordinator.UpdateInstalledAsync(release, releases,
+            cancellation.Token, releases.MayDeployAsync));
+        Assert.True(releases.Downloaded);
+        Assert.False(releases.Deployed);
+    }
+
+    [Theory]
     [InlineData("26.12.5.0")]
     [InlineData("26.12.6.0")]
     public async Task Installed_release_at_least_as_new_skips_the_download(string installedVersion)
@@ -99,12 +152,14 @@ public sealed class ChatGptUpdateCoordinatorTests
         public int EligibilityChecks { get; private set; }
         public Version? InstalledVersion { get; set; }
         public bool RemoveDuringDownload { get; init; }
+        public Action? OnDownload { get; init; }
 
         public Task DownloadAsync(PackageRelease release, string path, IProgress<DownloadProgress> progress,
             CancellationToken cancellationToken)
         {
             Downloaded = true;
             _running = startsDuringDownload;
+            OnDownload?.Invoke();
             if (RemoveDuringDownload)
                 InstalledVersion = null;
             return downloadError is null ? Task.CompletedTask : Task.FromException(downloadError);
