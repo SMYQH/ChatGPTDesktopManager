@@ -56,16 +56,27 @@ jobs:
           ./scripts/Verify-PublicRelease.ps1
           ./tests/release-guard/Verify-PublicRelease.Tests.ps1
       - name: Publish the native app
-        run: >-
-          dotnet publish src/ChatGPTDesktopManager.App/ChatGPTDesktopManager.App.csproj --configuration Release
-          -p:Platform=${{ matrix.architecture }} --self-contained --output artifacts/native-app
-      - name: Check native publish contents
+        shell: pwsh
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+          VERIFY_UPGRADE: ${{ inputs.verify_upgrade }}
+        run: |
+          $upgrade = $env:VERIFY_UPGRADE -eq 'true'
+          if ($upgrade -and $env:GITHUB_REF_TYPE -ne 'branch') { throw 'Run the upgrade test from a branch.' }
+          ./scripts/Build-WindowsDelivery.ps1 -Architecture $env:ARCHITECTURE -OutputDirectory artifacts/native-app -UpgradeCandidate:$upgrade
+      - name: Upload the clean delivery payload
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-native-payload-${{ matrix.architecture }}
+          path: artifacts/native-app
+          if-no-files-found: error
+          compression-level: 1
+          include-hidden-files: true
+          overwrite: true
+      - name: Check native command-line launch
         shell: pwsh
         run: |
-          foreach ($name in 'ChatGPTDesktopManager.App.exe', 'ChatGPTDesktopManager.App.pri', 'coreclr.dll',
-              'Assets/AppIcon.ico', 'Assets/AppIcon.png') {
-            if (!(Test-Path -LiteralPath "artifacts/native-app/$name" -PathType Leaf)) { throw "Missing $name." }
-          }
           $app = Start-Process -FilePath 'artifacts/native-app/ChatGPTDesktopManager.App.exe' -ArgumentList '--scheduled-chatgpt-update' -Wait -PassThru -WindowStyle Hidden
           if ($app.ExitCode -ne 1) { throw "Unexpected result from the native portable executable ($($app.ExitCode))." }
       - name: Check the native WinUI window
@@ -101,10 +112,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      - name: Download the tested x64 payload
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          global-json-file: global.json
-          architecture: x64
+          name: windows-native-payload-x64
+          path: artifacts/tested-windows/x64
+      - name: Download the tested ARM64 payload
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-native-payload-ARM64
+          path: artifacts/tested-windows/arm64
       - name: Prepare the pinned Inno Setup compiler
         shell: pwsh
         run: |
@@ -122,23 +139,13 @@ jobs:
           $setup = Start-Process -FilePath $download -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Inno Setup compiler exit code $($setup.ExitCode)." }
           "INNO_COMPILER=$(Join-Path $tool 'ISCC.exe')" >> $env:GITHUB_ENV
-      - name: Prepare the branch upgrade candidate
-        if: inputs.verify_upgrade
-        shell: pwsh
-        run: |
-          if ($env:GITHUB_REF_TYPE -ne 'branch') { throw 'Run the upgrade test from a branch.' }
-          $path = (Resolve-Path 'src/ChatGPTDesktopManager.App/ChatGPTDesktopManager.App.csproj').Path
-          [xml]$project = Get-Content -LiteralPath $path -Raw
-          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version')
-          if ([version]$version.InnerText -lt [version]'0.0.1') { throw 'Expected v0.0.1 or newer branch source.' }
-          if ([version]$version.InnerText -le [version]'0.0.1.0') {
-            $version.InnerText = '0.0.1.1'
-            $project.Save($path)
-          }
-          "Building upgrade candidate $($version.InnerText)."
       - name: Build Setup.exe and the portable test ZIP
         shell: pwsh
-        run: ./scripts/Build-WindowsDelivery.ps1 -InnoCompiler $env:INNO_COMPILER -OutputDirectory artifacts/windows-delivery
+        env:
+          VERIFY_UPGRADE: ${{ inputs.verify_upgrade }}
+        run: |
+          ./scripts/Build-WindowsDelivery.ps1 -InnoCompiler $env:INNO_COMPILER -PayloadDirectory artifacts/tested-windows `
+            -OutputDirectory artifacts/windows-delivery -UpgradeCandidate:($env:VERIFY_UPGRADE -eq 'true')
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ inputs.verify_upgrade && 'windows-upgrade-installer' || 'windows-installer' }}
