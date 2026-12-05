@@ -88,6 +88,7 @@ jobs:
           $options = @{
             Executable = 'artifacts/native-app/ChatGPTDesktopManager.App.exe'
             ScreenshotDirectory = 'artifacts/portable-screenshots'
+            ExpectedLanguage = 'en-US'
             VerifyWallpaperPreview = $true
             VerifyWallpaper = $env:VERIFY_WALLPAPER -eq 'true'
             VerifyDiagnosticClipboard = $true
@@ -192,6 +193,13 @@ jobs:
         with:
           name: ${{ inputs.verify_upgrade && 'windows-upgrade-installer' || 'windows-installer' }}
           path: artifacts/windows-delivery
+      - name: Set dark mode and Simplified Chinese for the installed window
+        shell: powershell
+        run: |
+          Set-WinUserLanguageList -LanguageList (New-WinUserLanguageList -Language zh-Hans-CN) -Force
+          $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          if (!(Test-Path -LiteralPath $theme)) { New-Item -Path $theme | Out-Null }
+          New-ItemProperty -LiteralPath $theme -Name AppsUseLightTheme -PropertyType DWord -Value 0 -Force | Out-Null
       - name: Test native Setup installation and removal
         id: installed-window
         shell: pwsh
@@ -203,6 +211,7 @@ jobs:
             Installer = 'artifacts/windows-delivery/Setup.exe'
             Architecture = $env:EXPECTED_ARCHITECTURE
             ScreenshotDirectory = 'artifacts/manager-screenshots'
+            ExpectDarkChinese = $true
           }
           if ($env:VERIFY_UPGRADE -eq 'true') {
             $previous = Join-Path $env:RUNNER_TEMP 'ChatGPTDesktopManager-v0.0.1-Setup.exe'

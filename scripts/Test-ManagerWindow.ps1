@@ -4,6 +4,9 @@ param(
     [string] $Executable,
     [switch] $ExpectInactiveDailySchedule,
     [string] $ScreenshotDirectory,
+    [ValidateSet('en-US', 'zh-Hans')]
+    [string] $ExpectedLanguage,
+    [switch] $ExpectDarkAppearance,
     [switch] $CheckPackageCatalog,
     [switch] $VerifyWallpaperPreview,
     [switch] $VerifyWallpaper,
@@ -11,6 +14,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($ExpectDarkAppearance -and !$ScreenshotDirectory) {
+    throw 'Specify a screenshot directory for dark appearance acceptance.'
+}
 if ($VerifyWallpaper -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$ScreenshotDirectory)) {
     throw 'Wallpaper acceptance installs and restarts ChatGPT. Use a GitHub-hosted runner and specify a screenshot directory.'
 }
@@ -93,7 +99,8 @@ function Wait-WindowElement($Window, $Condition, [string] $Description, [int] $T
 }
 
 function Get-LocalizedNames([string] $Key) {
-    foreach ($language in 'en-US', 'zh-Hans') {
+    $languages = if ($ExpectedLanguage) { $ExpectedLanguage } else { 'en-US', 'zh-Hans' }
+    foreach ($language in $languages) {
         $path = Join-Path $PSScriptRoot "../src/ChatGPTDesktopManager.App/Strings/$language/Resources.resw"
         [xml]$resources = Get-Content -LiteralPath $path -Raw -Encoding utf8
         $resources.SelectSingleNode("/root/data[@name='$Key']/value").InnerText
@@ -105,6 +112,7 @@ function New-LocalizedNameCondition([string] $Key) {
         [System.Windows.Automation.PropertyCondition]::new(
             [System.Windows.Automation.AutomationElement]::NameProperty, $name)
     }
+    if ($conditions.Count -eq 1) { return $conditions[0] }
     return [System.Windows.Automation.OrCondition]::new([System.Windows.Automation.Condition[]]$conditions)
 }
 
@@ -203,6 +211,23 @@ function Save-WindowScreenshot([string] $Step, $PopupAnchor) {
         Start-Sleep -Milliseconds 200
     } while ($wait.Elapsed.TotalSeconds -lt 5)
     throw "The screenshot for $Step did not change."
+}
+
+function Assert-DarkScreenshot([string] $Step) {
+    if (!$ExpectDarkAppearance) { return }
+
+    $bitmap = [Drawing.Bitmap]::new((Join-Path $ScreenshotDirectory "$Step.png"))
+    try {
+        $darkSamples = 0
+        foreach ($y in 1..3) {
+            foreach ($x in 1..3) {
+                $pixel = $bitmap.GetPixel([int]($bitmap.Width * $x / 4), [int]($bitmap.Height * $y / 4))
+                if ($pixel.GetBrightness() -lt 0.5) { $darkSamples++ }
+            }
+        }
+        if ($darkSamples -lt 5) { throw "The screenshot for $Step did not show dark mode." }
+    }
+    finally { $bitmap.Dispose() }
 }
 
 function Open-ScheduleMenu($Mode) {
@@ -494,10 +519,13 @@ try {
         Set-CaptureWindowSize 1440
     }
     $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-    $heading = Find-WindowControl 'SectionHeading'
-    if ($heading.Current.Name -cnotin @(Get-LocalizedNames Updates)) { throw 'Manager did not open to Updates.' }
-    $scheduleMode = Find-WindowControl 'ScheduleMode'
     try {
+        $heading = Find-WindowControl 'SectionHeading'
+        $expectedHeadings = @(Get-LocalizedNames Updates)
+        if ($heading.Current.Name -cnotin $expectedHeadings) {
+            throw "The startup heading was '$($heading.Current.Name)'. Expected $($expectedHeadings -join ' or ')."
+        }
+        $scheduleMode = Find-WindowControl 'ScheduleMode'
         $summary = Find-WindowControl 'PackageVersionSummary'
         $expectedSummary = if ($installedChatGptVersion) {
             Get-LocalizedNames PackageInstalledVersion | ForEach-Object { $_ -f $installedChatGptVersion }
@@ -514,6 +542,7 @@ try {
     finally {
         Save-WindowScreenshot '01-startup-updates'
     }
+    Assert-DarkScreenshot '01-startup-updates'
 
     if ($CheckPackageCatalog) {
         $check = Find-WindowControl 'CheckPackage'
@@ -542,6 +571,7 @@ try {
             $option = Find-ScheduleOption $scheduleMode $key
         }
         Save-WindowScreenshot '03-schedule-menu' $option
+        Assert-DarkScreenshot '03-schedule-menu-popup'
         $option.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
         if ($popup.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded) { $popup.Collapse() }
         $selection = $scheduleMode.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
@@ -584,6 +614,7 @@ try {
             $popup = Open-ScheduleMenu $scheduleMode
             $option = Find-ScheduleOption $scheduleMode 'ScheduleDownloadAndInstallDaily'
             Save-WindowScreenshot '10-narrow-schedule-menu' $option
+            Assert-DarkScreenshot '10-narrow-schedule-menu-popup'
             $popup.Collapse()
             Save-WindowScreenshot '11-narrow-schedule-closed'
         }

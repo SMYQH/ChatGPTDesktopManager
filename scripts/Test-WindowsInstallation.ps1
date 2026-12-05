@@ -6,7 +6,8 @@ param(
     [ValidateSet('x64', 'ARM64')]
     [string] $Architecture,
     [string] $PreviousInstaller,
-    [string] $ScreenshotDirectory
+    [string] $ScreenshotDirectory,
+    [switch] $ExpectDarkChinese
 )
 
 $ErrorActionPreference = 'Stop'
@@ -146,7 +147,12 @@ try {
     if (!$task.Settings.Enabled -or @($task.Triggers).Count -ne 1 -or $task.Triggers[0].Enabled) {
         throw 'The manager fixture must be enabled with one disabled trigger.'
     }
-    & (Join-Path $PSScriptRoot 'Test-ManagerWindow.ps1') -Executable $exe -ExpectInactiveDailySchedule -ScreenshotDirectory $ScreenshotDirectory
+    $windowOptions = @{ Executable = $exe; ExpectInactiveDailySchedule = $true; ScreenshotDirectory = $ScreenshotDirectory }
+    if ($ExpectDarkChinese) {
+        $windowOptions.ExpectedLanguage = 'zh-Hans'
+        $windowOptions.ExpectDarkAppearance = $true
+    }
+    & (Join-Path $PSScriptRoot 'Test-ManagerWindow.ps1') @windowOptions
 
     $repaired = Get-ScheduledTask -TaskName $ownedTask -TaskPath '\'
     if (!$repaired.Settings.Enabled -or !$repaired.Settings.AllowDemandStart -or
