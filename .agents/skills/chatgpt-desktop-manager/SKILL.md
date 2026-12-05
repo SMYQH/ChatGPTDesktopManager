@@ -13,6 +13,8 @@ Uninstall may offer explicit ChatGPT app-data cleanup; preserving app data is th
 
 The new public project uses AGPL-3.0. Keep the old source projects under local-only `bak/`; never add or push them to GitHub.
 
+Distribute the unsigned manager as `Setup.exe`. Use `protable.zip` for portable testing, with per-extraction state in `test-data`. Keep official ChatGPT package verification in both builds. Read the [release guide](../../../docs/RELEASING.md) for build and acceptance steps.
+
 Read [project-context.md](references/project-context.md) before scope or migration decisions. Read [architecture-notes.md](references/architecture-notes.md) before choosing the .NET, WinUI, Fluent, or Tauri architecture. Use [source-index.md](references/source-index.md) to find offline snapshots and their official sources. Use the upstream links from a public checkout that lacks local documentation snapshots.
 
 The selected direction is a clean implementation in C#/.NET 10 + WinUI 3 + Fluent 2, with no source-code reuse or compatibility migration. Use both existing projects only to inventory capabilities, safety constraints, rollback behavior, and acceptance criteria. Reimplement agreed behavior from scratch; do not copy their code, UI components, scripts, binaries, tests, or old manager settings/themes. Never migrate or erase official ChatGPT login and conversation data silently. If explicit app-data cleanup is retained as an uninstall option, preserve data by default and require a separate confirmation.

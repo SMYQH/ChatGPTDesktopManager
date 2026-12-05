@@ -11,29 +11,25 @@ public sealed class GitHubManagerReleaseCatalog : IManagerReleaseCatalog
     private const string Project = "SMYQH/ChatGPTDesktopManager";
     private const string Endpoint = "https://api.github.com/repos/" + Project + "/releases/latest";
     private const string Releases = "https://github.com/" + Project + "/releases/";
+    private const string InstallerName = "Setup.exe";
     private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(20)
     };
     private readonly HttpClient _http;
-    private readonly string? _packageArchitecture;
+    private readonly bool _supportsInstaller;
 
     public GitHubManagerReleaseCatalog() : this(Http, RuntimeInformation.OSArchitecture) { }
 
     internal GitHubManagerReleaseCatalog(HttpClient http, Architecture architecture)
     {
         _http = http;
-        _packageArchitecture = architecture switch
-        {
-            Architecture.X64 => "x64",
-            Architecture.Arm64 => "arm64",
-            _ => null
-        };
+        _supportsInstaller = architecture is Architecture.X64 or Architecture.Arm64;
     }
 
     public async Task<ManagerRelease?> CheckAsync(CancellationToken cancellationToken)
     {
-        if (_packageArchitecture is null)
+        if (!_supportsInstaller)
             return null;
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -68,15 +64,14 @@ public sealed class GitHubManagerReleaseCatalog : IManagerReleaseCatalog
             || !release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
             return null;
 
-        var package = $"ChatGPTDesktopManager.App_{version}_{_packageArchitecture}.msix";
-        var download = Releases + "download/" + tag + "/" + package;
+        var download = Releases + "download/" + tag + "/" + InstallerName;
         foreach (var asset in assets.EnumerateArray())
         {
-            if (asset.ValueKind == JsonValueKind.Object && HasText(asset, "name", package)
+            if (asset.ValueKind == JsonValueKind.Object && HasText(asset, "name", InstallerName)
                 && HasText(asset, "state", "uploaded") && HasText(asset, "browser_download_url", download)
                 && asset.TryGetProperty("size", out var size) && size.ValueKind == JsonValueKind.Number
                 && size.TryGetInt64(out var length) && length > 0)
-                return new ManagerRelease(version, new Uri(page), package, ReadSha256(asset));
+                return new ManagerRelease(version, new Uri(page), InstallerName, ReadSha256(asset));
         }
 
         return null;

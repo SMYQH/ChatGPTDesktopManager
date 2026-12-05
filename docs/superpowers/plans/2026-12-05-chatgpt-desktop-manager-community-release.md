@@ -6,9 +6,21 @@
 
 **架构：** 社区 catalog 只提供固定来源元数据和校验值；下载结果必须经过 ThemeArchiveImporter。发布工作流构建 x64/ARM64、校验发行包并阻止 bak/ 文件进入版本库或资产。
 
-**技术栈：** C#/.NET 10、WinUI 3、Windows App SDK、GitHub Actions、MSIX；签名服务与证书方案待预算决策。
+**技术栈：** C#/.NET 10、WinUI 3、Windows App SDK、GitHub Actions、Inno Setup。
 
 **设计稿：** [docs/superpowers/specs/2026-12-05-chatgpt-desktop-manager-design.md](../specs/2026-12-05-chatgpt-desktop-manager-design.md)
+
+## Windows delivery revision
+
+The owner selected unsigned `Setup.exe` for distribution and `protable.zip` for testing. Both carry the same self-contained WinUI app, built for x64 and ARM64. Setup selects the native payload and installs to Program Files. The test ZIP has an executable in each architecture folder and keeps the manager's test data beside the executable.
+
+- [x] Publish the unpackaged app. Read the version from its assembly and use separate portable and installed data directories.
+- [x] Wire scheduled and elevated operations to the Program Files installation. Configure protocol registration, notification activation and uninstall cleanup.
+- [x] Build the bilingual installer, the test ZIP and SHA-256 sums. Wire CI and Settings to the new artifacts.
+- [x] Verify a native x64 portable launch.
+- [ ] Verify installed registration, scheduled execution and uninstallation in an interactive session. Verify native ARM64 and live ChatGPT operations.
+
+Local verification for `0.1.0.39` passed 254 x64 tests and 13 release guard cases. All 948 installer payload files matched the test ZIP by SHA-256. On Windows build 19044, the portable app displayed its version in Settings and saved preferences under `test-data`.
 
 ## 全局约束
 
@@ -18,8 +30,8 @@
 - 社区主题不得接受任意 URL；固定来源、元数据和哈希均需核验。
 - 不兼容或迁移旧主题包；社区来源必须提供新 importer 支持的 schema，否则关闭在线入口。
 - 社区包下载后必须调用本地安全主题导入器，不得直接应用。
-- 不发布未经用户批准的代码签名证书、证书费用或可信度声明。
-- 源码发布与已签名二进制发布分开；签名预算未决时不得宣称安装包已签名。
+- 管理器构建、验收和发行均采用无签名方案。
+- AGPL-3.0 源码可先行发布。二进制通过 `Setup.exe` 发行，`protable.zip` 用于便携测试。
 - 首版考虑资源使用；不做性能基线、对比或验收。
 - 本计划只构建和审核发行流程，不授权实际公开发布或推送 GitHub。
 
@@ -29,7 +41,7 @@
 2. catalog 指向的包通过哈希但包含恶意内容。仍须由主题导入器完整校验。
 3. 工作流意外获得写仓库权限或发布权限。CI 只用构建和测试所需的最小权限。
 4. bak/ 误加入版本库、源码归档或二进制压缩包。发行检查必须阻断。
-5. MSIX 无可用签名证书。可保留源码/未签名内部构建，不得冒充可信公开安装包。
+5. 测试机无法运行安装器或便携测试包。记录系统版本、架构、错误和影响范围。
 
 ---
 
@@ -77,7 +89,7 @@ DreamSkin.cc served the gallery and its theme format guide over HTTPS. An import
 - [x] **步骤 4：** 覆盖成功预览、下载取消、catalog 不可用和恶意压缩包；测试全过。
 - [x] **步骤 5：** 提交社区列表和下载流程。
 
-An isolated x64 WinUI test used an in-memory catalog and package transport with the production archive importer and local theme store. It exercised version selection, the confirmation dialog, cancellation, wallpaper preview, and rejection of an archive containing an undeclared entry. Packaged URI activation and a live approved catalog still require validation.
+An isolated x64 WinUI test used an in-memory catalog and package transport with the production archive importer and local theme store. It exercised version selection, the confirmation dialog, cancellation, wallpaper preview, and rejection of an archive containing an undeclared entry. Setup-installed URI activation and a live approved catalog still require validation.
 
 A failed catalog request now retains the linked version for the next explicit load. An isolated x64 WinUI test used an expired catalog fixture and verified that retry selected the linked version without requesting a package.
 
@@ -113,7 +125,7 @@ The guard now checks history reachable from the release commit. A synthetic fixt
 
 **接口：**
 - CI 在 Windows runner 构建 x64 与 ARM64，并运行适用测试。
-- 未经用户批准，工作流不创建 release、不推送包、不请求代码签名秘密。
+- CI 使用只读权限。GitHub 公开发布和推送发行物仍需用户另行授权。
 
 - [x] **步骤 1：** 写工作流验收检查：两种架构都构建；测试失败会阻断；release protection 失败会阻断；权限最小化。
 - [x] **步骤 2：** 用当前 GitHub Actions 官方文档核对 Windows matrix、.NET SDK、artifact 和 permissions 语法；记录所用 action 版本策略。
@@ -125,32 +137,31 @@ GitHub documents separate Windows x64 and ARM64 runner labels. The workflow gran
 
 Actionlint 1.7.12 accepted the workflow. Local runs of its PowerShell commands passed the x64 SDK check, 184 x64 tests, 10 release guard cases, and unsigned packaging and archive checks for both architectures. The SDK check rejected an ARM64 job using the local x64 SDK. The source and test commands returned nonzero for a tracked synthetic legacy path and an intentional failing test. The hosted matrix and native ARM64 execution remain open. [GitHub Actions exit handling](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#exit-codes-and-error-action-preference)
 
-### 任务 5：AGPL 公开发行与签名决策
+### 任务 5：AGPL 公开源码与无签名发行
 
 **文件：**
 - 新建：docs/RELEASING.md
 - 新建：docs/SECURITY.md
 - 修改：Readme.md
-- 新建：.github/workflows/release.yml（仅在签名和发布权限获用户批准后启用）
 - 检查：LICENSE 中完整 AGPL-3.0 文本与项目版权声明
 
 **接口：**
 - 发行物包括架构、版本、哈希、签名状态、最低系统版本和更新说明。
-- 签名工作流只读取受保护 secret；不把证书或密码写入仓库、artifact 或日志。
+- 用 `protable.zip` 测试普通启动与便携功能。用 `Setup.exe` 验证安装、升级与系统集成。
 
 - [x] **步骤 1：** 写发行文档验收：AGPL-3.0 源码义务、依赖许可证与 notices、x64/ARM64、hash 校验、签名状态和用户数据说明均明确。
-- [x] **步骤 2：** 在决策记录中对比证书类型、成本、托管方式与 SmartScreen 体验；未经用户确认不购买、不创建或不上传证书。[Windows release signing](../../decisions/0004-release-signing.md)
+- [x] **步骤 2：** 落实管理器无签名决策并记录安装器与便携包的验收方法。[无签名发行决策](../../decisions/0004-release-signing.md)
 - [x] **步骤 3：** 完成 README、SECURITY、RELEASING 和第三方许可证清单；确认公开源码只含新项目文件。
 - [x] **步骤 4：** 生成仅供本地评审的发行候选包；运行 release guard、文件清单和哈希核验；不发布、不推送。
-- [ ] **步骤 5：** 由用户另行授权后，才配置正式发布和签名 workflow。
+- [ ] **步骤 5：** 完成 `Setup.exe` 实机安装和升级验收。源码发行可独立推进，公开发布仍需用户另行授权。
 
-The unsigned x64 and ARM64 MSIX builds carry the project's AGPL-3.0 license and the third-party license files and notices. Archive verification matched all 12 files to the corresponding source files. The WinUI and Runtime component references preserve the runtime framework declaration, supported languages, and app extensions. The unpackaged x64 WinUI fixture passed the uninstall and download cache checks with the component references.
+The `0.1.0.39` delivery build carries the AGPL-3.0 license and third-party notices in each architecture's app payload. Both architectures publish with the .NET and Windows App SDK runtimes and the app resources. The final install and upgrade checks use the [native acceptance procedure](../../RELEASING.md#native-acceptance-before-binary-release).
 
-The 0.1.0.28 candidate's corresponding source archive was restored from NuGet.org into an empty package cache outside the checkout. A deep extraction path triggered WinUI error `WMC1006`. The same source and dependencies built from a shorter path. All 213 x64 tests passed, and both unsigned MSIX builds passed the release guard. The rebuilt package manifests and file inventories matched the candidate. The bundled AGPL text differed only in line endings, and the other notice files matched byte for byte. The rebuilt MSIX hashes differed from the candidate hashes. Native ARM64 execution and signed installation remain open. [Windows path length limits](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation)
+During the earlier `0.1.0.28` MSIX spike, a clean source restore triggered WinUI error `WMC1006` from a deep extraction path. The same source and dependencies built from a shorter path. All 213 x64 tests and both architecture archive checks passed for that candidate. [Windows path length limits](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation)
 
 ## 阶段验收
 
 - 社区包从固定来源下载，并经哈希与本地新 schema 导入器双重校验；不兼容旧主题包格式。
 - CI 构建 x64/ARM64；测试、架构检查或 bak/ 检查失败会阻断候选发行物。
 - 根许可证为 AGPL-3.0；Git 索引与发行归档都不含 bak/。
-- 未批准的签名费用、证书配置和 GitHub 发布不会发生。
+- 发布记录注明无签名状态，公开发布须获授权。

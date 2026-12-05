@@ -21,7 +21,7 @@ public sealed partial class UpdateSchedulePage : Page
         LiveRegion.WatchText(Status);
         AutomationProperties.SetName(Mode, Strings.Get("ScheduleTitle.Text"));
         Mode.ItemsSource = _choices.Select(choice => Strings.Get("Schedule" + choice)).ToArray();
-        Description.Text = Strings.Get(_canSchedule ? "ScheduleDescription" : "ScheduleSignedRequired");
+        Description.Text = Strings.Get(_canSchedule ? "ScheduleDescription" : "ScheduleInstallRequired");
         SetEnabled(false);
         Loaded += OnLoaded;
     }

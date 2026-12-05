@@ -2,7 +2,5 @@
   <ItemGroup>
     <Content Include="../../src/*/*.csproj"
              Link="ProjectGraph/%(Filename)%(Extension)" CopyToOutputDirectory="Always" />
-    <Content Include="../../src/ChatGPTDesktopManager.App/Package.appxmanifest"
-             Link="Package.appxmanifest" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

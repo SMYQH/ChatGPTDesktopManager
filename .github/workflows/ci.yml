@@ -46,15 +46,52 @@ jobs:
           ./tests/release-guard/Verify-PublicRelease.Tests.ps1
       - name: Run native tests
         run: dotnet test src/ChatGPTDesktopManager.sln --configuration Release -p:Platform=${{ matrix.architecture }}
-      - name: Build unsigned MSIX
+      - name: Publish the native app
         run: >-
-          dotnet build src/ChatGPTDesktopManager.App/ChatGPTDesktopManager.App.csproj --configuration Release
-          -p:Platform=${{ matrix.architecture }} -p:GenerateAppxPackageOnBuild=true
-          -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never -p:AppxSymbolPackageEnabled=false
-      - name: Check package contents
+          dotnet publish src/ChatGPTDesktopManager.App/ChatGPTDesktopManager.App.csproj --configuration Release
+          -p:Platform=${{ matrix.architecture }} --self-contained --output artifacts/native-app
+      - name: Check native publish contents
         shell: pwsh
         run: |
-          $packages = @(Get-ChildItem src/ChatGPTDesktopManager.App -Recurse -Filter *.msix -File |
-            Where-Object { $_.FullName -like '*\AppPackages\*' })
-          if ($packages.Count -eq 0) { throw 'No MSIX produced.' }
-          ./scripts/Verify-PublicRelease.ps1 -ArtifactPath $packages.FullName
+          foreach ($name in 'ChatGPTDesktopManager.App.exe', 'ChatGPTDesktopManager.App.pri', 'coreclr.dll') {
+            if (!(Test-Path -LiteralPath "artifacts/native-app/$name" -PathType Leaf)) { throw "Missing $name." }
+          }
+
+  delivery:
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+          architecture: x64
+      - name: Prepare the pinned Inno Setup compiler
+        shell: pwsh
+        run: |
+          $download = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.0-x64.exe'
+          $tool = Join-Path $env:RUNNER_TEMP 'Inno Setup 7.1.0'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_0/innosetup-7.1.0-x64.exe' -OutFile $download
+          if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne '0362a383ed217d4c4239b5933866dd96d3eb2102737da92f80f6057a4b40df2f') {
+            throw 'Inno Setup download checksum mismatch.'
+          }
+          $signature = Get-AuthenticodeSignature -LiteralPath $download
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Pyrsys B\.V\.') {
+            throw 'Inno Setup download signature mismatch.'
+          }
+          $arguments = '/PORTABLE=1 /CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $tool + '"'
+          $setup = Start-Process -FilePath $download -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Inno Setup compiler exit code $($setup.ExitCode)." }
+          "INNO_COMPILER=$(Join-Path $tool 'ISCC.exe')" >> $env:GITHUB_ENV
+      - name: Build Setup.exe and the portable test ZIP
+        shell: pwsh
+        run: ./scripts/Build-WindowsDelivery.ps1 -InnoCompiler $env:INNO_COMPILER -OutputDirectory artifacts/windows-delivery
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-delivery
+          path: artifacts/windows-delivery/
+          if-no-files-found: error
+          compression-level: 0

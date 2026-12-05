@@ -7,10 +7,15 @@ namespace ChatGPTDesktopManager.App.Views;
 
 public sealed partial class ManagedUpdatePolicyPage : UserControl
 {
-    public ManagedUpdatePolicyPage(ManagedUpdatePolicyViewModel viewModel)
+    private readonly bool _canChangePolicy;
+
+    public ManagedUpdatePolicyPage(ManagedUpdatePolicyViewModel viewModel, bool canChangePolicy)
     {
+        _canChangePolicy = canChangePolicy;
         ViewModel = viewModel;
         InitializeComponent();
+        if (!_canChangePolicy)
+            PolicyDescription.Text = Strings.Get("PolicyInstallRequired");
         LiveRegion.WatchText(PolicyStatus);
         ViewModel.PropertyChanged += (_, _) => UpdateStatus();
         UpdateStatus();
@@ -27,7 +32,7 @@ public sealed partial class ManagedUpdatePolicyPage : UserControl
     {
         PolicyStatus.Text = Strings.Get(ViewModel.StatusKey);
         DisableUpdates.IsOn = ViewModel.IsLocallyDisabled is true;
-        DisableUpdates.IsEnabled = !ViewModel.IsBusy && ViewModel.IsLocallyDisabled is not null;
+        DisableUpdates.IsEnabled = _canChangePolicy && !ViewModel.IsBusy && ViewModel.IsLocallyDisabled is not null;
         RefreshButton.IsEnabled = !ViewModel.IsBusy;
         ManagedPresent.IsEnabled = !ViewModel.IsBusy && ViewModel.ConfirmManagedCommand.CanExecute(true);
         ManagedAbsent.IsEnabled = !ViewModel.IsBusy && ViewModel.ConfirmManagedCommand.CanExecute(false);
@@ -35,7 +40,7 @@ public sealed partial class ManagedUpdatePolicyPage : UserControl
 
     private async void OnPolicyToggled(object sender, RoutedEventArgs args)
     {
-        if (ViewModel.IsLocallyDisabled is not bool current || DisableUpdates.IsOn == current)
+        if (!_canChangePolicy || ViewModel.IsLocallyDisabled is not bool current || DisableUpdates.IsOn == current)
             return;
 
         var command = DisableUpdates.IsOn ? ViewModel.DisableCommand : ViewModel.RestoreCommand;

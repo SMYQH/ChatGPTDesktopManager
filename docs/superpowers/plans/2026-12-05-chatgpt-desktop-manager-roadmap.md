@@ -64,7 +64,7 @@ flowchart LR
 - 社区主题必须走本地主题的同一套验证和应用路径；不得建立绕过验证的快捷通道。
 - 社区来源必须提供新主题 schema；若只提供旧格式，关闭在线入口，不增加兼容层。
 - 部分官方应用版本不允许在原 profile 开启 CDP。此时保留本地主题库与壁纸管理，只显示注入不可用；不得切换到独立 profile。
-- 公开源码可先于签名二进制发布。代码签名预算尚未决定；未获决定前不得发布声称已签名或可信安装的包。
+- 管理器构建、验收和发行均采用无签名方案。AGPL-3.0 源码可先行发布。二进制通过 `Setup.exe` 发行，`protable.zip` 仅供测试。[无签名发行决策](../../decisions/0004-release-signing.md)
 - 每阶段完成计划内验证后再进入下一阶段。该路线图不授权发布、推送或修改旧项目。
 
 ## 已下载的实现参考
@@ -75,7 +75,7 @@ flowchart LR
 
 - 五份子计划都有目标、输入约束、任务文件、接口、测试和验收命令。
 - 整体功能矩阵覆盖设计稿第 5 节全部领域。
-- 没有虚构发布日期、性能提升百分比或签名证书预算。
+- 按阶段推进。性能纳入设计，免数值验收。
 - 任一计划都不要求读取、打包或推送 bak/ 中的原项目。
 
 
@@ -83,12 +83,12 @@ flowchart LR
 
 | Phase | Local evidence | Runtime or release work still open |
 | --- | --- | --- |
-| Foundation | Module-boundary tests and sanitized diagnostics for package, update, and policy operations. Isolated x64 WinUI verified adaptive navigation, keyboard interaction, light and dark themes, UI Automation labels and diagnostic copy with a simulated clipboard. An external UI Automation client confirmed Install progress and error announcements. | MSIX activation, Settings with package identity, Windows clipboard, Narrator walkthrough, and native ARM64 execution. |
-| Installation and updates | Official x64 and ARM64 files passed Windows trust checks on x64. A modified copy failed verification. The official x64 download resumed over HTTP Range and passed verification. Native WinUI exercised the separate uninstall confirmations, cache move rollback, and same-session resume with restart recovery disabled. A fresh process confirmed that recovery controls whether the HTTP request resumes. Deployment and removal were simulated. Regression tests cover deferral when ChatGPT reopens during a scheduled download and preflight space for a new or resumed download. Task Scheduler accepted validation of the daily definition. Settings offered a manual manager upgrade from a matching uploaded MSIX in an HTTP fixture. | Authorized installation and removal on a disposable test profile. The standard-package uninstall path requires explicit cleanup when Windows cannot preserve data. Validate signed in-place upgrades, scheduled activation, and notifications. |
+| Foundation | Module-boundary tests and sanitized diagnostics for package, update, and policy operations. Isolated x64 WinUI verified adaptive navigation, keyboard interaction, light and dark themes, UI Automation labels and diagnostic copy with a simulated clipboard. An external UI Automation client confirmed Install progress and error announcements. The x64 portable delivery opened on Windows build 19044. | Manager Start activation after Setup, Windows clipboard, Narrator walkthrough, and native ARM64 execution. |
+| Installation and updates | Official x64 and ARM64 files passed Windows trust checks on x64. A modified copy failed verification. The official x64 download resumed over HTTP Range and passed verification. Native WinUI exercised the separate uninstall confirmations, cache move rollback, and same-session resume with restart recovery disabled. A fresh process confirmed that recovery controls whether the HTTP request resumes. Deployment and removal were simulated. Regression tests cover deferral when ChatGPT reopens during a scheduled download and preflight space for a new or resumed download. Task Scheduler accepted validation of the daily definition. Catalog tests check the `Setup.exe` release offer. | Authorized installation and removal on a disposable test profile. The standard-package uninstall path requires explicit cleanup when Windows cannot preserve data. Validate in-place Setup upgrades, scheduled activation and notifications. |
 | In-app update policy | TOML editing, journal conflict detection and exact restoration tested with fixtures. Native WinUI verified the localized switch, simulated approval and restoration, and required a fresh restart when an external edit carried an older timestamp. | Validate UAC, local system policy and ChatGPT's Managed label in an eligible test environment. |
 | Appearance | Native WinUI verified wallpaper preview and import, including a PNG selected through the native picker. It also verified that a matching or unverifiable Dream Skin record blocks a new theme session. An isolated x64 walkthrough exercised all five commands through Explorer's native tray menu with a simulated renderer. Loopback tests cover stylesheet commands, document changes, timeouts, disconnects, and safe recovery. | Verify that current ChatGPT accepts the launch flags with the existing profile, visibly applies wallpaper, and restarts normally with the port closed. |
-| Community and release | Isolated x64 WinUI verified a linked catalog version, native confirmation, cancellation, archive rejection, and preview through the local library. Verified downloads require the confirmed catalog entry. The release guard checks the Git index and nested source and package archives. | Approve a source for the new theme schema before enabling online downloads. Validate packaged URI activation, complete native CI, and choose a signing channel before public release. |
+| Community and release | Isolated x64 WinUI verified a linked catalog version, native confirmation, cancellation, archive rejection, and preview through the local library. Verified downloads require the confirmed catalog entry. The release guard checks the Git index and nested source and package archives. Windows delivery produces `Setup.exe` and `protable.zip` for x64 and ARM64. | Approve a source for the new theme schema before enabling online downloads. Validate the registered URI after Setup and complete hosted native CI. |
 
-The local x64 host rejected AppX runtime registration. The release guide lists the native acceptance checks and evidence required on disposable Windows systems. [Native acceptance](../../RELEASING.md#native-acceptance-before-binary-release) · [Platform decision](../../decisions/0001-platform-target-and-packaging.md) · [Community source decision](../../decisions/0002-community-theme-source.md) · [Renderer compatibility decision](../../decisions/0003-cdp-compatibility.md)
+The current self-contained portable x64 build runs on the local Windows 10 host. Installed acceptance and native ARM64 need a test session with the required architecture and permissions. [Native acceptance](../../RELEASING.md#native-acceptance-before-binary-release) · [Platform decision](../../decisions/0001-platform-target-and-packaging.md) · [Community source decision](../../decisions/0002-community-theme-source.md) · [Renderer compatibility decision](../../decisions/0003-cdp-compatibility.md)
 
 Windows VM setup and VM-dependent runtime checks are deferred. The verified source and unsigned candidate are available for local review.

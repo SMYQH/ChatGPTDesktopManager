@@ -39,10 +39,10 @@
 
 **接口：**
 - 输入：设计稿的 .NET 10 + WinUI 3、x64/ARM64、系统策略提权与公开发行要求。
-- 输出：精确 Windows App SDK 版本、.NET TFM、最低 Windows build、MSIX/未打包选择、签名、提权和 dreamskin://apply URI 激活边界。
+- 输出：精确 Windows App SDK 版本、.NET TFM、最低 Windows build、自包含构建、无签名安装器、便携测试包、提权和 dreamskin://apply URI 激活边界。
 
 - [ ] **步骤 1：** 使用 Context7 查询当前 .NET 10、WinUI 3、Windows App SDK、MSIX 和 Windows 支持矩阵。逐项记录官方来源和查询日期。
-- [ ] **步骤 2：** 从 Visual Studio 官方模板创建最小 C# packaged WinUI 3 app，确认是否可切换到 net10.0-windows；验证 x64 与 ARM64 构建、普通用户启动、安装/卸载和自定义 URI 激活。
+- [ ] **步骤 2：** 验证 `net10.0-windows` 下 x64 和 ARM64 自包含构建、普通用户启动，以及 Setup 安装、卸载和自定义 URI 激活。
 - [ ] **步骤 3：** 验证管理员策略写入方案与选择的打包身份兼容。若需要独立提权 broker，记录其范围、签名和最小权限。
 - [x] **步骤 4：** 在决策记录中锁定版本、目标框架、最低系统版本、打包形态、签名边界和升级方式。若官方支持不满足 .NET 10，停止并请用户决定，不静默降级。
 - [ ] **步骤 5：** 重新构建最小模板，确认 x64 与 ARM64 均成功；记录完整命令、SDK 版本和构建输出。
@@ -143,7 +143,7 @@ The Install and Updates action buttons stack below 640 effective pixels. At 360 
 
 MakePri verified the text of all 179 app resource keys per language in both 0.1.0.32 MSIX builds. Both resource indexes mark English as the fallback. Source checks also verified all 40 XAML `x:Uid` references and the format argument indices shared by both languages. [WinUI string resources](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/mrtcore/localize-strings)
 
-The primary process subscribes to redirected activations before registering its instance key. It dispatches queued requests when the window is ready. An isolated x64 WinUI probe redirected a launch before WinUI started and verified delivery once the first window opened. It also confirmed that a second launch restores the existing minimized window or leaves the existing maximized window maximized. Packaged URI and notification activation still need separate checks. [Windows App SDK app instancing](https://learn.microsoft.com/windows/apps/windows-app-sdk/applifecycle/applifecycle-instancing)
+The primary process subscribes to redirected activations before registering its instance key. It dispatches queued requests when the window is ready. An isolated x64 WinUI probe redirected a launch before WinUI started and verified delivery once the first window opened. It also confirmed that a second launch restores the existing minimized window or leaves the existing maximized window maximized. Registered URI and notification activation still need a Setup-installed check. [Windows App SDK app instancing](https://learn.microsoft.com/windows/apps/windows-app-sdk/applifecycle/applifecycle-instancing)
 
 ## Diagnostics verification
 

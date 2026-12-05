@@ -53,15 +53,8 @@ internal static class ElevatedChatGptInstall
     public static async Task<PackageOperationStatus> ExecuteAsync(string user, string path, string version,
         string size, string digest)
     {
-        try
-        {
-            return InstalledManagerElevation.GetSignedExecutablePath() is not null
-                ? await WindowsElevatedChatGptInstall.RunAsync(user, path, version, size, digest).ConfigureAwait(false)
-                : PackageOperationStatus.AccessDenied;
-        }
-        catch (Exception error) when (error is COMException or InvalidOperationException)
-        {
-            return PackageOperationStatus.AccessDenied;
-        }
+        return ManagerDeployment.InstalledExecutable is not null
+            ? await WindowsElevatedChatGptInstall.RunAsync(user, path, version, size, digest).ConfigureAwait(false)
+            : PackageOperationStatus.AccessDenied;
     }
 }

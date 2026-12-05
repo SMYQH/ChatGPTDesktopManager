@@ -34,6 +34,7 @@ The Windows Dream Skin README states that CDP binds to 127.0.0.1 but has no auth
 - Use native Windows Settings as the visual reference.
 - Use phase-based scheduling; no fixed release date was given.
 - Publish the new project as open source under AGPL-3.0.
+- Distribute the unsigned manager as `Setup.exe`. Use `protable.zip` only for testing. Both carry self-contained x64 and ARM64 builds. Use the Setup-installed manager to test scheduling, registered links, notifications and elevation. See the [release and acceptance procedure](../../../../docs/RELEASING.md).
 - Keep both original project trees local-only under `bak/`; do not add or push them to GitHub.
 - The root README proposes C#/.NET 10 and Fluent 2; Node.js v24 is mentioned as a future option.
 - The selected implementation direction is a clean C#/.NET 10 + WinUI 3 + Fluent 2 build with no code reuse. Use the old projects as requirements and safety references only.
@@ -49,4 +50,4 @@ Do not copy source code, UI components, scripts, binaries, tests, or old manager
 - Consider resource use from the first implementation. The user declined baseline measurement, cross-project comparison, and performance acceptance targets; make no numeric improvement claims.
 - Define clean uninstall and managed-policy rollback for the new app; no migration from old manager state is planned.
 - Map each Windows capability to the unified UI and sequence complete feature coverage into releases.
-- Confirm packaging, signing, release, supported Windows versions, and x64/ARM64 expectations from current project files before implementation.
+- Confirm packaging, release artifacts, supported Windows versions, and x64/ARM64 acceptance from current project files before implementation.

@@ -80,7 +80,8 @@
   <data name="PolicyFailed" xml:space="preserve"><value>无法读取或更改本机策略。</value></data>
   <data name="PolicyOutcomeNoBackup" xml:space="preserve"><value>没有此管理器保存的旧策略。</value></data>
   <data name="PolicyOutcomeConflict" xml:space="preserve"><value>本机策略已由其他程序修改。管理器保留了当前文件。</value></data>
-  <data name="PolicyOutcomeAccessDenied" xml:space="preserve"><value>需要管理员批准并使用已签名的管理器。</value></data>
+  <data name="PolicyOutcomeAccessDenied" xml:space="preserve"><value>更改策略需要管理员批准。</value></data>
+  <data name="PolicyInstallRequired" xml:space="preserve"><value>请使用 Setup.exe 安装管理器后更改此策略。</value></data>
   <data name="PolicyOutcomeCancelled" xml:space="preserve"><value>已取消管理员批准。</value></data>
   <data name="PolicyOutcomeInvalidDocument" xml:space="preserve"><value>策略文件无效或无法安全编辑。</value></data>
   <data name="PolicyOutcomeInvalidBackup" xml:space="preserve"><value>已保存的策略备份无效。本机策略及其备份保持不变。</value></data>
@@ -143,7 +144,7 @@
   <data name="SettingsManagerCheck.Content" xml:space="preserve"><value>检查管理器更新</value></data>
   <data name="SettingsManagerUnavailable" xml:space="preserve"><value>配置的来源当前没有管理器版本。</value></data>
   <data name="SettingsManagerCurrent" xml:space="preserve"><value>管理器已是最新版本。</value></data>
-  <data name="SettingsManagerAvailable" xml:space="preserve"><value>管理器 {0} 已发布。请在发行页面选择 {1}，并验证其签名。</value></data>
+  <data name="SettingsManagerAvailable" xml:space="preserve"><value>管理器 {0} 已发布。请在发行页面选择 {1}，并核对 SHA-256 校验和。</value></data>
   <data name="SettingsManagerDigest.Header" xml:space="preserve"><value>来自 GitHub 的 SHA-256</value></data>
   <data name="SettingsManagerFailed" xml:space="preserve"><value>无法检查管理器更新。</value></data>
   <data name="SettingsOpenRelease.Content" xml:space="preserve"><value>打开发行页面</value></data>
@@ -153,7 +154,7 @@
   <data name="ScheduleNotifyDaily" xml:space="preserve"><value>每日检查并通知</value></data>
   <data name="ScheduleDownloadAndInstallDaily" xml:space="preserve"><value>每日检查并在 ChatGPT 退出后安装</value></data>
   <data name="ScheduleSave.Content" xml:space="preserve"><value>保存更新计划</value></data>
-  <data name="ScheduleSignedRequired" xml:space="preserve"><value>每日计划需要已签名的管理器安装。</value></data>
+  <data name="ScheduleInstallRequired" xml:space="preserve"><value>请使用 Setup.exe 安装管理器后设置每日更新计划。</value></data>
   <data name="ScheduleDescription" xml:space="preserve"><value>每日检查于已登录时的中午运行。无法自动安装时，Windows 会显示通知。</value></data>
   <data name="ScheduleSaved" xml:space="preserve"><value>已保存更新计划。</value></data>
   <data name="ScheduleFailed" xml:space="preserve"><value>无法更改更新计划。</value></data>

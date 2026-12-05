@@ -80,7 +80,8 @@
   <data name="PolicyFailed" xml:space="preserve"><value>Could not read or change the local policy.</value></data>
   <data name="PolicyOutcomeNoBackup" xml:space="preserve"><value>No previous policy from this manager is available.</value></data>
   <data name="PolicyOutcomeConflict" xml:space="preserve"><value>The policy changed outside the manager. The manager kept the current file.</value></data>
-  <data name="PolicyOutcomeAccessDenied" xml:space="preserve"><value>Administrator approval and a signed manager installation are required.</value></data>
+  <data name="PolicyOutcomeAccessDenied" xml:space="preserve"><value>Administrator approval is required to change the policy.</value></data>
+  <data name="PolicyInstallRequired" xml:space="preserve"><value>Install the manager with Setup.exe to change this policy.</value></data>
   <data name="PolicyOutcomeCancelled" xml:space="preserve"><value>Administrator approval was canceled.</value></data>
   <data name="PolicyOutcomeInvalidDocument" xml:space="preserve"><value>The policy is invalid or cannot be edited safely.</value></data>
   <data name="PolicyOutcomeInvalidBackup" xml:space="preserve"><value>The saved policy backup is invalid. The local policy and its backup are unchanged.</value></data>
@@ -143,7 +144,7 @@
   <data name="SettingsManagerCheck.Content" xml:space="preserve"><value>Check for manager updates</value></data>
   <data name="SettingsManagerUnavailable" xml:space="preserve"><value>No manager release is available from the configured source.</value></data>
   <data name="SettingsManagerCurrent" xml:space="preserve"><value>The manager is up to date.</value></data>
-  <data name="SettingsManagerAvailable" xml:space="preserve"><value>Manager {0} is available. Choose {1} on the release page and verify its signature.</value></data>
+  <data name="SettingsManagerAvailable" xml:space="preserve"><value>Manager {0} is available. Choose {1} on the release page and verify its SHA-256 checksum.</value></data>
   <data name="SettingsManagerDigest.Header" xml:space="preserve"><value>SHA-256 from GitHub</value></data>
   <data name="SettingsManagerFailed" xml:space="preserve"><value>Could not check for manager updates.</value></data>
   <data name="SettingsOpenRelease.Content" xml:space="preserve"><value>Open release</value></data>
@@ -153,7 +154,7 @@
   <data name="ScheduleNotifyDaily" xml:space="preserve"><value>Check daily and notify</value></data>
   <data name="ScheduleDownloadAndInstallDaily" xml:space="preserve"><value>Check daily and install when ChatGPT is closed</value></data>
   <data name="ScheduleSave.Content" xml:space="preserve"><value>Save update schedule</value></data>
-  <data name="ScheduleSignedRequired" xml:space="preserve"><value>Daily scheduling requires a signed installation of the manager.</value></data>
+  <data name="ScheduleInstallRequired" xml:space="preserve"><value>Install the manager with Setup.exe to schedule daily updates.</value></data>
   <data name="ScheduleDescription" xml:space="preserve"><value>Daily checks run at noon while you are signed in. If automatic installation cannot proceed, Windows shows a notification.</value></data>
   <data name="ScheduleSaved" xml:space="preserve"><value>Update schedule saved.</value></data>
   <data name="ScheduleFailed" xml:space="preserve"><value>Could not change the update schedule.</value></data>

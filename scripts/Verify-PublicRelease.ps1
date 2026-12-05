@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string] $RepoRoot = (Join-Path $PSScriptRoot '..'),
-    [string[]] $ArtifactPath = @()
+    [string[]] $ArtifactPath = @(),
+    [switch] $ArchiveOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,25 +17,33 @@ if ('/bak/' -cnotin (Get-Content -LiteralPath (Join-Path $root '.gitignore'))) {
     throw 'The repository root must ignore /bak/.'
 }
 
-$legacyPaths = @(':(icase,glob)**/bak', ':(icase,glob)**/bak/**')
-$tracked = @(git -C $root ls-files -- @legacyPaths)
-if ($LASTEXITCODE -ne 0) { throw 'Could not check the Git index.' }
-if ($tracked.Count -ne 0) { throw 'The Git index includes a tracked bak path.' }
+$artifacts = @($ArtifactPath | Where-Object { ![string]::IsNullOrWhiteSpace($_) })
+if ($ArchiveOnly -and $artifacts.Count -eq 0) { throw 'Archive-only verification requires an artifact.' }
 
-git -C $root check-ignore --quiet -- 'bak/.release-guard'
-if ($LASTEXITCODE -ne 0) { throw 'The bak ignore rule is ineffective.' }
+if (!$ArchiveOnly) {
+    if (!(Test-Path -LiteralPath (Join-Path $root '.git'))) {
+        throw 'Release verification requires the root of a Git checkout.'
+    }
+    $legacyPaths = @(':(icase,glob)**/bak', ':(icase,glob)**/bak/**')
+    $tracked = @(git -C $root ls-files -- @legacyPaths)
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check the Git index.' }
+    if ($tracked.Count -ne 0) { throw 'The Git index includes a tracked bak path.' }
 
-$shallow = git -C $root rev-parse --is-shallow-repository
-if ($LASTEXITCODE -ne 0) { throw 'Could not determine the Git history depth.' }
-if ($shallow -eq 'true') { throw 'The Git repository is shallow. Verify the release in a full checkout.' }
+    git -C $root check-ignore --quiet -- 'bak/.release-guard'
+    if ($LASTEXITCODE -ne 0) { throw 'The bak ignore rule is ineffective.' }
 
-$head = git -C $root rev-parse --quiet --verify HEAD
-if ($LASTEXITCODE -eq 0) {
-    $history = git --no-replace-objects -C $root log --full-history --max-count=1 --format=%H $head -- @legacyPaths
-    if ($LASTEXITCODE -ne 0) { throw 'Could not check the Git history.' }
-    if ($history) { throw 'The Git history includes a tracked bak path.' }
-} elseif ($LASTEXITCODE -ne 1) {
-    throw 'Could not resolve the Git checkout.'
+    $shallow = git -C $root rev-parse --is-shallow-repository
+    if ($LASTEXITCODE -ne 0) { throw 'Could not determine the Git history depth.' }
+    if ($shallow -eq 'true') { throw 'The Git repository is shallow. Verify the release in a full checkout.' }
+
+    $head = git -C $root rev-parse --quiet --verify HEAD
+    if ($LASTEXITCODE -eq 0) {
+        $history = git --no-replace-objects -C $root log --full-history --max-count=1 --format=%H $head -- @legacyPaths
+        if ($LASTEXITCODE -ne 0) { throw 'Could not check the Git history.' }
+        if ($history) { throw 'The Git history includes a tracked bak path.' }
+    } elseif ($LASTEXITCODE -ne 1) {
+        throw 'Could not resolve the Git checkout.'
+    }
 }
 
 Add-Type -AssemblyName System.IO.Compression
@@ -94,8 +103,7 @@ function Assert-Archive([IO.Compression.ZipArchive] $archive, [string] $label, [
     }
 }
 
-foreach ($path in $ArtifactPath) {
-    if ([string]::IsNullOrWhiteSpace($path)) { continue }
+foreach ($path in $artifacts) {
     $file = (Resolve-Path -LiteralPath $path).Path
     $zip = [IO.Compression.ZipFile]::OpenRead($file)
     try {

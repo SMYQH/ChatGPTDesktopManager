@@ -5,7 +5,7 @@
     <StackPanel Spacing="12">
         <TextBlock x:Uid="PolicyTitle" Style="{StaticResource SubtitleTextBlockStyle}"
                    AutomationProperties.HeadingLevel="2" />
-        <TextBlock x:Uid="PolicyDescription" TextWrapping="Wrap" />
+        <TextBlock x:Name="PolicyDescription" x:Uid="PolicyDescription" TextWrapping="Wrap" />
         <ToggleSwitch x:Name="DisableUpdates" x:Uid="PolicyToggle" Toggled="OnPolicyToggled"
                       IsEnabled="False" />
         <TextBlock x:Name="PolicyStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />

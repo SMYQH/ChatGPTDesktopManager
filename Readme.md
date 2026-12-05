@@ -12,6 +12,14 @@ During a resumable transfer, use **Pause download**, then **Resume and install**
 
 A new download removes older manager-owned checkpoints for the same architecture. After it passes verification, it also removes older manager-owned verified packages. Newer cache entries survive a stale release offer. Keep any package you want to archive outside the cache.
 
+## Install and test
+
+Run **Setup.exe** for the installed manager. It installs the native x64 or ARM64 build to Program Files, with a Start shortcut and an entry in Installed apps. The installer is unsigned.
+
+Use **protable.zip** for testing. Extract it to a writable folder, then open **ChatGPTDesktopManager.App.exe** inside **x64** or **arm64**. The portable build stores its settings, theme library, and logs in **test-data** beside the executable. Use the installed manager to test daily scheduling, registered links, notifications, and changes that require elevation.
+
+Both downloads include .NET and the Windows App SDK runtime. The Windows target starts at build 19044. [Release and acceptance guide](docs/RELEASING.md)
+
 ## Build
 
 Use the .NET 10 SDK on Windows. Clone or extract the source into a short path such as `C:\src\ChatGPTDesktopManager`. Deep paths can cause WinUI error `WMC1006` for the intermediate app assembly. Build and test from the source root. [Windows path length limits](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation)
@@ -19,15 +27,17 @@ Use the .NET 10 SDK on Windows. Clone or extract the source into a short path su
 ```powershell
 dotnet build src/ChatGPTDesktopManager.sln -p:Platform=x64
 dotnet test src/ChatGPTDesktopManager.sln -p:Platform=x64
-dotnet build src/ChatGPTDesktopManager.App -c Release -p:Platform=x64 -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never -p:AppxSymbolPackageEnabled=false
+./scripts/Build-WindowsDelivery.ps1 -InnoCompiler 'C:\Program Files\Inno Setup 7\ISCC.exe'
 ```
 
-Use `ARM64` for an ARM64 build. Running the MSIX requires the appropriate signing trust, a supported Windows installation and the relevant runtime dependencies. See the [platform decision](docs/decisions/0001-platform-target-and-packaging.md) for deployment evidence and pending verification.
+The delivery command uses Inno Setup 7.1.0 and writes **Setup.exe**, **protable.zip**, and **SHA256SUMS.txt** to a versioned directory under **artifacts**. For a single architecture development build, set the platform to **x64** or **ARM64**.
 
 ## 中文简介
 
 本项目在 Windows 上统一管理包含 ChatGPT 和 Codex 的桌面应用。界面支持英语和简体中文。管理器可以验证并安装官方 MSIX、恢复应用内更新策略、导入和预览本地主题或壁纸。应用内主题需要兼容的渲染器和用户明确启用的本机调试端口。关闭端口前，请保存工作并完全退出 ChatGPT，再使用“恢复官方外观”。
 
+使用 **Setup.exe** 正式安装管理器。**protable.zip** 供测试使用。解压到可写目录后，进入 **x64** 或 **arm64** 文件夹并运行 **ChatGPTDesktopManager.App.exe**。
+
 ## Source and distribution
 
-ChatGPT Desktop Manager is independent of OpenAI. Project source is licensed under [AGPL-3.0](LICENSE). The previous projects stay in the local-only `bak/` directory. See [release procedures](docs/RELEASING.md), [security](docs/SECURITY.md) and [third-party notices](docs/THIRD-PARTY-NOTICES.md).
+ChatGPT Desktop Manager is independent of OpenAI. Project source is licensed under [AGPL-3.0](LICENSE). Manager builds are unsigned. The previous projects stay in the local-only `bak/` directory. See [release procedures](docs/RELEASING.md), [security](docs/SECURITY.md) and [third-party notices](docs/THIRD-PARTY-NOTICES.md).

@@ -149,14 +149,14 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             var updates = new StackPanel { Spacing = 24 };
             updates.Children.Add(new InstallPage(_installViewModel, showRemoval: false));
             updates.Children.Add(new UpdateSchedulePage());
-            updates.Children.Add(new ManagedUpdatePolicyPage(new ManagedUpdatePolicyViewModel(policy, AppActivityLog.Log)));
+            updates.Children.Add(new ManagedUpdatePolicyPage(new ManagedUpdatePolicyViewModel(policy, AppActivityLog.Log),
+                ManagerDeployment.InstalledExecutable is not null));
             return updates;
         }
 
         if (section == ShellSection.Appearance)
         {
-            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ChatGPTDesktopManager", "Themes");
+            var directory = Path.Combine(UpdateSettings.DataDirectory, "Themes");
             var importer = new SafeThemeArchiveImporter();
             var store = new LocalThemeStore(directory, importer);
             var library = new ThemeLibrary(importer, store);
@@ -180,9 +180,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
 
         if (section == ShellSection.Settings)
         {
-            var package = global::Windows.ApplicationModel.Package.Current.Id.Version;
-            var version = new Version(package.Major, package.Minor, package.Build, package.Revision);
-            var manager = new ManagerUpdateCoordinator(new GitHubManagerReleaseCatalog(), version);
+            var manager = new ManagerUpdateCoordinator(new GitHubManagerReleaseCatalog(), ManagerDeployment.Version);
             return new SettingsPage(new SettingsViewModel(manager, AppActivityLog.Log), () =>
                 Navigation.SelectedItem = Navigation.MenuItems[(int)ShellSection.Diagnostics]);
         }

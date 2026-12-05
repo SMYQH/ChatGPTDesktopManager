@@ -4,10 +4,13 @@ $fixture = Join-Path ([IO.Path]::GetTempPath()) "desktop-manager-release-test-$(
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $caseCount = 0
 
-function Assert-Guard([bool] $expected, [string] $artifact = '', [string] $message = '', [string] $repoRoot = $fixture) {
+function Assert-Guard([bool] $expected, [string] $artifact = '', [string] $message = '',
+    [string] $repoRoot = $fixture, [bool] $archiveOnly = $false) {
     $actual = $true
+    $parameters = @{ RepoRoot = $repoRoot; ArtifactPath = $artifact }
+    if ($archiveOnly) { $parameters.ArchiveOnly = $true }
     try {
-        & $guard -RepoRoot $repoRoot -ArtifactPath $artifact
+        & $guard @parameters
     } catch {
         $actual = $false
         if ($message -and $_.Exception.Message -notlike "*$message*") {
@@ -76,6 +79,14 @@ try {
     $candidate = Join-Path $fixture 'legacy-source-candidate.zip'
     New-NestedArchive $candidate 'project-source.zip' 'project/BaK/example.txt'
     Assert-Guard $false $candidate 'project-source.zip'
+
+    $export = Join-Path $fixture 'source-export'
+    New-Item -ItemType Directory -Path $export | Out-Null
+    Copy-Item -LiteralPath (Join-Path $fixture 'LICENSE'), (Join-Path $fixture '.gitignore') -Destination $export
+    Assert-Guard $true (Join-Path $fixture 'valid-candidate.zip') '' $export $true
+    Assert-Guard $false $candidate 'project-source.zip' $export $true
+    Assert-Guard $false '' 'Archive-only verification requires an artifact.' $export $true
+    Assert-Guard $false '' 'Release verification requires the root of a Git checkout.' $export
 
     $candidate = Join-Path $fixture 'legacy-package-candidate.zip'
     New-NestedArchive $candidate 'project-x64.msix' 'Assets/bak/example.txt'

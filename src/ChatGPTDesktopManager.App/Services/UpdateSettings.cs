@@ -1,38 +1,23 @@
-using System.Runtime.InteropServices;
 using ChatGPTDesktopManager.Application.Updates;
 using ChatGPTDesktopManager.Windows.Packages;
-using Windows.ApplicationModel;
 
 namespace ChatGPTDesktopManager.App.Services;
 
 internal static class UpdateSettings
 {
-    public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ChatGPTDesktopManager");
+    public static string DataDirectory => ManagerDeployment.DataDirectory;
 
     public static LocalDownloadSettings Store { get; } = new(DataDirectory);
 
-    public static bool CanSchedule()
-    {
-        try
-        {
-            var package = Package.Current;
-            return package.Id.Name == "ChatGPTDesktopManager" && !package.IsDevelopmentMode
-                && package.SignatureKind != PackageSignatureKind.None;
-        }
-        catch (Exception error) when (error is COMException or InvalidOperationException)
-        {
-            return false;
-        }
-    }
+    public static bool CanSchedule() => ManagerDeployment.InstalledExecutable is not null;
 
     public static Task SaveModeAsync(ChatGptUpdateMode mode, CancellationToken cancellationToken) => Task.Run(async () =>
     {
-        if (mode != ChatGptUpdateMode.Manual && !CanSchedule())
-            throw new InvalidOperationException("A signed manager installation is required for scheduled updates.");
+        if (ManagerDeployment.InstalledExecutable is not { } executable)
+            throw new InvalidOperationException("Install the manager with Setup.exe to use scheduled updates.");
 
         using var operation = Store.AcquirePackageOperation();
-        var schedule = new DailyChatGptSchedule();
+        var schedule = new DailyChatGptSchedule(executable);
         var previous = await Store.ReadAsync(cancellationToken).ConfigureAwait(false);
         await schedule.ApplyAsync(mode, cancellationToken).ConfigureAwait(false);
         try

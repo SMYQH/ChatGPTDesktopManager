@@ -11,24 +11,25 @@ public sealed class GitHubManagerReleaseCatalogTests
     private const string Tag = "v0.2.3.4";
 
     [Theory]
-    [InlineData(Architecture.X64, "x64", "uploaded", 1024, true, true)]
-    [InlineData(Architecture.Arm64, "arm64", "uploaded", 1024, true, true)]
-    [InlineData(Architecture.Arm64, "x64", "uploaded", 1024, true, false)]
+    [InlineData(Architecture.X64, "Setup.exe", "uploaded", 1024, true, true)]
+    [InlineData(Architecture.Arm64, "Setup.exe", "uploaded", 1024, true, true)]
+    [InlineData(Architecture.X86, "Setup.exe", "uploaded", 1024, true, false)]
+    [InlineData(Architecture.X64, "protable.zip", "uploaded", 1024, true, false)]
+    [InlineData(Architecture.Arm64, "ChatGPTDesktopManager.App_0.2.3.4_arm64.msix", "uploaded", 1024, true, false)]
     [InlineData(Architecture.X64, null, "uploaded", 1024, true, false)]
-    [InlineData(Architecture.X64, "x64", "starter", 1024, true, false)]
-    [InlineData(Architecture.X64, "x64", "uploaded", 0, true, false)]
-    [InlineData(Architecture.X64, "x64", "uploaded", 1024, false, false)]
-    public async Task Offers_only_a_matching_uploaded_manager_package(Architecture architecture,
-        string? assetArchitecture, string state, long size, bool correctUrl, bool expected)
+    [InlineData(Architecture.X64, "Setup.exe", "starter", 1024, true, false)]
+    [InlineData(Architecture.X64, "Setup.exe", "uploaded", 0, true, false)]
+    [InlineData(Architecture.X64, "Setup.exe", "uploaded", 1024, false, false)]
+    public async Task Offers_only_the_uploaded_manager_installer_on_supported_architectures(Architecture architecture,
+        string? name, string state, long size, bool correctUrl, bool expected)
     {
-        var name = $"ChatGPTDesktopManager.App_0.2.3.4_{assetArchitecture}.msix";
         var release = JsonSerializer.Serialize(new
         {
             tag_name = Tag,
             draft = false,
             prerelease = false,
             html_url = ReleaseRoot + "tag/" + Tag,
-            assets = assetArchitecture is null ? [] : new[]
+            assets = name is null ? [] : new[]
             {
                 new
                 {
@@ -60,22 +61,21 @@ public sealed class GitHubManagerReleaseCatalogTests
     }
 
     [Theory]
-    [InlineData(Architecture.X64, "x64", 'a')]
-    [InlineData(Architecture.Arm64, "arm64", 'b')]
-    public async Task Reports_the_filename_and_digest_from_the_same_native_asset(Architecture architecture,
-        string architectureLabel, char digestDigit)
+    [InlineData(Architecture.X64)]
+    [InlineData(Architecture.Arm64)]
+    public async Task Reports_the_installer_digest_instead_of_the_portable_zip_digest(Architecture architecture)
     {
         var release = MakeRelease(
-            MakeAsset("x64", "sha256:" + new string('a', 64)),
-            MakeAsset("arm64", "sha256:" + new string('b', 64)));
+            MakeAsset("protable.zip", "sha256:" + new string('a', 64)),
+            MakeAsset("Setup.exe", "sha256:" + new string('b', 64)));
         using var http = new HttpClient(new ReleaseHandler(HttpStatusCode.OK, release));
         var catalog = new GitHubManagerReleaseCatalog(http, architecture);
 
         var result = await catalog.CheckAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
-        Assert.Equal($"ChatGPTDesktopManager.App_0.2.3.4_{architectureLabel}.msix", result.PackageFileName);
-        Assert.Equal(new string(digestDigit, 64), result.PackageSha256);
+        Assert.Equal("Setup.exe", result.PackageFileName);
+        Assert.Equal(new string('b', 64), result.PackageSha256);
     }
 
     [Theory]
@@ -85,13 +85,13 @@ public sealed class GitHubManagerReleaseCatalogTests
     [InlineData(1234)]
     public async Task Offers_the_manual_release_without_an_invalid_digest(object? digest)
     {
-        using var http = new HttpClient(new ReleaseHandler(HttpStatusCode.OK, MakeRelease(MakeAsset("x64", digest))));
+        using var http = new HttpClient(new ReleaseHandler(HttpStatusCode.OK, MakeRelease(MakeAsset("Setup.exe", digest))));
         var catalog = new GitHubManagerReleaseCatalog(http, Architecture.X64);
 
         var result = await catalog.CheckAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
-        Assert.Equal("ChatGPTDesktopManager.App_0.2.3.4_x64.msix", result.PackageFileName);
+        Assert.Equal("Setup.exe", result.PackageFileName);
         Assert.Null(result.PackageSha256);
     }
 
@@ -104,9 +104,8 @@ public sealed class GitHubManagerReleaseCatalogTests
         assets
     });
 
-    private static object MakeAsset(string architecture, object? digest)
+    private static object MakeAsset(string name, object? digest)
     {
-        var name = $"ChatGPTDesktopManager.App_0.2.3.4_{architecture}.msix";
         return new { name, state = "uploaded", size = 1024, browser_download_url = ReleaseRoot + "download/" + Tag + "/" + name, digest };
     }
 

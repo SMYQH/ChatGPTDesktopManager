@@ -1,44 +1,46 @@
 # Releasing
 
-Build and test for Windows x64 and ARM64. Use Windows 10 build 19044 or newer where the installed .NET and Windows App SDK versions are supported. Confirm packaged launch, update and removal, elevation, localization, and renderer compatibility independently on both architectures. CI pins actions by full commit and gives the job read-only source access.
+The unsigned Windows installer is `Setup.exe`. The installer selects the native x64 or ARM64 payload, installs in Program Files with administrator consent and adds a Start shortcut and an uninstall entry. The manager runs with ordinary user privileges and stores installed-mode data under `%LOCALAPPDATA%\ChatGPTDesktopManager`.
 
-The local candidate contains unsigned MSIX builds. Record the architecture, version, minimum Windows build, SHA-256 and signing status for each distributable. Before pushing the release branch, run `scripts/Verify-PublicRelease.ps1` from a full checkout of the release commit. The guard checks the Git index and commit history for `bak/` paths, including files later removed. Run it on every candidate archive as well. Publish corresponding source, build instructions, the AGPL-3.0 text and third-party notices with any binary. Preserve the license terms for the source and provide source access for modified versions as required by AGPL-3.0. Keep the legacy project directory `bak/` local.
+`protable.zip` is for testing. Its `x64` and `arm64` folders contain the same self-contained payloads as the installer. Extract the ZIP to a writable directory and run `ChatGPTDesktopManager.App.exe` from the matching architecture folder. Settings, themes and logs go into `test-data` beside the executable. Use the installed manager to test registered links, notifications, scheduling and operations that require elevation. Both formats declare Windows build 19044 as their minimum.
 
-The release guard also checks embedded ZIP and Windows package archives. It rejects archives it cannot inspect and reports the affected entry. The scan permits four nested levels and up to 1 GiB of extracted archive data per input.
+## Build and inspect
 
-Check the `Licenses` directory in both MSIX files for the project's AGPL-3.0 license, third-party notice index, and bundled license files. Confirm the selected dependency versions match that index. The candidate ZIP also provides the notice files beside the packages.
+Use the .NET SDK from `global.json`, PowerShell 7, and Inno Setup 7.1.0.
 
-The MSIX Publisher must match the production signing identity. The signing decision record compares channel eligibility, cost, key custody, and SmartScreen behavior. [Windows release signing](decisions/0004-release-signing.md)
+```powershell
+./scripts/Build-WindowsDelivery.ps1 -InnoCompiler 'C:/path/to/ISCC.exe'
+```
 
-Production signing, certificate cost, GitHub release publication and channel activation require separate owner approval. There is no release workflow in the repository.
+The script publishes the self-contained .NET and Windows App SDK payloads, compiles the bilingual installer and writes `Setup.exe`, `protable.zip` and `SHA256SUMS.txt` under `artifacts/windows-<version>`. Set `-OutputDirectory` to a new directory when building the same version again. Check both hashes against the manifest. Check each payload's `Licenses` directory for the AGPL-3.0 text, bundled licenses and third-party notices.
+
+Create the corresponding source ZIP from the release commit with `git archive`. The delivery command also works from that ZIP after extraction and verifies the portable archive it produces.
+
+Run `scripts/Verify-PublicRelease.ps1` from a full checkout of the release commit, with the source and portable ZIPs passed to `-ArtifactPath`. It checks the Git index and history for `bak/`, including files later removed. It inspects supported nested archives up to four levels and 1 GiB per input. Verify the Setup payload against the guarded payloads used to build the ZIP. Keep both original projects local under `bak/`.
 
 ## Native acceptance before binary release
 
-Use disposable Windows installations on x64 and native ARM64. Record the Windows build, processor architecture, manager commit and MSIX version, ChatGPT package version, and observed result for each check. Run the packaged checks using the intended release identity and a signed test package trusted by the test machine.
+The x64 portable build opens in a normal session on Windows 10 IoT Enterprise LTSC 2021 build 19044. This verifies the unpackaged WinUI startup and localized shell. The installer, registered Windows integrations, native ARM64 and end-to-end changes to ChatGPT still require interactive checks. The previous engineering package registration failure is recorded in the platform decision. [Local deployment evidence](decisions/0001-platform-target-and-packaging.md#evidence-and-open-checks)
+
+For installed acceptance, use a Windows account and ChatGPT profile reserved for the tests on each architecture. A spare machine or an architecture-matched VM can provide isolation. Start `Setup.exe` with administrator consent. Run the manager from Start in the ordinary user session. Record the Windows build, architecture, manager commit and version, ChatGPT version, candidate SHA-256 and results. Save the initial system policy and app state before a test changes them, then restore and verify them during cleanup.
 
 | Check | Passing evidence |
 | --- | --- |
-| Packaged launch and links | A standard user opens the manager from Start and Settings shows the installed version. A valid `dreamskin://apply?version=ver_test123` link reaches Community Themes on cold and warm launch. Extra query parameters are rejected. With online imports disabled, the page explains availability. |
-| Manager upgrade and removal | A higher version in the same package family upgrades in place. The theme library and update preferences survive the upgrade. Windows removes the manager and its protocol registration when the user uninstalls it. |
-| ChatGPT install and removal | The verified official package installs or upgrades in the test account. Cancelling UAC leaves deployment incomplete. The default removal request preserves app data where Windows supports it and leaves the package installed if preservation is unavailable. A separate cleanup confirmation permits removal. Full app-data preservation for a standard ChatGPT MSIX remains open. [Windows removal options](https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.removaloptions) |
-| Scheduled updates | Windows registers and runs the daily task for the signed-in user. The update notification arrives, and clicking it opens Updates. Disabling the schedule removes the task. |
-| In-app update policy | Declining UAC leaves the policy unchanged. After consent, restart ChatGPT and check for its Managed indicator. Restore the original policy and confirm the previous state after another restart. |
-| Wallpaper and recovery | In the existing test profile, verify visible wallpaper and normal interaction when the renderer supports themes, or a disabled theme session when it does not. Restore the official appearance and verify normal launch and debugger closure. |
-| Accessibility and clipboard | Narrator announces navigation, controls, progress and errors in English and Simplified Chinese. Keyboard navigation reaches the same controls. Copy Diagnostics and verify the sanitized report pastes into another app. |
+| Portable launch | A standard user launches the matching executable from a writable folder and sees the expected version in Settings. Test data stays under `test-data`. |
+| Installed launch and links | A standard user opens the manager from Start. In Settings, the displayed version matches the installer. A valid `dreamskin://apply?version=ver_test123` reaches Appearance on cold and warm launch where the manager owns the protocol registration. Extra query parameters are rejected. Appearance shows the availability message while community imports are disabled. |
+| Manager upgrade and removal | Close the manager and run a higher-version `Setup.exe` with the same installer identifier. Version, themes and update preferences match expectations after upgrade. Removal deletes the manager, its Start shortcut, its owned protocol registration and its scheduled tasks. The manager's per-user data remains available for reinstall. |
+| ChatGPT install and removal | The manager verifies and installs or upgrades the official package for the test account. If elevation is required, test cancellation, same-account consent and rejection of alternate credentials. The default removal keeps app data where Windows supports it and leaves the app installed if Windows cannot preserve its data. A separate confirmation authorizes cleanup. [Windows removal options](https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.removaloptions) |
+| Scheduled updates | Windows registers and runs the daily task for the signed-in user. The notification arrives and opens Updates when clicked. Disabling the schedule removes the task. |
+| In-app update policy | Declining UAC leaves the policy untouched. After consent, restart ChatGPT and confirm its Managed indicator. Restore the original policy, restart again and confirm the previous state. |
+| Wallpaper and recovery | In the existing test profile, verify the wallpaper and normal app interaction on a compatible renderer. Confirm the unavailable state on an incompatible renderer. Restore the official appearance and confirm normal launch and debugger closure. |
+| Accessibility and clipboard | Narrator announces navigation, controls, progress and errors in English and Simplified Chinese. Keyboard navigation reaches the same controls. A copied Diagnostics report pastes into another app and contains sanitized information. |
 
-Run the hosted x64 and ARM64 CI jobs on the approved release commit. Record the workflow run and results for both architectures with the candidate's checksums.
+Run the hosted x64 and ARM64 CI jobs on the approved release commit. Record both results alongside the candidate checksums. The hosted matrix covers native automated checks. Run the interactive checklist in a Windows desktop session.
 
 ## GitHub release assets
 
-For an approved GitHub release, use a stable tag `v<version>` with all four MSIX version components. Attach the signed packages as `ChatGPTDesktopManager.App_<version>_x64.msix` and `ChatGPTDesktopManager.App_<version>_arm64.msix`. Include SHA-256 checksums and the corresponding source. Settings uses the uploaded asset for the native Windows architecture to decide whether to offer the release page. Signature and checksum verification occur during the manual upgrade. [GitHub release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
+Release only after owner approval. Use a stable tag `v<version>` with all four version components. Provide the corresponding AGPL-3.0 source, build instructions, license and notices with any binary. For an approved binary release, upload the exact file `Setup.exe` and its SHA-256. Keep `protable.zip` in the test artifacts. Check Settings against the uploaded installer after publication. A source-only release leaves the installer offer unavailable. [GitHub release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
 
-## Upgrading an installed manager
-
-1. Open **Settings** in the manager and check for a release. Open the release page and choose the MSIX filename shown in Settings. Verify its Windows signature and compare its SHA-256 with the published checksum. Settings also displays the asset's SHA-256 when GitHub provides it.
-2. If in-app themes are active, use **Restore official appearance** and finish the ChatGPT restart before closing the manager.
-3. Install the newer manager package in place. Windows requires the same package name and publisher as the existing installation, with a higher version. Use the same distribution channel to keep the package identity and trust consistent.
-4. Open the manager and confirm the version in **Settings**. Check download preferences, update scheduling, and the theme library after the first upgrade on each supported architecture. The manager upgrade and ChatGPT package update are separate operations.
-
-- [Microsoft MSIX signing guide](https://learn.microsoft.com/windows/msix/package/sign-msix-package-guide)
-- [MSIX update constraints](https://learn.microsoft.com/windows/msix/app-package-updates)
+- [Unsigned distribution decision](decisions/0004-release-signing.md)
+- [Windows App SDK self-contained deployment](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)
 - [GNU AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html)
