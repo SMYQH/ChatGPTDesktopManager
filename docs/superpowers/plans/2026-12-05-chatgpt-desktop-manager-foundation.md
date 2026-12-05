@@ -137,6 +137,10 @@ dotnet build src/ChatGPTDesktopManager.sln
 
 The status text in Install, Updates, Appearance, Community themes and Settings emits a polite UI Automation live-region event when the visible text changes. An external observer verified the Install progress, signature error and size error. The Narrator walkthrough remains open. [Microsoft live-region guidance](https://learn.microsoft.com/en-us/accessibility-tools-docs/items/uwpxaml/text_livesetting)
 
+The Install and Updates action buttons stack below 640 effective pixels. At 360 effective pixels, the previous horizontal row clipped the English Cancel button. Separate unpackaged x64 WinUI fixtures checked native navigation names and representative page labels in English and Simplified Chinese. Both checked button bounds after resizing from 1000 to 540 to 360 and back to 1000 effective pixels. The fixtures provided a package version and used isolated policy and community settings. [WinUI adaptive layout](https://learn.microsoft.com/en-us/windows/apps/develop/ui/layouts-with-xaml)
+
+MakePri verified the text of all 179 app resource keys per language in both 0.1.0.32 MSIX builds. Both resource indexes mark English as the fallback. Source checks also verified all 40 XAML `x:Uid` references and the format argument indices shared by both languages. [WinUI string resources](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/mrtcore/localize-strings)
+
 The primary process subscribes to redirected activations before registering its instance key. It dispatches queued requests when the window is ready. An isolated x64 WinUI probe redirected a launch before WinUI started and verified delivery once the first window opened. It also confirmed that a second launch restores the existing minimized window or leaves the existing maximized window maximized. Packaged URI and notification activation still need separate checks. [Windows App SDK app instancing](https://learn.microsoft.com/windows/apps/windows-app-sdk/applifecycle/applifecycle-instancing)
 
 ## Diagnostics verification
