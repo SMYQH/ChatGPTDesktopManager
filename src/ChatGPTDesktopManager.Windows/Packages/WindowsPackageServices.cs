@@ -12,7 +12,8 @@ public sealed class WindowsPackageServices
     private readonly WindowsChatGptPackageInstaller _installer;
     private readonly OpenAiReleaseCatalog _catalog = new();
 
-    public WindowsPackageServices() => _installer = new WindowsChatGptPackageInstaller(_verifier);
+    public WindowsPackageServices(Func<string, PackageRelease, CancellationToken, Task<PackageOperationStatus>>? requestElevation = null) =>
+        _installer = new WindowsChatGptPackageInstaller(_verifier, requestElevation);
 
     public UninstallChatGpt CreateUninstall() => new(_installer);
 
@@ -41,7 +42,7 @@ public sealed class WindowsPackageServices
         return new ChatGptUpdateCoordinator(architecture, _catalog, _installer, downloader, _verifier, _installer, cacheDirectory);
     }
 
-    private static PackageArchitecture? ReadArchitecture() => RuntimeInformation.OSArchitecture switch
+    internal static PackageArchitecture? ReadArchitecture() => RuntimeInformation.OSArchitecture switch
     {
         Architecture.X64 => PackageArchitecture.X64,
         Architecture.Arm64 => PackageArchitecture.Arm64,

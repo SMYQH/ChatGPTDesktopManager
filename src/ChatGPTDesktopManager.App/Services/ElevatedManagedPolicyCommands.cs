@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using ChatGPTDesktopManager.Application.Policy;
 using ChatGPTDesktopManager.Windows.Policy;
-using Windows.ApplicationModel;
 
 namespace ChatGPTDesktopManager.App.Services;
 
@@ -18,23 +17,8 @@ internal sealed class ElevatedManagedPolicyCommands : IManagedPolicyCommands
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var package = Package.Current;
-                if (package.IsDevelopmentMode || package.SignatureKind == PackageSignatureKind.None
-                    || package.Id.Name != "ChatGPTDesktopManager")
+                if (InstalledManagerElevation.CreateRequest() is not { } info)
                     return ManagedPolicyOutcome.AccessDenied;
-
-                var folder = package.InstalledLocation.Path;
-                var executable = Path.Combine(folder, "ChatGPTDesktopManager.App.exe");
-                if (!string.Equals(Environment.ProcessPath, executable, StringComparison.OrdinalIgnoreCase))
-                    return ManagedPolicyOutcome.AccessDenied;
-
-                var info = new ProcessStartInfo(executable)
-                {
-                    UseShellExecute = true,
-                    WorkingDirectory = folder,
-                    Verb = "runas",
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
                 info.ArgumentList.Add("--manage-update-policy");
                 info.ArgumentList.Add(operation == ManagedPolicyOperation.Disable ? "disable" : "restore");
 

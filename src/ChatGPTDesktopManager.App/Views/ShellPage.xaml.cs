@@ -128,7 +128,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         {
             if (_installViewModel is null)
             {
-                var services = new WindowsPackageServices();
+                var services = new WindowsPackageServices(ElevatedChatGptInstall.RequestAsync);
                 var store = UpdateSettings.Store;
                 _installViewModel = new InstallViewModel(async token =>
                 {

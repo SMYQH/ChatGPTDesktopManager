@@ -6,9 +6,11 @@ using Windows.Management.Deployment;
 
 namespace ChatGPTDesktopManager.Windows.Packages;
 
-public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier) :
+public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier,
+    Func<string, PackageRelease, CancellationToken, Task<PackageOperationStatus>>? requestElevation = null) :
     IChatGptPackageInstaller, IChatGptInstallation
 {
+    private const int ElevationRequired = unchecked((int)0x800702E4);
     private readonly SemaphoreSlim _deployment = new(1, 1);
 
     public Task<Version?> GetInstalledVersionAsync(CancellationToken cancellationToken) =>
@@ -37,15 +39,41 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier) :
         token.ThrowIfCancellationRequested();
 
         var packageUri = new UriBuilder { Scheme = Uri.UriSchemeFile, Host = "", Path = path }.Uri;
-        var deployment = await manager.AddPackageAsync(packageUri, null, DeploymentOptions.None).AsTask(token)
-            .ConfigureAwait(false);
-        var code = ConvertDeploymentError(deployment.ExtendedErrorCode?.HResult ?? 0);
-        if (code != PackageOperationStatus.Completed)
-            return code;
+        var status = await DeployAsync(async deploymentToken =>
+        {
+            var result = await manager.AddPackageAsync(packageUri, null, DeploymentOptions.None).AsTask(deploymentToken)
+                .ConfigureAwait(false);
+            return result.ExtendedErrorCode?.HResult ?? 0;
+        }, requestElevation is null ? null : retryToken => requestElevation(path, release, retryToken),
+            token).ConfigureAwait(false);
+        if (status is not (PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent))
+            return status;
 
-        return FindInstalled(manager) is { } current && GetVersion(current) == release.Version
-            ? PackageOperationStatus.Completed : PackageOperationStatus.Failed;
+        var installedVersion = FindInstalled(manager) is { } current ? GetVersion(current) : null;
+        if (installedVersion is null || installedVersion < release.Version)
+            return PackageOperationStatus.Failed;
+        return installedVersion > release.Version ? PackageOperationStatus.AlreadyCurrent : status;
     }, cancellationToken);
+
+    internal static async Task<PackageOperationStatus> DeployAsync(Func<CancellationToken, Task<int>> deploy,
+        Func<CancellationToken, Task<PackageOperationStatus>>? elevate, CancellationToken cancellationToken)
+    {
+        int result;
+        try
+        {
+            result = await deploy(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error.HResult == ElevationRequired)
+        {
+            result = ElevationRequired;
+        }
+
+        if (result != ElevationRequired || elevate is null)
+            return ConvertDeploymentError(result);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return await elevate(cancellationToken).ConfigureAwait(false);
+    }
 
     public Task<PackageOperationStatus> UninstallAsync(bool removeAppData, CancellationToken cancellationToken) =>
         RunAsync(async (manager, token) =>
@@ -109,7 +137,7 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier) :
     private static PackageOperationStatus ConvertDeploymentError(int code) => code switch
     {
         0 => PackageOperationStatus.Completed,
-        unchecked((int)0x80070005) or unchecked((int)0x800702E4) => PackageOperationStatus.AccessDenied,
+        unchecked((int)0x80070005) or ElevationRequired => PackageOperationStatus.AccessDenied,
         unchecked((int)0x800704C7) or unchecked((int)0x80073CF8) => PackageOperationStatus.Cancelled,
         unchecked((int)0x80073D02) => PackageOperationStatus.Busy,
         _ when WindowsPackageDiskSpace.IsDiskFull(code) => PackageOperationStatus.InsufficientSpace,

@@ -1,3 +1,5 @@
+using ChatGPTDesktopManager.App.Services;
+using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Application.Policy;
 using ChatGPTDesktopManager.Windows.Policy;
 using Microsoft.UI.Dispatching;
@@ -17,6 +19,11 @@ internal static class Program
         }
 
         WinRT.ComWrappersSupport.InitializeComWrappers();
+        if (args is [ElevatedChatGptInstall.Command, ..])
+            return args is [_, var user, var path, var version, var size, var digest]
+                ? (int)ElevatedChatGptInstall.ExecuteAsync(user, path, version, size, digest).GetAwaiter().GetResult()
+                : (int)PackageOperationStatus.InvalidPackage;
+
         if (args is ["--scheduled-chatgpt-update"])
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(40));

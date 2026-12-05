@@ -174,6 +174,30 @@ public sealed class InstallViewModelTests
         Assert.False(model.IsInstalled);
     }
 
+    [Fact]
+    public async Task Declined_elevation_keeps_the_installed_version_and_the_manual_install_offer()
+    {
+        var installed = new Version(26, 12, 4, 0);
+        var packages = new PackageWorkflow(false)
+        {
+            InstalledVersion = installed,
+            WaitForFirstDownloadCancellation = false,
+            DeploymentResult = PackageOperationStatus.Cancelled
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, packages, "cache");
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator),
+            () => new MemoryStream(), new UninstallChatGpt(packages));
+        await model.CheckCommand.ExecuteAsync(null);
+
+        await model.InstallCommand.ExecuteAsync(null);
+
+        Assert.Equal("PackageCancelled", model.StatusKey);
+        Assert.Equal(installed.ToString(), model.Installed);
+        Assert.False(model.IsDownloadPaused);
+        Assert.True(model.InstallCommand.CanExecute(null));
+    }
+
     [Theory]
     [InlineData(true, "InstallPaused")]
     [InlineData(false, "PackageCancelled")]
@@ -236,6 +260,7 @@ public sealed class InstallViewModelTests
         public Exception? DownloadError { get; init; }
         public PackageVerificationFailure VerificationFailure { get; init; } = PackageVerificationFailure.None;
         public Exception? DeploymentError { get; init; }
+        public PackageOperationStatus? DeploymentResult { get; init; }
 
         public async Task DownloadAsync(PackageRelease release, string path, IProgress<DownloadProgress> progress,
             CancellationToken cancellationToken)
@@ -267,6 +292,8 @@ public sealed class InstallViewModelTests
         {
             if (DeploymentError is { } error)
                 return Task.FromException<PackageOperationStatus>(error);
+            if (DeploymentResult is { } result)
+                return Task.FromResult(result);
             if (InstalledOnDeployment is { } newer)
             {
                 InstalledVersion = newer;
