@@ -14,7 +14,7 @@ The download cache keeps the current resumable transfer per architecture. It rem
 
 ## Build
 
-Use the .NET 10 SDK on Windows. Build and test from the repository root.
+Use the .NET 10 SDK on Windows. Clone or extract the source into a short path such as `C:\src\ChatGPTDesktopManager`. Deep paths can cause WinUI error `WMC1006` for the intermediate app assembly. Build and test from the source root. [Windows path length limits](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation)
 
 ```powershell
 dotnet build src/ChatGPTDesktopManager.sln -p:Platform=x64

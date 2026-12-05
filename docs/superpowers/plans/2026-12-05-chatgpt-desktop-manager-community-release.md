@@ -136,6 +136,8 @@ Actionlint 1.7.12 accepted the workflow. Local runs of its PowerShell commands p
 
 The unsigned x64 and ARM64 MSIX builds carry the project's AGPL-3.0 license and the third-party license files and notices. Archive verification matched all 12 files to the corresponding source files. The WinUI and Runtime component references preserve the runtime framework declaration, supported languages, and app extensions. The unpackaged x64 WinUI fixture passed the uninstall and download cache checks with the component references.
 
+The 0.1.0.28 candidate's corresponding source archive was restored from NuGet.org into an empty package cache outside the checkout. A deep extraction path triggered WinUI error `WMC1006`. The same source and dependencies built from a shorter path. All 213 x64 tests passed, and both unsigned MSIX builds passed the release guard. The rebuilt package manifests and file inventories matched the candidate. The bundled AGPL text differed only in line endings, and the other notice files matched byte for byte. The rebuilt MSIX hashes differed from the candidate hashes. Native ARM64 execution and signed installation remain open. [Windows path length limits](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation)
+
 ## 阶段验收
 
 - 社区包从固定来源下载，并经哈希与本地新 schema 导入器双重校验；不兼容旧主题包格式。
