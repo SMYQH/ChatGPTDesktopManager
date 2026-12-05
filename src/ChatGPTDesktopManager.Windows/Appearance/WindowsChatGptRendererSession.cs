@@ -203,13 +203,15 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             return theme.Manifest.Css;
 
         var mime = wallpaper.EndsWith(".png", StringComparison.Ordinal) ? "image/png" : "image/jpeg";
-        var data = Convert.ToBase64String(theme.WallpaperBytes.Span);
-        return $$"""
+        var prefix = $$"""
             {{theme.Manifest.Css}}
             {{LoopbackCdpConnection.MainSurfaceSelector}} {
                 --desktop-manager-wallpaper-tint: color-mix(in srgb, var(--color-token-main-surface-primary, Canvas) 78%, transparent);
                 background-image: linear-gradient(var(--desktop-manager-wallpaper-tint), var(--desktop-manager-wallpaper-tint)),
-                    url("data:{{mime}};base64,{{data}}") !important;
+                    url("data:{{mime}};base64,
+            """;
+        const string suffix = $$"""
+            ") !important;
                 background-position: center;
                 background-repeat: no-repeat;
                 background-size: cover;
@@ -218,6 +220,19 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 background-color: transparent;
             }
             """;
+
+        var wallpaperBytes = theme.WallpaperBytes;
+        var encodedLength = checked(4 * ((wallpaperBytes.Length + 2) / 3));
+        return string.Create(checked(prefix.Length + encodedLength + suffix.Length),
+            (prefix, wallpaperBytes, encodedLength), static (buffer, state) =>
+        {
+            state.prefix.AsSpan().CopyTo(buffer);
+            var tail = buffer[state.prefix.Length..];
+            if (!Convert.TryToBase64Chars(state.wallpaperBytes.Span, tail[..state.encodedLength], out var written)
+                || written != state.encodedLength)
+                throw new InvalidOperationException("Unable to encode the wallpaper.");
+            suffix.AsSpan().CopyTo(tail[written..]);
+        });
     }
 
     private static string? FindOfficialExecutable()
