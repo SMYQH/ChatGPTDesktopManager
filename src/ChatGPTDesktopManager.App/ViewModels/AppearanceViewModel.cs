@@ -11,7 +11,9 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
 {
     private IReadOnlyList<ThemeManifest> _themes = [];
     private ThemeManifest? _selected;
-    private string _statusKey = "ThemeEmpty";
+    private string? _libraryStatusKey = "ThemeEmpty";
+    private string? _sessionStatusKey =
+        session?.PortStatus == CdpPortStatus.ClosureUnconfirmed ? "ThemeRestorePending" : null;
     private bool _busy;
     private CancellationTokenSource? _operation;
 
@@ -27,10 +29,16 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         set => SetProperty(ref _selected, value);
     }
 
-    public string StatusKey
+    public string? LibraryStatusKey
     {
-        get => _statusKey;
-        private set => SetProperty(ref _statusKey, value);
+        get => _libraryStatusKey;
+        private set => SetProperty(ref _libraryStatusKey, value);
+    }
+
+    public string? SessionStatusKey
+    {
+        get => _sessionStatusKey;
+        private set => SetProperty(ref _sessionStatusKey, value);
     }
 
     public bool IsBusy
@@ -56,7 +64,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         if (PortStatus == CdpPortStatus.Closed)
             return;
 
-        StatusKey = "ThemeConnectionLost";
+        SessionStatusKey = "ThemeConnectionLost";
         OnPropertyChanged(nameof(PortStatus));
         OnPropertyChanged(nameof(SessionState));
     }
@@ -133,8 +141,8 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             {
                 var result = await action(session, token);
                 outcome = result.Outcome;
-                StatusKey = result.StatusKey;
-            });
+                SessionStatusKey = result.StatusKey;
+            }, sessionOperation: true);
         }
         finally
         {
@@ -144,7 +152,8 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         await AppActivityLog.RecordAsync(diagnostics, "appearance", $"{operation}-{outcome}");
     }
 
-    private async Task RunOperationAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken = default)
+    private async Task RunOperationAsync(Func<CancellationToken, Task> action,
+        CancellationToken cancellationToken = default, bool sessionOperation = false)
     {
         if (IsBusy)
             return;
@@ -152,7 +161,10 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _operation = operation;
         IsBusy = true;
-        StatusKey = "ThemeWorking";
+        if (sessionOperation)
+            SessionStatusKey = "ThemeWorking";
+        else
+            LibraryStatusKey = "ThemeWorking";
         OnPropertyChanged(nameof(CanCancel));
         try
         {
@@ -161,8 +173,11 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         }
         catch (OperationCanceledException) when (operation.IsCancellationRequested)
         {
-            StatusKey = PortStatus == CdpPortStatus.Closed
-                ? "ThemeOperationCancelled" : "ThemeOperationCancelledWithDebugger";
+            if (sessionOperation)
+                SessionStatusKey = PortStatus == CdpPortStatus.Closed
+                    ? "ThemeOperationCancelled" : "ThemeOperationCancelledWithDebugger";
+            else
+                LibraryStatusKey = "ThemeOperationCancelled";
             cancellationToken.ThrowIfCancellationRequested();
         }
         finally
@@ -178,11 +193,11 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         try
         {
             await LoadThemesAsync(Selected?.Id, token);
-            StatusKey = Themes.Count == 0 ? "ThemeEmpty" : "ThemeReady";
+            LibraryStatusKey = Themes.Count == 0 ? "ThemeEmpty" : null;
         }
         catch (Exception error) when (IsFileError(error))
         {
-            StatusKey = "ThemeReadFailed";
+            LibraryStatusKey = "ThemeReadFailed";
         }
     }, cancellationToken);
 
@@ -196,11 +211,11 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             _operation = null;
             OnPropertyChanged(nameof(CanCancel));
             await LoadThemesAsync(theme.Id, CancellationToken.None);
-            StatusKey = "ThemeImported";
+            LibraryStatusKey = "ThemeImported";
         }
         catch (Exception error) when (IsFileError(error))
         {
-            StatusKey = "ThemeInvalid";
+            LibraryStatusKey = "ThemeInvalid";
         }
     }, cancellationToken);
 
@@ -212,7 +227,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         {
             var theme = await import(cancellationToken);
             await LoadThemesAsync(theme.Manifest.Id, CancellationToken.None);
-            StatusKey = "ThemeImported";
+            LibraryStatusKey = "ThemeImported";
         }
         finally
         {

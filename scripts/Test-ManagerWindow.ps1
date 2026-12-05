@@ -335,6 +335,14 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     $theme.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemePreviewLabel) 'the wallpaper preview'
     Save-WindowScreenshot '14-wallpaper-preview'
+    Set-CaptureWindowSize 560
+    Save-WindowScreenshot '14a-narrow-wallpaper-preview'
+    $preview = Wait-WindowElement $window (New-LocalizedNameCondition ThemePreviewLabel) 'the narrow wallpaper preview'
+    $enable = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeStart.Content') 'the narrow in-app theme action'
+    if ($enable.Current.BoundingRectangle.Top -lt $preview.Current.BoundingRectangle.Bottom) {
+        throw 'The narrow wallpaper preview must appear before the in-app theme action.'
+    }
+    Set-CaptureWindowSize 1440
 
     Confirm-WallpaperDebuggerConsent '15-debugger-consent'
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeStarted) 'a verified ChatGPT renderer' 20
@@ -384,6 +392,16 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     }
     finally {
         Save-WindowScreenshot '18a-theme-unreadable'
+    }
+
+    Invoke-LocalizedButton 'ThemeRefreshLibrary.Content'
+    try {
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeEmpty) 'the refreshed empty library'
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeReadFailed) 'the retained theme error'
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeRestore.Content') 'the recovery action'
+    }
+    finally {
+        Save-WindowScreenshot '18b-theme-recovery-after-refresh'
     }
 
     Get-OfficialChatGptProcess | Stop-Process -ErrorAction SilentlyContinue

@@ -89,13 +89,12 @@
   <data name="PolicyOutcomeFailed" xml:space="preserve"><value>Could not change the local policy.</value></data>
   <data name="ThemeOriginal" xml:space="preserve"><value>Original appearance</value></data>
   <data name="ThemeLibraryLabel.Text" xml:space="preserve"><value>Local themes</value></data>
-  <data name="ThemeLibraryDescription.Text" xml:space="preserve"><value>Import a theme ZIP or a PNG or JPEG wallpaper. Select an item to preview it.</value></data>
+  <data name="ThemeLibraryDescription.Text" xml:space="preserve"><value>Import ZIP themes or PNG and JPEG wallpapers.</value></data>
   <data name="ThemeImportArchive.Content" xml:space="preserve"><value>Import theme</value></data>
   <data name="ThemeImportWallpaper.Content" xml:space="preserve"><value>Import wallpaper</value></data>
   <data name="ThemePreviewLabel" xml:space="preserve"><value>Wallpaper preview</value></data>
   <data name="ThemePreviewDescription" xml:space="preserve"><value>A preview of the selected wallpaper.</value></data>
   <data name="ThemeEmpty" xml:space="preserve"><value>No local themes yet.</value></data>
-  <data name="ThemeReady" xml:space="preserve"><value>Select a theme to preview it.</value></data>
   <data name="ThemeImported" xml:space="preserve"><value>Saved to your local library.</value></data>
   <data name="ThemeInvalid" xml:space="preserve"><value>The theme or wallpaper could not be imported. Check the file format and whether the theme already exists.</value></data>
   <data name="ThemeReadFailed" xml:space="preserve"><value>The local theme could not be read.</value></data>
@@ -131,7 +130,7 @@
   <data name="ThemeWallpaperSurfaceUnavailable" xml:space="preserve"><value>Wallpaper is unavailable on this screen. Open a conversation in ChatGPT or Codex, then try again.</value></data>
   <data name="ThemeRestored" xml:space="preserve"><value>Official appearance restored. The managed debug session is closed.</value></data>
   <data name="ThemeRestartFailed" xml:space="preserve"><value>Debug session closed. Open ChatGPT from Start to continue.</value></data>
-  <data name="ThemeRestorePending" xml:space="preserve"><value>Closure is unconfirmed. Save your work, fully quit ChatGPT, and select Restore again.</value></data>
+  <data name="ThemeRestorePending" xml:space="preserve"><value>Save your work and fully quit ChatGPT, including its tray icon. Then select Restore official appearance.</value></data>
   <data name="ThemeRestoreConfirm" xml:space="preserve"><value>Restore</value></data>
   <data name="ThemeCancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="ThemeCancelOperation.Content" xml:space="preserve"><value>Cancel</value></data>

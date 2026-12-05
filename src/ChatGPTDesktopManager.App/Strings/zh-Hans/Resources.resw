@@ -89,13 +89,12 @@
   <data name="PolicyOutcomeFailed" xml:space="preserve"><value>无法更改本机策略。</value></data>
   <data name="ThemeOriginal" xml:space="preserve"><value>官方外观</value></data>
   <data name="ThemeLibraryLabel.Text" xml:space="preserve"><value>本地主题</value></data>
-  <data name="ThemeLibraryDescription.Text" xml:space="preserve"><value>导入 ZIP 主题或 PNG、JPEG 壁纸。选择项目即可预览。</value></data>
+  <data name="ThemeLibraryDescription.Text" xml:space="preserve"><value>导入 ZIP 主题或 PNG、JPEG 壁纸。</value></data>
   <data name="ThemeImportArchive.Content" xml:space="preserve"><value>导入主题</value></data>
   <data name="ThemeImportWallpaper.Content" xml:space="preserve"><value>导入壁纸</value></data>
   <data name="ThemePreviewLabel" xml:space="preserve"><value>壁纸预览</value></data>
   <data name="ThemePreviewDescription" xml:space="preserve"><value>所选壁纸的预览。</value></data>
   <data name="ThemeEmpty" xml:space="preserve"><value>还没有本地主题。</value></data>
-  <data name="ThemeReady" xml:space="preserve"><value>选择要预览的主题。</value></data>
   <data name="ThemeImported" xml:space="preserve"><value>已保存到本地主题库。</value></data>
   <data name="ThemeInvalid" xml:space="preserve"><value>无法导入主题或壁纸。请检查文件格式，确认主题是否已存在。</value></data>
   <data name="ThemeReadFailed" xml:space="preserve"><value>无法读取本地主题。</value></data>
@@ -131,7 +130,7 @@
   <data name="ThemeWallpaperSurfaceUnavailable" xml:space="preserve"><value>当前页面不支持壁纸。请打开 ChatGPT 或 Codex 中的对话后重试。</value></data>
   <data name="ThemeRestored" xml:space="preserve"><value>已恢复官方外观。管理器启动的调试会话已关闭。</value></data>
   <data name="ThemeRestartFailed" xml:space="preserve"><value>调试会话已关闭。请从开始菜单打开 ChatGPT。</value></data>
-  <data name="ThemeRestorePending" xml:space="preserve"><value>无法确认端口是否关闭。请保存工作、完全退出 ChatGPT，然后再次选择恢复。</value></data>
+  <data name="ThemeRestorePending" xml:space="preserve"><value>请保存工作并完全退出 ChatGPT（包括托盘图标），然后选择“恢复官方外观”。</value></data>
   <data name="ThemeRestoreConfirm" xml:space="preserve"><value>恢复</value></data>
   <data name="ThemeCancel" xml:space="preserve"><value>取消</value></data>
   <data name="ThemeCancelOperation.Content" xml:space="preserve"><value>取消</value></data>

@@ -30,7 +30,8 @@ public sealed partial class AppearancePage : Page
         _picker = picker;
         _store = store;
         InitializeComponent();
-        LiveRegion.WatchText(Status);
+        LiveRegion.WatchText(LibraryStatus);
+        LiveRegion.WatchText(SessionStatus);
         if (community is not null)
         {
             _community = new CommunityThemesPage(community, ConfirmCommunityImportAsync);
@@ -90,7 +91,7 @@ public sealed partial class AppearancePage : Page
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or COMException)
         {
             RefreshStatus();
-            Status.Text = Strings.Get("ThemeInvalid");
+            ShowStatus(LibraryStatus, "ThemeInvalid");
         }
         finally
         {
@@ -141,7 +142,7 @@ public sealed partial class AppearancePage : Page
         catch (Exception error) when (error is COMException or IOException or InvalidDataException or ArgumentException)
         {
             if (!request.IsCancellationRequested)
-                Status.Text = Strings.Get("ThemeImagePreviewFailed");
+                ShowStatus(LibraryStatus, "ThemeImagePreviewFailed");
         }
         finally
         {
@@ -210,7 +211,8 @@ public sealed partial class AppearancePage : Page
 
     private void RefreshStatus()
     {
-        Status.Text = Strings.Get(ViewModel.StatusKey);
+        ShowStatus(LibraryStatus, ViewModel.LibraryStatusKey);
+        ShowStatus(SessionStatus, ViewModel.SessionStatusKey);
         var open = ViewModel.PortStatus == CdpPortStatus.Open;
         var risk = ViewModel.PortStatus != CdpPortStatus.Closed;
         var available = !ViewModel.IsBusy;
@@ -229,6 +231,12 @@ public sealed partial class AppearancePage : Page
         RestoreButton.IsEnabled = available && risk;
         CancelOperationButton.Visibility = ViewModel.CanCancel ? Visibility.Visible : Visibility.Collapsed;
         RefreshImportAvailability();
+    }
+
+    private static void ShowStatus(TextBlock status, string? key)
+    {
+        status.Visibility = key is null ? Visibility.Collapsed : Visibility.Visible;
+        status.Text = key is null ? "" : Strings.Get(key);
     }
 
     private void RefreshImportAvailability()

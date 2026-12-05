@@ -10,7 +10,6 @@
                         <AdaptiveTrigger MinWindowWidth="640" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="ImportActions.Orientation" Value="Horizontal" />
                         <Setter Target="LibraryActions.Orientation" Value="Horizontal" />
                         <Setter Target="SessionActions.Orientation" Value="Horizontal" />
                     </VisualState.Setters>
@@ -24,56 +23,56 @@
                     <VisualState.Setters>
                         <Setter Target="PreviewFrame.(Grid.Row)" Value="0" />
                         <Setter Target="PreviewFrame.(Grid.Column)" Value="1" />
-                        <Setter Target="PreviewFrame.Width" Value="280" />
+                        <Setter Target="PreviewFrame.MaxWidth" Value="280" />
                         <Setter Target="PreviewFrame.Margin" Value="16,0,0,0" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
-        <TextBlock x:Uid="ThemeLibraryDescription" TextWrapping="Wrap" />
         <Border Style="{StaticResource SettingsCardStyle}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+            <StackPanel Spacing="12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Spacing="8">
+                        <TextBlock x:Uid="ThemeLibraryLabel" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock x:Uid="ThemeLibraryDescription" TextWrapping="Wrap" />
+                        <StackPanel x:Name="LibraryActions" HorizontalAlignment="Left" Spacing="8">
+                            <Button x:Name="ArchiveButton" x:Uid="ThemeImportArchive" Click="OnImportArchive" />
+                            <Button x:Name="WallpaperButton" x:Uid="ThemeImportWallpaper" Click="OnImportWallpaper" />
+                            <Button x:Name="RefreshLibraryButton" x:Uid="ThemeRefreshLibrary" Click="OnRefreshLibrary" />
+                            <Button x:Name="CancelOperationButton" x:Uid="ThemeCancelOperation" Click="OnCancelOperation"
+                                    Visibility="Collapsed" />
+                        </StackPanel>
+                        <ListView x:Name="ThemeList" MaxHeight="260"
+                                  ItemsSource="{x:Bind ViewModel.Themes, Mode=OneWay}"
+                                  DisplayMemberPath="Name"
+                                  SelectedItem="{x:Bind ViewModel.Selected, Mode=TwoWay}" />
+                        <TextBlock x:Name="LibraryStatus" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
+                    </StackPanel>
+                    <Border x:Name="PreviewFrame" Grid.Row="1" Margin="0,12,0,0" Visibility="Collapsed" CornerRadius="8"
+                            HorizontalAlignment="Left" VerticalAlignment="Top"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                        <Image x:Name="WallpaperPreview" Stretch="Uniform" MaxWidth="600" MaxHeight="180" HorizontalAlignment="Left" />
+                    </Border>
+                </Grid>
                 <StackPanel Spacing="8">
-                    <TextBlock x:Uid="ThemeLibraryLabel" Style="{StaticResource SubtitleTextBlockStyle}" />
-                    <StackPanel x:Name="ImportActions" HorizontalAlignment="Left" Spacing="8">
-                        <Button x:Name="ArchiveButton" x:Uid="ThemeImportArchive" Click="OnImportArchive" />
-                        <Button x:Name="WallpaperButton" x:Uid="ThemeImportWallpaper" Click="OnImportWallpaper" />
+                    <TextBlock x:Name="SessionStatus" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
+                    <StackPanel x:Name="SessionActions" HorizontalAlignment="Left" Spacing="8">
+                        <Button x:Name="StartButton" x:Uid="ThemeStart" Click="OnStartSession" />
+                        <Button x:Name="ApplyButton" x:Uid="ThemeApply" Click="OnApply" Style="{StaticResource AccentButtonStyle}" />
+                        <Button x:Name="PauseButton" x:Uid="ThemePause" Click="OnPause" />
+                        <Button x:Name="ResumeButton" x:Uid="ThemeResume" Click="OnResume" />
+                        <Button x:Name="RestoreButton" x:Uid="ThemeRestore" Click="OnRestore" />
                     </StackPanel>
-                    <ListView x:Name="ThemeList" MaxHeight="260"
-                              ItemsSource="{x:Bind ViewModel.Themes, Mode=OneWay}"
-                              DisplayMemberPath="Name"
-                              SelectedItem="{x:Bind ViewModel.Selected, Mode=TwoWay}" />
-                    <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                    <StackPanel x:Name="LibraryActions" HorizontalAlignment="Left" Spacing="8">
-                        <Button x:Name="RefreshLibraryButton" x:Uid="ThemeRefreshLibrary" Click="OnRefreshLibrary" />
-                        <Button x:Name="CancelOperationButton" x:Uid="ThemeCancelOperation" Click="OnCancelOperation"
-                                Visibility="Collapsed" />
-                    </StackPanel>
-                </StackPanel>
-                <Border x:Name="PreviewFrame" Grid.Row="1" Margin="0,12,0,0" Visibility="Collapsed" CornerRadius="8"
-                        HorizontalAlignment="Left" VerticalAlignment="Top"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                    <Image x:Name="WallpaperPreview" Stretch="Uniform" MaxWidth="600" MaxHeight="300" HorizontalAlignment="Left" />
-                </Border>
-            </Grid>
-        </Border>
-        <Border Style="{StaticResource SettingsCardStyle}">
-            <StackPanel Spacing="8">
-                <TextBlock x:Uid="ThemeSessionTitle" Style="{StaticResource SubtitleTextBlockStyle}" />
-                <StackPanel x:Name="SessionActions" HorizontalAlignment="Left" Spacing="8">
-                    <Button x:Name="StartButton" x:Uid="ThemeStart" Click="OnStartSession" />
-                    <Button x:Name="ApplyButton" x:Uid="ThemeApply" Click="OnApply" Style="{StaticResource AccentButtonStyle}" />
-                    <Button x:Name="PauseButton" x:Uid="ThemePause" Click="OnPause" />
-                    <Button x:Name="ResumeButton" x:Uid="ThemeResume" Click="OnResume" />
-                    <Button x:Name="RestoreButton" x:Uid="ThemeRestore" Click="OnRestore" />
                 </StackPanel>
             </StackPanel>
         </Border>

@@ -21,7 +21,7 @@ public sealed class AppearanceViewModelTests
 
         Assert.NotNull(viewModel.Selected);
         Assert.Single(viewModel.Themes);
-        Assert.Equal("ThemeImported", viewModel.StatusKey);
+        Assert.Equal("ThemeImported", viewModel.LibraryStatusKey);
         Assert.NotEmpty(store.Theme!.WallpaperBytes.ToArray());
     }
 
@@ -40,7 +40,7 @@ public sealed class AppearanceViewModelTests
 
         viewModel.CancelOperation();
         await importing.WaitAsync(TimeSpan.FromSeconds(2), token);
-        Assert.Equal("ThemeOperationCancelled", viewModel.StatusKey);
+        Assert.Equal("ThemeOperationCancelled", viewModel.LibraryStatusKey);
         Assert.False(viewModel.CanCancel);
         Assert.False(viewModel.IsBusy);
         Assert.Null(store.Theme);
@@ -65,7 +65,7 @@ public sealed class AppearanceViewModelTests
                 session, log);
 
             await viewModel.StartSessionAsync(consent: true);
-            Assert.Equal(status, viewModel.StatusKey);
+            Assert.Equal(status, viewModel.SessionStatusKey);
             await viewModel.ApplyAsync();
             await log.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, "appearance", "start-private-detail"), token);
             await log.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, "appearance", "failed"), token);
@@ -80,6 +80,31 @@ public sealed class AppearanceViewModelTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task LibraryRefreshKeepsTheSessionFailureVisible()
+    {
+        var session = new ThemeApplicationService(new UnavailableRenderer(CdpCapability.RendererUnverified));
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()), session);
+
+        await viewModel.StartSessionAsync(consent: true);
+        await viewModel.RefreshAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("ThemeUnavailable", viewModel.SessionStatusKey);
+        Assert.Equal("ThemeEmpty", viewModel.LibraryStatusKey);
+    }
+
+    [Fact]
+    public async Task OpeningTheLibraryShowsRecoveryForAnUnconfirmedDebugger()
+    {
+        var renderer = new UnavailableRenderer(CdpCapability.RendererUnverified, CdpPortStatus.ClosureUnconfirmed);
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer));
+
+        await viewModel.RefreshAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("ThemeRestorePending", viewModel.SessionStatusKey);
     }
 
     [Fact]
@@ -100,7 +125,7 @@ public sealed class AppearanceViewModelTests
 
             await viewModel.ApplyAsync();
 
-            Assert.Equal("ThemeReadFailed", viewModel.StatusKey);
+            Assert.Equal("ThemeReadFailed", viewModel.SessionStatusKey);
             Assert.Contains("\tappearance\tapply-theme-unreadable", await log.ExportSanitizedAsync(token));
         }
         finally
@@ -109,10 +134,11 @@ public sealed class AppearanceViewModelTests
         }
     }
 
-    private sealed class UnavailableRenderer(CdpCapability failure) : IChatGptRendererSession
+    private sealed class UnavailableRenderer(CdpCapability failure,
+        CdpPortStatus portStatus = CdpPortStatus.Closed) : IChatGptRendererSession
     {
         public event EventHandler? ConnectionLost { add { } remove { } }
-        public CdpPortStatus PortStatus => CdpPortStatus.Closed;
+        public CdpPortStatus PortStatus => portStatus;
 
         public Task<RendererConnectionResult> StartAsync(CancellationToken token) =>
             Task.FromResult(new RendererConnectionResult(failure, PortStatus));
