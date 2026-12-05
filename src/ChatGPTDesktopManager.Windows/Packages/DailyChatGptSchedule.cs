@@ -5,6 +5,9 @@ using ChatGPTDesktopManager.Application.Updates;
 
 namespace ChatGPTDesktopManager.Windows.Packages;
 
+public sealed class DailySchedulePermissionException(Exception cause)
+    : UnauthorizedAccessException("Windows Task Scheduler denied this change.", cause);
+
 public sealed class DailyChatGptSchedule
 {
     private const string Alias = "ChatGPTDesktopManager.exe";
@@ -48,6 +51,10 @@ public sealed class DailyChatGptSchedule
             action.Path = aliasPath;
             action.Arguments = "--scheduled-chatgpt-update";
             folder.RegisterTaskDefinition(name, definition, 6, sid, null, 3);
+        }
+        catch (Exception error) when (error.HResult == unchecked((int)0x80070005))
+        {
+            throw new DailySchedulePermissionException(error);
         }
         finally
         {

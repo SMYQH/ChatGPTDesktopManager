@@ -156,6 +156,7 @@
   <data name="ScheduleDescription" xml:space="preserve"><value>Daily checks run at noon while you are signed in. If automatic installation cannot proceed, Windows shows a notification.</value></data>
   <data name="ScheduleSaved" xml:space="preserve"><value>Update schedule saved.</value></data>
   <data name="ScheduleFailed" xml:space="preserve"><value>Could not change the update schedule.</value></data>
+  <data name="SchedulePermissionDenied" xml:space="preserve"><value>Windows Task Scheduler denied this change. Your saved schedule is unchanged.</value></data>
   <data name="ScheduledUpdateAvailable" xml:space="preserve"><value>A ChatGPT desktop update is available. Open Updates in the manager to review it.</value></data>
   <data name="ScheduledUpdateInstalled" xml:space="preserve"><value>The ChatGPT desktop app was updated.</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>Open manager</value></data>

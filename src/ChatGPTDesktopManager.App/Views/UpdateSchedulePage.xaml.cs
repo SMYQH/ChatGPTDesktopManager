@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using ChatGPTDesktopManager.App.Services;
 using ChatGPTDesktopManager.Application.Updates;
+using ChatGPTDesktopManager.Windows.Packages;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -12,6 +13,7 @@ public sealed partial class UpdateSchedulePage : Page
     private readonly ChatGptUpdateMode[] _choices = Enum.GetValues<ChatGptUpdateMode>();
     private readonly bool _canSchedule = UpdateSettings.CanSchedule();
     private bool _loadedOnce;
+    private int _savedModeIndex = -1;
 
     public UpdateSchedulePage()
     {
@@ -33,7 +35,8 @@ public sealed partial class UpdateSchedulePage : Page
         try
         {
             var settings = await UpdateSettings.Store.ReadAsync(CancellationToken.None);
-            Mode.SelectedIndex = Array.IndexOf(_choices, settings.ChatGptMode);
+            _savedModeIndex = Array.IndexOf(_choices, settings.ChatGptMode);
+            Mode.SelectedIndex = _savedModeIndex;
             SetEnabled(true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -44,24 +47,28 @@ public sealed partial class UpdateSchedulePage : Page
 
     private async void OnSave(object sender, RoutedEventArgs e)
     {
-        if (Mode.SelectedIndex < 0)
+        var selectedIndex = Mode.SelectedIndex;
+        if (selectedIndex < 0)
             return;
 
         SetEnabled(false);
         var outcome = "completed";
         try
         {
-            await UpdateSettings.SaveModeAsync(_choices[Mode.SelectedIndex], CancellationToken.None);
+            await UpdateSettings.SaveModeAsync(_choices[selectedIndex], CancellationToken.None);
+            _savedModeIndex = selectedIndex;
             Status.Text = Strings.Get("ScheduleSaved");
         }
         catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException
             or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
         {
-            Status.Text = Strings.Get("ScheduleFailed");
+            Status.Text = Strings.Get(error is DailySchedulePermissionException
+                ? "SchedulePermissionDenied" : "ScheduleFailed");
             outcome = "failed";
         }
         finally
         {
+            Mode.SelectedIndex = _savedModeIndex;
             SetEnabled(true);
         }
         await AppActivityLog.RecordAsync("updates", "schedule-save-" + outcome);
