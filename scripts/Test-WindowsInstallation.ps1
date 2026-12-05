@@ -82,6 +82,7 @@ try {
     if ((Get-FileHash -LiteralPath $preferencesPath -Algorithm SHA256).Hash -ne $preferencesHash) {
         throw 'Reinstall changed the existing manager preferences.'
     }
+    & (Join-Path $PSScriptRoot 'Test-ManagerWindow.ps1') -Executable $exe
 
     $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -Disable

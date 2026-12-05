@@ -60,6 +60,9 @@ jobs:
           }
           $app = Start-Process -FilePath 'artifacts/native-app/ChatGPTDesktopManager.App.exe' -ArgumentList '--scheduled-chatgpt-update' -Wait -PassThru -WindowStyle Hidden
           if ($app.ExitCode -ne 1) { throw "Unexpected result from the native portable executable ($($app.ExitCode))." }
+      - name: Check the native WinUI window
+        shell: pwsh
+        run: ./scripts/Test-ManagerWindow.ps1 -Executable artifacts/native-app/ChatGPTDesktopManager.App.exe
 
   delivery:
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
