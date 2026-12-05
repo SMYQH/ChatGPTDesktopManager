@@ -1,8 +1,6 @@
-using System.Text.RegularExpressions;
-
 namespace ChatGPTDesktopManager.Core.Appearance;
 
-public sealed partial record ThemeManifest(
+public sealed record ThemeManifest(
     int SchemaVersion, string Id, string Name, string Css, string? Wallpaper)
 {
     public const int CurrentSchema = 1;
@@ -20,16 +18,30 @@ public sealed partial record ThemeManifest(
         SafeThemeCss.Validate(Css);
     }
 
-    public static bool IsIdentifier(string? value) =>
-        value is not null && value.Length <= 64 && IdentifierPattern().IsMatch(value);
+    public static bool IsIdentifier(string? value) => IsIdentifier(value.AsSpan());
 
-    public static bool IsWallpaperPath(string path) =>
-        path.Length <= 128 && WallpaperPattern().IsMatch(path);
+    public static bool IsWallpaperPath(string path)
+    {
+        const string prefix = "assets/";
+        if (path.Length > 128 || !path.StartsWith(prefix, StringComparison.Ordinal))
+            return false;
+        var file = path.AsSpan(prefix.Length);
+        var dot = file.IndexOf('.');
+        return dot > 0 && IsIdentifier(file[..dot]) && file[(dot + 1)..] is "png" or "jpg" or "jpeg";
+    }
 
-    [GeneratedRegex(@"\A[a-z0-9][a-z0-9-]{0,63}\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
-    private static partial Regex IdentifierPattern();
+    private static bool IsIdentifier(ReadOnlySpan<char> value)
+    {
+        if (value.Length is 0 or > 64 || !IsLowercaseLetterOrDigit(value[0]))
+            return false;
+        foreach (var character in value[1..])
+        {
+            if (character != '-' && !IsLowercaseLetterOrDigit(character))
+                return false;
+        }
+        return true;
+    }
 
-    [GeneratedRegex(@"\Aassets/[a-z0-9][a-z0-9-]{0,63}\.(png|jpg|jpeg)\z",
-        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
-    private static partial Regex WallpaperPattern();
+    private static bool IsLowercaseLetterOrDigit(char character) =>
+        character is (>= 'a' and <= 'z') or (>= '0' and <= '9');
 }
