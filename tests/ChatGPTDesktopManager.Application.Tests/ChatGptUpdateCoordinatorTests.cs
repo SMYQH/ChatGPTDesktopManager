@@ -7,19 +7,43 @@ namespace ChatGPTDesktopManager.Application.Tests;
 public sealed class ChatGptUpdateCoordinatorTests
 {
     [Theory]
-    [InlineData(false, PackageOperationStatus.Completed)]
-    [InlineData(true, PackageOperationStatus.Busy)]
-    public async Task Scheduled_deployment_rechecks_whether_ChatGPT_started_during_download(
-        bool startsDuringDownload, PackageOperationStatus expected)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Scheduled_deployment_skips_an_app_removed_before_or_during_download(bool removeDuringDownload)
     {
-        var releases = new PackageFlow(startsDuringDownload);
+        var releases = new PackageFlow(false)
+        {
+            InstalledVersion = removeDuringDownload ? new Version(26, 12, 4, 0) : null,
+            RemoveDuringDownload = removeDuringDownload
+        };
         var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, releases, releases,
             releases, releases, releases, "cache");
         var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
             PackageRelease.GetOfficialUri(PackageArchitecture.X64), 2048, PackageRelease.OfficialPublisher,
             PackageRelease.OfficialIdentity);
 
-        var result = await coordinator.InstallAsync(release, releases,
+        var result = await coordinator.UpdateInstalledAsync(release, releases,
+            TestContext.Current.CancellationToken, releases.MayDeployAsync);
+
+        Assert.Equal(PackageOperationStatus.NotInstalled, result.Status);
+        Assert.Equal(removeDuringDownload, releases.Downloaded);
+        Assert.False(releases.Deployed);
+    }
+
+    [Theory]
+    [InlineData(false, PackageOperationStatus.Completed)]
+    [InlineData(true, PackageOperationStatus.Busy)]
+    public async Task Scheduled_deployment_rechecks_whether_ChatGPT_started_during_download(
+        bool startsDuringDownload, PackageOperationStatus expected)
+    {
+        var releases = new PackageFlow(startsDuringDownload) { InstalledVersion = new Version(26, 12, 4, 0) };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, releases, releases,
+            releases, releases, releases, "cache");
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 2048, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity);
+
+        var result = await coordinator.UpdateInstalledAsync(release, releases,
             TestContext.Current.CancellationToken, releases.MayDeployAsync);
 
         Assert.Equal(expected, result.Status);
@@ -70,14 +94,19 @@ public sealed class ChatGptUpdateCoordinatorTests
     {
         private bool _running;
         private bool _verified;
+        public bool Downloaded { get; private set; }
         public bool Deployed { get; private set; }
         public int EligibilityChecks { get; private set; }
-        public Version? InstalledVersion { get; init; }
+        public Version? InstalledVersion { get; set; }
+        public bool RemoveDuringDownload { get; init; }
 
         public Task DownloadAsync(PackageRelease release, string path, IProgress<DownloadProgress> progress,
             CancellationToken cancellationToken)
         {
+            Downloaded = true;
             _running = startsDuringDownload;
+            if (RemoveDuringDownload)
+                InstalledVersion = null;
             return downloadError is null ? Task.CompletedTask : Task.FromException(downloadError);
         }
 
@@ -96,10 +125,10 @@ public sealed class ChatGptUpdateCoordinatorTests
         }
 
         public async Task<PackageOperationStatus> InstallAsync(string path, PackageRelease release,
-            CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayInstall)
+            CancellationToken cancellationToken, Func<CancellationToken, Task<PackageOperationStatus?>>? checkDeployment)
         {
-            if (mayInstall is not null && !await mayInstall(cancellationToken))
-                return PackageOperationStatus.Busy;
+            if (checkDeployment is not null && await checkDeployment(cancellationToken) is { } blocked)
+                return blocked;
 
             Deployed = true;
             return PackageOperationStatus.Completed;

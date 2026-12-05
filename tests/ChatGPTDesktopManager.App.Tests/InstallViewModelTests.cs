@@ -288,7 +288,7 @@ public sealed class InstallViewModelTests
             CancellationToken cancellationToken) => Task.FromResult(new PackageVerificationResult(VerificationFailure));
 
         public Task<PackageOperationStatus> InstallAsync(string path, PackageRelease release,
-            CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayInstall)
+            CancellationToken cancellationToken, Func<CancellationToken, Task<PackageOperationStatus?>>? checkDeployment)
         {
             if (DeploymentError is { } error)
                 return Task.FromException<PackageOperationStatus>(error);

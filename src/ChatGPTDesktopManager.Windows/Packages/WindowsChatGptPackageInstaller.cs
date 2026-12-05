@@ -18,7 +18,7 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier,
             cancellationToken);
 
     public Task<PackageOperationStatus> InstallAsync(string verifiedPackagePath, PackageRelease release,
-        CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayInstall = null) => RunAsync(async (manager, token) =>
+        CancellationToken cancellationToken, Func<CancellationToken, Task<PackageOperationStatus?>>? checkDeployment = null) => RunAsync(async (manager, token) =>
     {
         if (FindInstalled(manager) is { } installed && GetVersion(installed) >= release.Version)
             return PackageOperationStatus.AlreadyCurrent;
@@ -34,8 +34,8 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier,
             throw new PackageVerificationException(result.Failure);
         if (!WindowsPackageDiskSpace.Current.CanDeploy(release.Size))
             return PackageOperationStatus.InsufficientSpace;
-        if (mayInstall is not null && !await mayInstall(token).ConfigureAwait(false))
-            return PackageOperationStatus.Busy;
+        if (checkDeployment is not null && await checkDeployment(token).ConfigureAwait(false) is { } blocked)
+            return blocked;
         token.ThrowIfCancellationRequested();
 
         var packageUri = new UriBuilder { Scheme = Uri.UriSchemeFile, Host = "", Path = path }.Uri;

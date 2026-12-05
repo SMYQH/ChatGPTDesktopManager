@@ -57,13 +57,22 @@ public sealed class ChatGptUpdateCoordinator(
         }
     }
 
-    public async Task<ChatGptInstallResult> InstallAsync(PackageRelease release, IProgress<DownloadProgress> progress,
-        CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayInstall = null)
+    public Task<ChatGptInstallResult> InstallAsync(PackageRelease release, IProgress<DownloadProgress> progress,
+        CancellationToken cancellationToken) => DeployAsync(release, progress, cancellationToken, null);
+
+    public Task<ChatGptInstallResult> UpdateInstalledAsync(PackageRelease release, IProgress<DownloadProgress> progress,
+        CancellationToken cancellationToken, Func<CancellationToken, Task<bool>> mayUpdate) =>
+        DeployAsync(release, progress, cancellationToken, mayUpdate);
+
+    private async Task<ChatGptInstallResult> DeployAsync(PackageRelease release, IProgress<DownloadProgress> progress,
+        CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayUpdate)
     {
         if (release.Architecture != architecture)
             return new(PackageOperationStatus.InvalidPackage, VerificationFailure: PackageVerificationFailure.Architecture);
 
         var installed = await installation.GetInstalledVersionAsync(cancellationToken).ConfigureAwait(false);
+        if (installed is null && mayUpdate is not null)
+            return new(PackageOperationStatus.NotInstalled);
         if (installed >= release.Version)
             return new(PackageOperationStatus.AlreadyCurrent, installed);
 
@@ -77,7 +86,16 @@ public sealed class ChatGptUpdateCoordinator(
             if (!verified.IsValid)
                 return new(PackageOperationStatus.InvalidPackage, VerificationFailure: verified.Failure);
 
-            status = await installer.InstallAsync(destination, release, cancellationToken, mayInstall).ConfigureAwait(false);
+            Func<CancellationToken, Task<PackageOperationStatus?>>? checkDeployment = mayUpdate is null ? null : async token =>
+            {
+                var current = await installation.GetInstalledVersionAsync(token).ConfigureAwait(false);
+                if (current is null)
+                    return PackageOperationStatus.NotInstalled;
+                if (current >= release.Version)
+                    return PackageOperationStatus.AlreadyCurrent;
+                return await mayUpdate(token).ConfigureAwait(false) ? null : PackageOperationStatus.Busy;
+            };
+            status = await installer.InstallAsync(destination, release, cancellationToken, checkDeployment).ConfigureAwait(false);
         }
         catch (InsufficientPackageSpaceException)
         {
