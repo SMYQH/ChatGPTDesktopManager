@@ -42,42 +42,51 @@ public static class WindowsManagedPolicyCommand
             var journalPath = Path.Combine(journalDirectory, "update-policy-backup.json");
             PolicyDirectorySecurity.VerifyFile(journalPath, userRead: false);
 
-            await using var journalLock = new FileStream(Path.Combine(journalDirectory, "update-policy.lock"),
-                FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            var writer = new AtomicPolicyFileWriter(PolicyPath);
-            var editor = new RequirementsTomlEditor();
-            var store = new ManagedUpdatePolicyStore(editor, writer);
-            var previous = await ReadJournalAsync(journalPath).ConfigureAwait(false);
-            var currentHash = AtomicPolicyFileWriter.Hash(await writer.ReadAsync(default).ConfigureAwait(false));
-
-            if (operation == ManagedPolicyOperation.Restore)
-            {
-                if (previous is null)
-                    return ManagedPolicyOutcome.NoBackup;
-                if (currentHash != previous.OriginalSha256)
-                    await store.RestoreAsync(previous, default).ConfigureAwait(false);
-                File.Delete(journalPath);
-                return currentHash == previous.OriginalSha256
-                    ? ManagedPolicyOutcome.Unchanged : ManagedPolicyOutcome.Changed;
-            }
-
-            if (operation != ManagedPolicyOperation.Disable)
-                return ManagedPolicyOutcome.Failed;
-
-            if (previous is not null && currentHash == previous.AppliedSha256)
-                return ManagedPolicyOutcome.Unchanged;
-            if (previous is not null && currentHash != previous.OriginalSha256)
-                return ManagedPolicyOutcome.Conflict;
-            var snapshot = await store.SetInAppUpdatesAsync(false,
-                entry => WriteJournalAsync(journalPath, entry), default).ConfigureAwait(false);
-            return snapshot.OriginalSha256 == snapshot.AppliedSha256
-                ? ManagedPolicyOutcome.Unchanged : ManagedPolicyOutcome.Changed;
+            return await RunJournaledAsync(operation, new AtomicPolicyFileWriter(PolicyPath), journalPath)
+                .ConfigureAwait(false);
         }
         catch (PolicyConflictException) { return ManagedPolicyOutcome.Conflict; }
         catch (UnauthorizedAccessException) { return ManagedPolicyOutcome.AccessDenied; }
         catch (InvalidDataException) { return ManagedPolicyOutcome.InvalidDocument; }
         catch (JsonException) { return ManagedPolicyOutcome.Failed; }
         catch (IOException) { return ManagedPolicyOutcome.Failed; }
+    }
+
+    internal static async Task<ManagedPolicyOutcome> RunJournaledAsync(ManagedPolicyOperation operation,
+        IPrivilegedFileWriter writer, string journalPath)
+    {
+        await using var journalLock = new FileStream(Path.Combine(Path.GetDirectoryName(journalPath)!, "update-policy.lock"),
+            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var editor = new RequirementsTomlEditor();
+        var store = new ManagedUpdatePolicyStore(editor, writer);
+        var previous = await ReadJournalAsync(journalPath).ConfigureAwait(false);
+        var current = await writer.ReadAsync(default).ConfigureAwait(false);
+        var currentHash = AtomicPolicyFileWriter.Hash(current);
+
+        if (operation == ManagedPolicyOperation.Restore)
+        {
+            if (previous is null)
+                return ManagedPolicyOutcome.NoBackup;
+            if (currentHash != previous.OriginalSha256)
+                await store.RestoreAsync(previous, default).ConfigureAwait(false);
+            File.Delete(journalPath);
+            return currentHash == previous.OriginalSha256
+                ? ManagedPolicyOutcome.Unchanged : ManagedPolicyOutcome.Changed;
+        }
+
+        if (operation != ManagedPolicyOperation.Disable)
+            return ManagedPolicyOutcome.Failed;
+
+        if (previous is not null && currentHash == previous.AppliedSha256)
+            return ManagedPolicyOutcome.Unchanged;
+        if (previous is not null && currentHash != previous.OriginalSha256)
+            return ManagedPolicyOutcome.Conflict;
+
+        // Use the inspected bytes as the write precondition even if another editor saves during journaling.
+        var snapshot = await store.SetInAppUpdatesAsync(false, current,
+            entry => WriteJournalAsync(journalPath, entry), default).ConfigureAwait(false);
+        return snapshot.OriginalSha256 == snapshot.AppliedSha256
+            ? ManagedPolicyOutcome.Unchanged : ManagedPolicyOutcome.Changed;
     }
 
     private static async Task<PolicySnapshot?> ReadJournalAsync(string path)

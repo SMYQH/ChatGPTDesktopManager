@@ -106,4 +106,8 @@ The native WinUI switch reflects the last verified local policy. Turning it on r
 
 Refresh and confirmation read the current policy. A changed file clears the earlier Managed confirmation while the switch stays on if the local policy still disables updates. If an editor preserves the timestamp, the manager requires ChatGPT to restart after it detects the change. Temporary-file tests verified revision detection, and an isolated x64 WinUI probe exercised the return to pending and a later confirmation.
 
+The journaled command uses the same policy bytes to check a prepared journal and to authorize the atomic write. Temporary-file tests simulated a disk-full error before the policy write, a concurrent edit during a retry, and an interruption after restore. A conflicting retry preserved both the external edit and the original journal. A retry after restore cleared the leftover journal and kept the restored bytes.
+
+An isolated x64 WinUI probe exercised the native switch with the journaled command against temporary policy files. It displayed the conflict while preserving the switch state, resolved the conflict message in English and Simplified Chinese, and restored the original bytes after the fixture conflict was resolved.
+
 Installed verification still requires a signed manager and a compatible ChatGPT test environment. Exercise UAC, verify that ChatGPT shows Managed after restart, and restore the original policy byte for byte. See the [platform decision](../../decisions/0001-platform-target-and-packaging.md).

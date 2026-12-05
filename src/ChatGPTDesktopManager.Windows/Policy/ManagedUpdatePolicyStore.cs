@@ -16,13 +16,15 @@ public sealed class ManagedUpdatePolicyStore(IRequirementsTomlEditor editor, IPr
         return editor.GetInAppUpdates(Decode(source));
     }
 
-    public Task<PolicySnapshot> SetInAppUpdatesAsync(bool? value, CancellationToken cancellationToken) =>
-        SetInAppUpdatesAsync(value, null, cancellationToken);
-
-    internal async Task<PolicySnapshot> SetInAppUpdatesAsync(bool? value, Func<PolicySnapshot, Task>? beforeWrite,
-        CancellationToken cancellationToken)
+    public async Task<PolicySnapshot> SetInAppUpdatesAsync(bool? value, CancellationToken cancellationToken)
     {
         var source = await writer.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return await SetInAppUpdatesAsync(value, source, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<PolicySnapshot> SetInAppUpdatesAsync(bool? value, byte[]? source,
+        Func<PolicySnapshot, Task>? beforeWrite, CancellationToken cancellationToken)
+    {
         var edited = editor.SetInAppUpdates(Decode(source), value);
         byte[]? replacement = source is null && edited.Length == 0
             ? null : Encode(edited, source.AsSpan().StartsWith(Utf8Bom));
