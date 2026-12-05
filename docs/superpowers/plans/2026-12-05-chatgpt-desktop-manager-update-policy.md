@@ -104,7 +104,9 @@
 
 The native WinUI switch reflects the last verified local policy. Turning it on requests a local block. Turning it off restores the policy previously saved by this manager. The displayed state stays at the last verified value during approval. Tests and an isolated UI Automation probe verified that cancellation and conflicts leave the switch in the correct state. The probe verified both supported localizations and used simulated policy commands.
 
-Refresh and confirmation read the current policy. A changed file clears the earlier Managed confirmation while the switch stays on if the local policy still disables updates. If an editor preserves the timestamp, the manager requires ChatGPT to restart after it detects the change. Temporary-file tests verified revision detection, and an isolated x64 WinUI probe exercised the return to pending and a later confirmation.
+Refresh and confirmation read the current policy. Detecting a changed policy clears the previous Managed confirmation. If the disabling revision is dated at or before the previous successful read, confirmation requires a restart after detection. Regression tests cover both prior switch states. Temporary-file tests detect changes that preserve the timestamp. An isolated x64 WinUI probe verified that a backdated edit kept the switch on and required a simulated restart before confirmation.
+
+The editor uses Tomlyn 0.20.0 to validate the TOML document and locate the edited value by its syntax span. The original text supplies the surrounding settings and formatting. [Tomlyn syntax model](https://github.com/xoofx/tomlyn/blob/0.20.0/doc/readme.md)
 
 The journaled command uses the same policy bytes to check a prepared journal and to authorize the atomic write. Temporary-file tests simulated a disk-full error before the policy write, a concurrent edit during a retry, and an interruption after restore. A conflicting retry preserved both the external edit and the original journal. A retry after restore cleared the leftover journal and kept the restored bytes.
 

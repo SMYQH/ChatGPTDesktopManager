@@ -28,7 +28,9 @@ public sealed class ManagedUpdatePolicyTests
         var commands = new Commands();
         var token = TestContext.Current.CancellationToken;
         await commands.RunAsync(ManagedPolicyOperation.Disable, token);
-        var service = new ManagedUpdatePolicyService(commands, (_, _) => Task.FromResult(true), TimeProvider.System);
+        var write = commands.Revision!.LastWrite;
+        var service = new ManagedUpdatePolicyService(commands,
+            (cutoff, _) => Task.FromResult(cutoff == write), TimeProvider.System);
 
         Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
         Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
@@ -43,8 +45,9 @@ public sealed class ManagedUpdatePolicyTests
         var externalWrite = initialWrite.AddMinutes(2);
         var lastStart = initialWrite.AddMinutes(1);
         var commands = new Commands { Revision = new(initialWrite, "initial") };
+        var clock = new TestClock(lastStart.AddSeconds(1));
         var service = new ManagedUpdatePolicyService(commands,
-            (cutoff, _) => Task.FromResult(lastStart > cutoff), TimeProvider.System);
+            (cutoff, _) => Task.FromResult(lastStart > cutoff), clock);
         var token = TestContext.Current.CancellationToken;
 
         Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
@@ -52,12 +55,14 @@ public sealed class ManagedUpdatePolicyTests
         Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ReadAsync(token));
 
         commands.Revision = new(externalWrite, "external");
+        clock.UtcNow = externalWrite.AddSeconds(1);
         if (refreshFirst)
             Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
         Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
         Assert.True(service.IsLocallyDisabled);
 
         lastStart = externalWrite.AddMinutes(1);
+        clock.UtcNow = lastStart.AddSeconds(1);
         Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
     }
 
@@ -69,7 +74,7 @@ public sealed class ManagedUpdatePolicyTests
         var lastStart = initialWrite.AddMinutes(1);
         var commands = new Commands { Revision = new(initialWrite, "initial") };
         var service = new ManagedUpdatePolicyService(commands,
-            (cutoff, _) => Task.FromResult(lastStart > cutoff), new FixedClock(detected));
+            (cutoff, _) => Task.FromResult(lastStart > cutoff), new TestClock(detected));
         var token = TestContext.Current.CancellationToken;
 
         await service.ReadAsync(token);
@@ -80,6 +85,32 @@ public sealed class ManagedUpdatePolicyTests
         Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
 
         lastStart = detected.AddSeconds(1);
+        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BackdatedPolicyRequiresRestartAfterDetection(bool previouslyDisabled)
+    {
+        var originalWrite = DateTimeOffset.UnixEpoch;
+        var processStarted = originalWrite.AddMinutes(2);
+        var clock = new TestClock(originalWrite.AddMinutes(3));
+        var commands = new Commands { Revision = previouslyDisabled ? new(originalWrite, "original") : null };
+        var service = new ManagedUpdatePolicyService(commands,
+            (cutoff, _) => Task.FromResult(processStarted > cutoff), clock);
+        var token = TestContext.Current.CancellationToken;
+
+        Assert.Equal(previouslyDisabled ? UpdatePolicyStatus.PendingRestart : UpdatePolicyStatus.Unmanaged,
+            await service.ReadAsync(token));
+        commands.Revision = new(originalWrite.AddMinutes(1), "restored");
+        clock.UtcNow = originalWrite.AddMinutes(4);
+
+        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
+        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
+
+        processStarted = clock.UtcNow.AddSeconds(1);
+        clock.UtcNow = processStarted.AddSeconds(1);
         Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
     }
 
@@ -99,9 +130,10 @@ public sealed class ManagedUpdatePolicyTests
         Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
     }
 
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    private sealed class TestClock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public DateTimeOffset UtcNow { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
     private sealed class Commands : IManagedPolicyCommands

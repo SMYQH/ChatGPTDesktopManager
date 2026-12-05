@@ -7,6 +7,7 @@ public sealed class ManagedUpdatePolicyService(
 {
     private ManagedPolicyRevision? _revision;
     private DateTimeOffset _restartRequiredAfter;
+    private DateTimeOffset _lastPolicyReadAt;
 
     public UpdatePolicyStatus Status { get; private set; }
     public ManagedPolicyOutcome? LastOutcome { get; private set; }
@@ -15,6 +16,8 @@ public sealed class ManagedUpdatePolicyService(
     public async Task<UpdatePolicyStatus> ReadAsync(CancellationToken cancellationToken)
     {
         var revision = await ReadLocalDisableRevisionAsync(cancellationToken).ConfigureAwait(false);
+        var previousReadAt = _lastPolicyReadAt;
+        _lastPolicyReadAt = clock.GetUtcNow();
         if (revision is null)
         {
             _revision = null;
@@ -24,8 +27,8 @@ public sealed class ManagedUpdatePolicyService(
         if (revision != _revision)
         {
             // Editors can preserve timestamps. Require a restart after detection if they do.
-            _restartRequiredAfter = _revision is not null && revision.LastWrite <= _restartRequiredAfter
-                ? clock.GetUtcNow()
+            _restartRequiredAfter = revision.LastWrite <= previousReadAt
+                ? _lastPolicyReadAt
                 : revision.LastWrite;
             _revision = revision;
             Status = UpdatePolicyStatus.PendingRestart;
