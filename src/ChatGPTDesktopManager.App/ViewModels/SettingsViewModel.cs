@@ -21,8 +21,26 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
 
     public string InstalledVersionText => string.Format(CultureInfo.CurrentCulture,
         Strings.Get("SettingsInstalledVersion"), DisplayVersion(manager.InstalledVersion));
-    public string CacheDirectory { get => _cacheDirectory; set => SetProperty(ref _cacheDirectory, value); }
-    public bool Resume { get => _resume; set => SetProperty(ref _resume, value); }
+    public string CacheDirectory
+    {
+        get => _cacheDirectory;
+        set
+        {
+            if (SetProperty(ref _cacheDirectory, value))
+                CacheMessage = "";
+        }
+    }
+
+    public bool Resume
+    {
+        get => _resume;
+        set
+        {
+            if (SetProperty(ref _resume, value))
+                CacheMessage = "";
+        }
+    }
+
     public string CacheMessage { get => _cacheMessage; private set => SetProperty(ref _cacheMessage, value); }
     public string ManagerMessage { get => _managerMessage; private set => SetProperty(ref _managerMessage, value); }
     public Uri? Release { get => _release; private set => SetProperty(ref _release, value); }
@@ -45,12 +63,23 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
         }
     }, () => CacheMessage = Strings.Get("SettingsBrowseCacheFailed"));
 
-    public Task SaveAsync() => RunAsync(async () =>
+    public Task SaveAsync()
     {
-        var cache = new LocalDownloadCacheManager(UpdateSettings.Store);
-        await cache.SavePreferencesAsync(new DownloadPreferences(CacheDirectory, Resume), CancellationToken.None);
-        CacheMessage = Strings.Get("SettingsSaved");
-    }, () => CacheMessage = Strings.Get("SettingsCacheFailed"));
+        var draft = new DownloadPreferences(CacheDirectory, Resume);
+        bool IsCurrent() => CacheDirectory == draft.CacheDirectory && Resume == draft.ResumeAfterRestart;
+
+        return RunAsync(async () =>
+        {
+            var cache = new LocalDownloadCacheManager(UpdateSettings.Store);
+            await cache.SavePreferencesAsync(draft, CancellationToken.None);
+            if (IsCurrent())
+                CacheMessage = Strings.Get("SettingsSaved");
+        }, () =>
+        {
+            if (IsCurrent())
+                CacheMessage = Strings.Get("SettingsCacheFailed");
+        });
+    }
 
     public Task CheckManagerAsync() => RunAsync(async () =>
     {

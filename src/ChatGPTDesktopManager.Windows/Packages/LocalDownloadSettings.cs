@@ -77,7 +77,13 @@ public sealed class LocalDownloadSettings(string stateDirectory)
 
         for (var dir = new DirectoryInfo(full); dir.Parent is not null; dir = dir.Parent)
         {
-            if (dir.Exists && (dir.Attributes & FileAttributes.ReparsePoint) != 0)
+            if (!dir.Exists)
+            {
+                if (File.Exists(dir.FullName))
+                    throw new ArgumentException("Select a directory on a local fixed drive.", nameof(path));
+                continue;
+            }
+            if ((dir.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new ArgumentException("Select a directory without links.", nameof(path));
         }
         return full;

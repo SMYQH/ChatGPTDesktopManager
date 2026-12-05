@@ -18,6 +18,28 @@ public sealed class LocalDownloadCacheManagerTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Rejects_a_file_in_the_directory_path_and_preserves_preferences(bool belowFile)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var settings = new LocalDownloadSettings(_root);
+        var manager = new LocalDownloadCacheManager(settings);
+        var initial = await settings.ReadAsync(token);
+        await manager.SavePreferencesAsync(initial.Downloads with { ResumeAfterRestart = false }, token);
+        var settingsPath = Path.Combine(_root, "updates.json");
+        var before = await File.ReadAllBytesAsync(settingsPath, token);
+        var blocker = Path.Combine(_root, "occupied.txt");
+        await File.WriteAllTextAsync(blocker, "Keep this file", token);
+        var path = belowFile ? Path.Combine(blocker, "cache") : blocker;
+
+        await Assert.ThrowsAsync<ArgumentException>(() => manager.SavePreferencesAsync(new DownloadPreferences(path), token));
+
+        Assert.Equal(before, await File.ReadAllBytesAsync(settingsPath, token));
+        Assert.Equal("Keep this file", await File.ReadAllTextAsync(blocker, token));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task MovesOnlyOwnedPartialAndPreservesSettingsOnConflict(bool conflict)
     {
         var settings = new LocalDownloadSettings(_root);
