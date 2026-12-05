@@ -14,6 +14,7 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
     private const int MaximumImageBytes = 10 * 1024 * 1024;
     private const int MaximumManifestBytes = 32 * 1024;
     private const long MaximumExpandedBytes = 64 * 1024 * 1024;
+    private const int EndRecordBytes = 22;
 
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -41,7 +42,7 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
     {
         if (!archive.CanSeek)
             throw new InvalidDataException("A staged, seekable theme archive is required.");
-        if (archive.Length is < 22 or > MaximumArchiveBytes)
+        if (archive.Length is < EndRecordBytes or > MaximumArchiveBytes)
             throw new InvalidDataException("The theme archive exceeds its size limits.");
 
         await ValidateCentralDirectoryAsync(archive, cancellationToken).ConfigureAwait(false);
@@ -107,27 +108,44 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
 
     internal static async Task ValidateCentralDirectoryAsync(Stream archive, CancellationToken cancellationToken)
     {
-        var tailLength = (int)Math.Min(archive.Length, 65557);
-        var tail = new byte[tailLength];
-        archive.Position = archive.Length - tailLength;
+        var length = archive.Length;
+        if (length < EndRecordBytes)
+            throw new InvalidDataException("Invalid theme archive directory.");
+
+        // ZIPs written by the local library have no archive comment.
+        var footer = new byte[EndRecordBytes];
+        archive.Position = length - footer.Length;
+        await archive.ReadExactlyAsync(footer, cancellationToken).ConfigureAwait(false);
+        if (TryValidateEndRecord(footer, length))
+            return;
+
+        var tail = new byte[(int)Math.Min(length, EndRecordBytes + ushort.MaxValue)];
+        archive.Position = length - tail.Length;
         await archive.ReadExactlyAsync(tail, cancellationToken).ConfigureAwait(false);
-        for (var i = tail.Length - 22; i >= 0; i--)
+        if (!TryValidateEndRecord(tail, length))
+            throw new InvalidDataException("Invalid theme archive directory.");
+    }
+
+    private static bool TryValidateEndRecord(ReadOnlySpan<byte> tail, long archiveLength)
+    {
+        for (var i = tail.Length - EndRecordBytes; i >= 0; i--)
         {
-            if (BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(i)) != 0x06054b50
-                || i + 22 + BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(i + 20)) != tail.Length)
+            var record = tail[i..];
+            if (BinaryPrimitives.ReadUInt32LittleEndian(record) != 0x06054b50
+                || EndRecordBytes + BinaryPrimitives.ReadUInt16LittleEndian(record[20..]) != record.Length)
                 continue;
 
-            var entries = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(i + 10));
-            var size = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(i + 12));
-            var offset = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(i + 16));
-            if (BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(i + 4)) != 0
-                || BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(i + 8)) != entries
+            var entries = BinaryPrimitives.ReadUInt16LittleEndian(record[10..]);
+            var size = BinaryPrimitives.ReadUInt32LittleEndian(record[12..]);
+            var offset = BinaryPrimitives.ReadUInt32LittleEndian(record[16..]);
+            if (BinaryPrimitives.ReadUInt32LittleEndian(record[4..]) != 0
+                || BinaryPrimitives.ReadUInt16LittleEndian(record[8..]) != entries
                 || entries is < 1 or > MaximumFileCount || size > 1024 * 1024
-                || (long)offset + size != archive.Length - tailLength + i)
-                break;
-            return;
+                || (long)offset + size != archiveLength - record.Length)
+                throw new InvalidDataException("Invalid theme archive directory.");
+            return true;
         }
-        throw new InvalidDataException("Invalid theme archive directory.");
+        return false;
     }
 
     private static async Task<ReadOnlyMemory<byte>> ReadDeclaredLengthAsync(

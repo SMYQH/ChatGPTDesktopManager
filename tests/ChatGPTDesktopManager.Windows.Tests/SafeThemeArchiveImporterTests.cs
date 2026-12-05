@@ -19,6 +19,27 @@ public sealed class SafeThemeArchiveImporterTests
         Assert.True(result.WallpaperBytes.IsEmpty);
     }
 
+    [Fact]
+    public async Task Checks_the_end_record_without_reading_theme_payloads()
+    {
+        using var zip = Archive(new[] { ("manifest.json", Manifest(1)) });
+        using var archive = new CountingArchive(zip.ToArray());
+
+        await SafeThemeArchiveImporter.ValidateCentralDirectoryAsync(archive, TestContext.Current.CancellationToken);
+
+        Assert.Equal(22, archive.BytesRead);
+    }
+
+    [Fact]
+    public async Task Supports_a_valid_archive_with_a_comment()
+    {
+        using var zip = Archive(new[] { ("manifest.json", Manifest(1)) }, comment: "Example wallpaper pack.");
+
+        var result = await new SafeThemeArchiveImporter().ImportAsync(zip, TestContext.Current.CancellationToken);
+
+        Assert.Equal("sample", result.Manifest.Id);
+    }
+
     [Theory]
     [InlineData(CompressionLevel.NoCompression)]
     [InlineData(CompressionLevel.Optimal)]
@@ -132,11 +153,13 @@ public sealed class SafeThemeArchiveImporterTests
     }
 
     private static MemoryStream Archive((string Path, string Data)[] items,
-        CompressionLevel compression = CompressionLevel.Optimal)
+        CompressionLevel compression = CompressionLevel.Optimal, string? comment = null)
     {
         var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
+            if (comment is not null)
+                zip.Comment = comment;
             foreach (var item in items)
             {
                 using var writer = new StreamWriter(zip.CreateEntry(item.Path, compression).Open());
@@ -171,4 +194,17 @@ public sealed class SafeThemeArchiveImporterTests
     private static string Manifest(int version, string? wallpaper = null) =>
         System.Text.Json.JsonSerializer.Serialize(new { schemaVersion = version, id = "sample",
             name = "Sample", css = "body {color: #abc}", wallpaper });
+
+    private sealed class CountingArchive(byte[] bytes) : MemoryStream(bytes, writable: false)
+    {
+        public int BytesRead { get; private set; }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var read = Read(buffer.Span);
+            BytesRead += read;
+            return ValueTask.FromResult(read);
+        }
+    }
 }
