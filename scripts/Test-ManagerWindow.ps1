@@ -20,6 +20,8 @@ public static class ManagerWindowCapture
 {
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point { public int X, Y; }
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(nint window, int attribute, out Rect bounds, int size);
@@ -29,10 +31,22 @@ public static class ManagerWindowCapture
     public static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, int flags);
     [DllImport("user32.dll")]
     public static extern nint SetThreadDpiAwarenessContext(nint context);
+    [DllImport("user32.dll")]
+    private static extern nint WindowFromPoint(Point point);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+
+    public static uint GetProcessAt(int x, int y)
+    {
+        nint window = WindowFromPoint(new Point { X = x, Y = y });
+        GetWindowThreadProcessId(window, out uint processId);
+        return processId;
+    }
 }
 '@
     $ScreenshotDirectory = [IO.Directory]::CreateDirectory($ScreenshotDirectory).FullName
 }
+$script:previousScreenshotHash = $null
 
 function Wait-WindowElement($Window, $Condition, [string] $Description) {
     $scope = [System.Windows.Automation.TreeScope]::Descendants
@@ -98,8 +112,21 @@ function Save-WindowScreenshot([string] $Step) {
     if ([ManagerWindowCapture]::DwmGetWindowAttribute($process.MainWindowHandle, 9, [ref]$bounds, 16) -ne 0) {
         throw 'Could not measure the manager frame.'
     }
-    $bitmap = [Drawing.Bitmap]::new($bounds.Right - $bounds.Left, $bounds.Bottom - $bounds.Top)
+    $width = $bounds.Right - $bounds.Left
+    $height = $bounds.Bottom - $bounds.Top
+    foreach ($column in 0.2, 0.5, 0.8) {
+        foreach ($row in 0.2, 0.5, 0.8) {
+            $x = $bounds.Left + [int]($width * $column)
+            $y = $bounds.Top + [int]($height * $row)
+            if ([ManagerWindowCapture]::GetProcessAt($x, $y) -ne $process.Id) {
+                throw "The manager window is obscured at $Step."
+            }
+        }
+    }
+
+    $bitmap = [Drawing.Bitmap]::new($width, $height)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $png = [IO.MemoryStream]::new()
     try {
         $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size)
         $firstPixel = $bitmap.GetPixel(4, 4).ToArgb()
@@ -112,10 +139,16 @@ function Save-WindowScreenshot([string] $Step) {
             }
         }
         if (!$varied) { throw "The screenshot for $Step is blank." }
-        $bitmap.Save((Join-Path $ScreenshotDirectory "$Step.png"), [Drawing.Imaging.ImageFormat]::Png)
+        $bitmap.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+        $bytes = $png.ToArray()
+        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+        if ($hash -ceq $script:previousScreenshotHash) { throw "The screenshot for $Step did not change." }
+        [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step.png"), $bytes)
+        $script:previousScreenshotHash = $hash
         "Captured $Step ($($bitmap.Width)x$($bitmap.Height))."
     }
     finally {
+        $png.Dispose()
         $graphics.Dispose()
         $bitmap.Dispose()
     }

@@ -51,8 +51,6 @@ jobs:
         run: |
           ./scripts/Verify-PublicRelease.ps1
           ./tests/release-guard/Verify-PublicRelease.Tests.ps1
-      - name: Run native tests
-        run: dotnet test src/ChatGPTDesktopManager.sln --configuration Release -p:Platform=${{ matrix.architecture }}
       - name: Publish the native app
         run: >-
           dotnet publish src/ChatGPTDesktopManager.App/ChatGPTDesktopManager.App.csproj --configuration Release
@@ -77,6 +75,9 @@ jobs:
           name: windows-portable-ui-${{ matrix.architecture }}
           path: artifacts/portable-screenshots/*.png
           if-no-files-found: error
+      # Windows Firewall may display a prompt when the socket tests run.
+      - name: Run native tests
+        run: dotnet test src/ChatGPTDesktopManager.sln --configuration Release -p:Platform=${{ matrix.architecture }}
 
   delivery:
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
