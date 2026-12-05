@@ -25,8 +25,8 @@ public sealed class LocalDownloadSettings(string stateDirectory)
             if (file.Length > 16 * 1024)
                 return fallback;
 
-            var saved = await JsonSerializer.DeserializeAsync<UserUpdatePreferences>(file,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            var saved = await JsonSerializer.DeserializeAsync(file, UpdatePreferencesJson.Default.UserUpdatePreferences,
+                cancellationToken).ConfigureAwait(false);
             if (saved?.Downloads?.CacheDirectory is null || !Enum.IsDefined(saved.ChatGptMode))
                 return fallback;
 
@@ -52,8 +52,8 @@ public sealed class LocalDownloadSettings(string stateDirectory)
             await using (var file = new FileStream(staged, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, 4096, useAsync: true))
             {
-                await JsonSerializer.SerializeAsync(file, preferences, cancellationToken: cancellationToken)
-                    .ConfigureAwait(false);
+                await JsonSerializer.SerializeAsync(file, preferences, UpdatePreferencesJson.Default.UserUpdatePreferences,
+                    cancellationToken).ConfigureAwait(false);
                 await file.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
             cancellationToken.ThrowIfCancellationRequested();
