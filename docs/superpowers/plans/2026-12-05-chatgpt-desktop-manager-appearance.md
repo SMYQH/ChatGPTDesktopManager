@@ -179,4 +179,6 @@ A separate x64 probe minimized the manager and invoked its notification icon thr
 
 The manager retains a known restart requirement in memory if the marker or its directory disappears while the manager is open. The shell, exit check, and Appearance page all use the renderer's status. An isolated x64 WinUI test removed a marker after launch and verified that the visible warning and exit block persisted. Confirming Restore while a simulated ChatGPT process was still running kept closure unconfirmed. After simulated process exit, Restore cleared the warning, permitted exit, and requested exactly one normal restart. Tests also cover an unknown process and a missing state directory.
 
+An isolated x64 WinUI probe reproduced a stale Start success message when the simulated renderer disconnected during activation. The fix suppressed success for both Start and Apply during a disconnect. Both kept the warning visible and required Restore. Apply issued one renderer write. Restore cleared the warning after simulated closure. Application tests cover the same timing during Start, Apply, Pause, and Resume.
+
 Narrator and live wallpaper, pause, and restore still need runtime verification.

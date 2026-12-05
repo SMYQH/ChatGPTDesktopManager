@@ -31,10 +31,18 @@ public sealed class ThemeApplicationService
         await _operation.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (PortStatus == CdpPortStatus.Open && _renderer.PortStatus != CdpPortStatus.Open)
+                MarkConnectionLost();
             if (PortStatus != CdpPortStatus.Closed)
                 return PortStatus == CdpPortStatus.Open ? CdpCapability.Started : CdpCapability.AppMustExit;
 
             var result = await _renderer.StartAsync(cancellationToken).ConfigureAwait(false);
+            if (result.Capability == CdpCapability.Started && _renderer.PortStatus != CdpPortStatus.Open)
+            {
+                MarkConnectionLost();
+                return CdpCapability.NoVerifiedListener;
+            }
+
             PortStatus = result.PortStatus;
             State = result.Capability == CdpCapability.Started ? ThemeApplicationState.NoTheme : ThemeApplicationState.Unsupported;
             return result.Capability;
@@ -69,13 +77,19 @@ public sealed class ThemeApplicationService
                 next = _paused;
             if (PortStatus != CdpPortStatus.Open || (pause ? _applied is null : next is null))
                 return false;
+            if (_renderer.PortStatus != CdpPortStatus.Open)
+            {
+                MarkConnectionLost();
+                return false;
+            }
 
             var previousState = State;
             var previousTheme = _applied;
             State = ThemeApplicationState.Applying;
             try
             {
-                if (await _renderer.SetThemeAsync(next, cancellationToken).ConfigureAwait(false))
+                if (await _renderer.SetThemeAsync(next, cancellationToken).ConfigureAwait(false)
+                    && _renderer.PortStatus == CdpPortStatus.Open)
                 {
                     _applied = next;
                     _paused = pause ? previousTheme : null;
@@ -88,17 +102,22 @@ public sealed class ThemeApplicationService
                 // A command may have been received before cancellation. Try to restore the previous value.
             }
 
-            using var rollback = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            try
+            if (_renderer.PortStatus == CdpPortStatus.Open)
             {
-                State = await _renderer.SetThemeAsync(previousTheme, rollback.Token).ConfigureAwait(false)
-                    ? previousState : ThemeApplicationState.Failed;
+                using var rollback = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                try
+                {
+                    State = await _renderer.SetThemeAsync(previousTheme, rollback.Token).ConfigureAwait(false)
+                        ? previousState : ThemeApplicationState.Failed;
+                }
+                catch (OperationCanceledException) when (rollback.IsCancellationRequested)
+                {
+                    State = ThemeApplicationState.Failed;
+                }
             }
-            catch (OperationCanceledException) when (rollback.IsCancellationRequested)
-            {
-                State = ThemeApplicationState.Failed;
-            }
-            PortStatus = _renderer.PortStatus;
+
+            if (_renderer.PortStatus != CdpPortStatus.Open)
+                MarkConnectionLost();
             cancellationToken.ThrowIfCancellationRequested();
             return false;
         }
@@ -118,16 +137,21 @@ public sealed class ThemeApplicationService
             if (PortStatus == CdpPortStatus.Closed || _renderer.PortStatus == CdpPortStatus.Open)
                 return;
 
-            _applied = null;
-            _paused = null;
-            PortStatus = CdpPortStatus.ClosureUnconfirmed;
-            State = ThemeApplicationState.Failed;
+            MarkConnectionLost();
         }
         finally
         {
             _operation.Release();
         }
         ConnectionLost?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void MarkConnectionLost()
+    {
+        _applied = null;
+        _paused = null;
+        PortStatus = CdpPortStatus.ClosureUnconfirmed;
+        State = ThemeApplicationState.Failed;
     }
 
     public async Task<RendererRestoreResult> RestoreOfficialAsync(CancellationToken cancellationToken)

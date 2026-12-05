@@ -129,6 +129,51 @@ public sealed class ThemeApplicationServiceTests
         Assert.Equal(CdpCapability.AppMustExit, await service.StartAsync(true, token));
     }
 
+    [Fact]
+    public async Task DisconnectBeforeStartReturnsDoesNotReportSuccess()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new Renderer { DisconnectOnStart = true };
+        var service = new ThemeApplicationService(renderer);
+
+        Assert.Equal(CdpCapability.NoVerifiedListener, await service.StartAsync(true, token));
+        Assert.Equal(ThemeApplicationState.Failed, service.State);
+        Assert.Equal(CdpPortStatus.ClosureUnconfirmed, service.PortStatus);
+        Assert.Equal(CdpCapability.AppMustExit, await service.StartAsync(true, token));
+    }
+
+    [Theory]
+    [InlineData("apply")]
+    [InlineData("pause")]
+    [InlineData("resume")]
+    public async Task DisconnectBeforeThemeChangeReturnsDoesNotReportSuccessOrRetryTheWrite(string action)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new Renderer();
+        var service = new ThemeApplicationService(renderer);
+        var theme = new ValidatedTheme(new(1, "one", "One", "", null), ReadOnlyMemory<byte>.Empty);
+        await service.StartAsync(true, token);
+        if (action is "pause" or "resume")
+            Assert.True(await service.ApplyAsync(theme, token));
+        if (action == "resume")
+            Assert.True(await service.PauseAsync(token));
+        var writes = renderer.Writes;
+        renderer.DisconnectOnWrite = true;
+
+        var completed = await (action switch
+        {
+            "apply" => service.ApplyAsync(theme, token),
+            "pause" => service.PauseAsync(token),
+            "resume" => service.ResumeAsync(token),
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        });
+
+        Assert.False(completed);
+        Assert.Equal(writes + 1, renderer.Writes);
+        Assert.Equal(ThemeApplicationState.Failed, service.State);
+        Assert.Equal(CdpPortStatus.ClosureUnconfirmed, service.PortStatus);
+    }
+
     private sealed class Renderer : IChatGptRendererSession
     {
         public event EventHandler? ConnectionLost;
@@ -140,7 +185,10 @@ public sealed class ThemeApplicationServiceTests
         }
 
         public int Starts { get; private set; }
+        public int Writes { get; private set; }
         public ValidatedTheme? Theme { get; private set; }
+        public bool DisconnectOnStart { get; init; }
+        public bool DisconnectOnWrite { get; set; }
         public bool FailNextWrite { get; set; }
         public TaskCompletionSource? WaitAfterActivation { get; init; }
         public TaskCompletionSource? WaitAfterNextWrite { get; set; }
@@ -157,11 +205,14 @@ public sealed class ThemeApplicationServiceTests
                 waiting.TrySetResult();
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
             }
+            if (DisconnectOnStart)
+                LoseConnection();
             return StartResult;
         }
 
         public async Task<bool> SetThemeAsync(ValidatedTheme? theme, CancellationToken token)
         {
+            Writes++;
             if (FailNextWrite)
             {
                 FailNextWrite = false;
@@ -175,6 +226,8 @@ public sealed class ThemeApplicationServiceTests
                 waiting.TrySetResult();
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
             }
+            if (DisconnectOnWrite)
+                LoseConnection();
             return true;
         }
 
