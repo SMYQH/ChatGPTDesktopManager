@@ -19,7 +19,7 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer();
         using var connection = await renderer.ConnectAsync(Token);
 
-        Assert.True(await connection.SetStyleAsync("body { color: #123; }", usesWallpaper: true, Token));
+        Assert.True(await connection.SetStyleAsync(static () => "body { color: #123; }", usesWallpaper: true, Token));
 
         var surface = Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "DOM.querySelector");
         Assert.Equal(LoopbackCdpConnection.MainSurfaceSelector, surface.GetProperty("params").GetProperty("selector").GetString());
@@ -33,7 +33,7 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer("[]", """[{"type":"page","url":"about:blank"}]""");
         using var connection = await renderer.ConnectAsync(Token);
 
-        await connection.SetStyleAsync("body { color: #123; }", usesWallpaper: true, Token);
+        await connection.SetStyleAsync(static () => "body { color: #123; }", usesWallpaper: true, Token);
 
         Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
     }
@@ -44,9 +44,13 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer { SurfaceAppearsOnQuery = 2 };
         using var connection = await renderer.ConnectAsync(Token);
 
-        await connection.SetStyleAsync("body { color: #123; }", usesWallpaper: true, Token);
+        var applied = await connection.SetStyleAsync(() =>
+        {
+            Assert.Equal(2, renderer.Requests.Count(request => request.GetProperty("method").GetString() == "DOM.querySelector"));
+            return "body { color: #123; }";
+        }, usesWallpaper: true, Token);
 
-        Assert.Equal(2, renderer.Requests.Count(request => request.GetProperty("method").GetString() == "DOM.querySelector"));
+        Assert.True(applied);
         Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
     }
 
@@ -56,9 +60,12 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer { SurfaceAppearsOnQuery = int.MaxValue };
         using var connection = await renderer.ConnectAsync(Token);
 
-        Assert.False(await connection.SetStyleAsync("test", usesWallpaper: true, Token));
+        Assert.False(await connection.SetStyleAsync(
+            static () => throw new InvalidOperationException("A missing surface should skip stylesheet preparation."),
+            usesWallpaper: true, Token));
 
-        Assert.DoesNotContain(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
+        Assert.DoesNotContain(renderer.Requests, request =>
+            request.GetProperty("method").GetString() is "CSS.createStyleSheet" or "CSS.setStyleSheetText");
         Assert.True(connection.IsOpen);
     }
 
@@ -79,7 +86,7 @@ public sealed class LoopbackCdpConnectionTests
         await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
 
         Assert.False(connection.IsOpen);
-        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync("test", false, Token));
+        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync(static () => "test", false, Token));
     }
 
     [Fact]
@@ -88,7 +95,7 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer { DisplaceStyleReply = true };
         using var connection = await renderer.ConnectAsync(Token);
 
-        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync("test", false, Token));
+        await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync(static () => "test", false, Token));
 
         Assert.False(connection.IsOpen);
     }
@@ -100,7 +107,7 @@ public sealed class LoopbackCdpConnectionTests
         using var connection = await renderer.ConnectAsync(Token);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
-        var write = connection.SetStyleAsync("test", false, limit.Token);
+        var write = connection.SetStyleAsync(static () => "test", false, limit.Token);
         await renderer.SuppressedStyle.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
         limit.CancelAfter(TimeSpan.FromMilliseconds(40));
 

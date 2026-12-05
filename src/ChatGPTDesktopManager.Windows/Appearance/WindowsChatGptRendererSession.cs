@@ -132,9 +132,10 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         timeout.CancelAfter(TimeSpan.FromSeconds(usesWallpaper ? 12 : 5));
         try
         {
-            var css = theme is null ? "" : await Task.Run(() => BuildCss(theme), timeout.Token).ConfigureAwait(false);
-            return await connection.SetStyleAsync(css, usesWallpaper, timeout.Token).ConfigureAwait(false)
-                ? ThemeChangeResult.Completed : ThemeChangeResult.WallpaperSurfaceUnavailable;
+            Func<string> prepareStyle = theme is null ? static () => "" : () => BuildCss(theme);
+            var applied = await Task.Run(() => connection.SetStyleAsync(prepareStyle, usesWallpaper, timeout.Token),
+                timeout.Token).ConfigureAwait(false);
+            return applied ? ThemeChangeResult.Completed : ThemeChangeResult.WallpaperSurfaceUnavailable;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

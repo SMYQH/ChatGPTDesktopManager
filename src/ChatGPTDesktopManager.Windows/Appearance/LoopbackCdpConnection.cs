@@ -143,11 +143,13 @@ internal sealed class LoopbackCdpConnection : IDisposable
         await SendAsync("CSS.enable", null, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<bool> SetStyleAsync(string text, bool usesWallpaper, CancellationToken cancellationToken)
+    public async Task<bool> SetStyleAsync(Func<string> prepareStyle, bool usesWallpaper, CancellationToken cancellationToken)
     {
         if (usesWallpaper && !await WaitForMainSurfaceAsync(cancellationToken).ConfigureAwait(false))
             return false;
 
+        cancellationToken.ThrowIfCancellationRequested();
+        var text = prepareStyle();
         var frame = await ReadMainFrameAsync(cancellationToken).ConfigureAwait(false);
         if (GetDocument(frame) != Volatile.Read(ref _frame) || !IsBundledOrigin(frame.GetProperty("url").GetString()))
         {
