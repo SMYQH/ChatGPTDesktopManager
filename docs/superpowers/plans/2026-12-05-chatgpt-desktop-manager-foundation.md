@@ -44,7 +44,7 @@
 - [ ] **步骤 1：** 使用 Context7 查询当前 .NET 10、WinUI 3、Windows App SDK、MSIX 和 Windows 支持矩阵。逐项记录官方来源和查询日期。
 - [ ] **步骤 2：** 从 Visual Studio 官方模板创建最小 C# packaged WinUI 3 app，确认是否可切换到 net10.0-windows；验证 x64 与 ARM64 构建、普通用户启动、安装/卸载和自定义 URI 激活。
 - [ ] **步骤 3：** 验证管理员策略写入方案与选择的打包身份兼容。若需要独立提权 broker，记录其范围、签名和最小权限。
-- [ ] **步骤 4：** 在决策记录中锁定版本、目标框架、最低系统版本、打包形态、签名边界和升级方式。若官方支持不满足 .NET 10，停止并请用户决定，不静默降级。
+- [x] **步骤 4：** 在决策记录中锁定版本、目标框架、最低系统版本、打包形态、签名边界和升级方式。若官方支持不满足 .NET 10，停止并请用户决定，不静默降级。
 - [ ] **步骤 5：** 重新构建最小模板，确认 x64 与 ARM64 均成功；记录完整命令、SDK 版本和构建输出。
 
 ### 任务 2：解决方案结构与依赖边界
@@ -66,21 +66,21 @@
 - 允许引用：App → Application、Windows；Application → Core；Windows → Application、Core；测试项目 → 被测项目。
 - 禁止引用：Core → 任一其他项目；Application → App 或 Windows；Windows → App。
 
-- [ ] **步骤 1：** 创建 Architecture.Tests 最小测试项目并写四项项目引用图测试：Core 无项目引用；Application 只引用 Core；Windows 不引用 App；App 只引用 Application 与 Windows。
+- [x] **步骤 1：** 创建 Architecture.Tests 最小测试项目并写四项项目引用图测试：Core 无项目引用；Application 只引用 Core；Windows 不引用 App；App 只引用 Application 与 Windows。
 - [ ] **步骤 2：** 运行下方测试命令，确认新测试因项目尚未建立而失败。
 
 ~~~powershell
 dotnet test tests/ChatGPTDesktopManager.Architecture.Tests/ChatGPTDesktopManager.Architecture.Tests.csproj
 ~~~
 
-- [ ] **步骤 3：** 沿用任务 1 的 WinUI App 模板，建立四个产品项目和其余四个 xUnit v3 测试项目；按允许的引用图配置项目引用。将 nullable 与隐式 using 等公共编译设置放入 Directory.Build.props。
-- [ ] **步骤 4：** 重跑架构测试，并运行下方构建命令。两条命令均须通过，且不得引入第二个桌面进程项目。
+- [x] **步骤 3：** 沿用任务 1 的 WinUI App 模板，建立四个产品项目和其余四个 xUnit v3 测试项目；按允许的引用图配置项目引用。将 nullable 与隐式 using 等公共编译设置放入 Directory.Build.props。
+- [x] **步骤 4：** 重跑架构测试，并运行下方构建命令。两条命令均须通过，且不得引入第二个桌面进程项目。
 
 ~~~powershell
 dotnet build src/ChatGPTDesktopManager.sln
 ~~~
 
-- [ ] **步骤 5：** 提交解决方案骨架与架构测试。
+- [x] **步骤 5：** 提交解决方案骨架与架构测试。
 
 ### 任务 3：MVVM 外壳与设置风格导航
 
@@ -97,11 +97,11 @@ dotnet build src/ChatGPTDesktopManager.sln
 - IAppNavigationService.Navigate(ShellSection destination) : void。
 - ShellViewModel 暴露 CurrentSection、可观察的导航项和 NavigateCommand。
 
-- [ ] **步骤 1：** 写测试：NavigateCommand 被调用后更新 CurrentSection 并调用导航服务一次；选择同一节不产生重复导航。
+- [x] **步骤 1：** 写测试：NavigateCommand 被调用后更新 CurrentSection 并调用导航服务一次；选择同一节不产生重复导航。
 - [ ] **步骤 2：** 运行 App.Tests，确认测试因 ShellViewModel 或导航服务未定义而失败。
-- [ ] **步骤 3：** 实现 ViewModel 与导航契约；用 CommunityToolkit.Mvvm 提供通知和命令，不把页面生命周期或系统调用塞进 ViewModel。
+- [x] **步骤 3：** 实现 ViewModel 与导航契约；用 CommunityToolkit.Mvvm 提供通知和命令，不把页面生命周期或系统调用塞进 ViewModel。
 - [x] **步骤 4：** 将 ShellPage 实现为 Fluent 2 / Windows 设置风格 NavigationView；页面只在首次导航时创建。测试通过后运行桌面应用，确认键盘导航、浅/深色主题与屏幕阅读器名称可用。见[平台验证记录](../../decisions/0001-platform-target-and-packaging.md#evidence-and-open-checks)。
-- [ ] **步骤 5：** 运行 App.Tests 与解决方案构建；提交外壳。
+- [x] **步骤 5：** 运行 App.Tests 与解决方案构建；提交外壳。
 
 ### 任务 4：统一诊断日志与隐私边界
 
@@ -124,16 +124,18 @@ dotnet build src/ChatGPTDesktopManager.sln
 - LocalDiagnosticLog 写入仅含允许字段的本地滚动日志；不接收任意对象序列化。
 - DiagnosticsViewModel.CopyLogCommand 只复制 ExportSanitizedAsync 返回值。
 
-- [ ] **步骤 1：** 写测试：时间戳、功能名、事件名可写；凭据字段、查询字符串、主题 CSS 与用户内容不能进入日志；复制命令只能收到脱敏导出文本。
+- [x] **步骤 1：** 写测试：时间戳、功能名、事件名可写；凭据字段、查询字符串、主题 CSS 与用户内容不能进入日志；复制命令只能收到脱敏导出文本。
 - [ ] **步骤 2：** 运行 Windows.Tests，确认隐私测试失败。
-- [ ] **步骤 3：** 实现固定字段日志格式、大小上限和滚动；按平台决策选择用户本地数据目录与序列化方式。生成导出文本前再次过滤敏感字段。
+- [x] **步骤 3：** 实现固定字段日志格式、大小上限和滚动；按平台决策选择用户本地数据目录与序列化方式。生成导出文本前再次过滤敏感字段。
 - [ ] **步骤 4：** 按当前 Microsoft 文档用 DataPackage.SetText 与 Clipboard.SetContent 实现复制；复制失败时显示状态，不清空或覆盖用户剪贴板。
 - [ ] **步骤 5：** 重跑日志与 ViewModel 测试；手动复制日志并确认输出不含 bak/ 资料或 ChatGPT 用户数据。
-- [ ] **步骤 6：** 运行全部架构测试和解决方案构建；提交诊断页与日志实现。
+- [x] **步骤 6：** 运行全部架构测试和解决方案构建；提交诊断页与日志实现。
 
 ## 计划内验证
 
 每个任务只执行其明确列出的测试和构建；基础阶段不做性能基准。x64/ARM64 构建和 UI 手工检查必须记录在阶段验收中。
+
+At `eb3b9f5`, the solution built, all five architecture tests passed, and all 21 x64 App tests passed. The two Windows diagnostics tests passed separately. The solution declares one WinUI executable. Commits `c022dd1` and `92fc251` contain the initial shell and diagnostics implementation. The initial failing test runs still need evidence.
 
 The status text in Install, Updates, Appearance, Community themes and Settings emits a polite UI Automation live-region event when the visible text changes. An external observer verified the Install progress, signature error and size error. The Narrator walkthrough remains open. [Microsoft live-region guidance](https://learn.microsoft.com/en-us/accessibility-tools-docs/items/uwpxaml/text_livesetting)
 
@@ -149,4 +151,4 @@ Diagnostics records allowlisted outcomes for package checks, pause, deployment a
 
 An isolated x64 WinUI test used a temporary log and a simulated clipboard. Invoking Copy diagnostics exported only the approved records, discarded a fixture with a free-text field, showed localized failure feedback, and renewed the success message after a repeated copy. The Windows clipboard and installed scheduled task still need runtime verification.
 
-The standard-user test process could not create a separate clipboard on this host. The interactive clipboard contained user data, so the fixture left it untouched.
+The interactive clipboard contained user data. Windows returned `ERROR_ALREADY_EXISTS` (`183`) for the logon's default window station and `ERROR_ACCESS_DENIED` (`5`) for a fresh named station. Both probes stopped before copying. Native copy still needs a disposable interactive session or a dedicated window station. [Windows window-station creation](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createwindowstationw)

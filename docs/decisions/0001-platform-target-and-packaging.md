@@ -18,7 +18,7 @@ Build and isolated WinUI launch verified. MSIX deployment and elevated policy wr
 
 Built for both architectures with `dotnet build src/ChatGPTDesktopManager.App/ChatGPTDesktopManager.App.csproj -p:Platform=x64 -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never`. Repeat with `-p:Platform=ARM64`. Both produced MSIX files. Their manifests agree on package identity and declare `en-US`, `zh-Hans`, and `dreamskin`. Symbol package generation warned that this machine lacks `mspdbcmf.exe`.
 
-The x64 host is Windows 10 IoT Enterprise LTSC 2021 (19044). Its AppX service rejected the signed Microsoft runtime during registration with `0x80073CF6`. A self-contained development build bypassed the missing dependency. Windows then rejected unsigned loose registration with `0x80073CFF`. This host's `Add-AppxPackage` lacks `-AllowUnsigned`.
+The x64 host is Windows 10 IoT Enterprise LTSC 2021 (19044). AppX Deployment Server event 404 reported `0x80073CF6` for Microsoft Windows App Runtime 2.7.0. Its inner error, `0x80074005`, occurred while Windows registered `windows.internal.UndockedDeh.InstallMyself`. A self-contained development build bypassed the missing dependency. Windows then rejected unsigned loose registration with `0x80073CFF`. This host's `Add-AppxPackage` lacks `-AllowUnsigned`.
 
 A separate unpackaged WinUI probe using the same source constructed the shell and navigated Home, Install, Updates, Appearance, and Diagnostics. Windows resolved resources for both `en-US` and `zh-Hans`. Settings needs package identity to display the installed version. The probe did not exercise Settings, accessibility, or package activation.
 
