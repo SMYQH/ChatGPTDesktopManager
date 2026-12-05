@@ -53,8 +53,12 @@ public sealed class ResumablePackageDownloadServiceTests
             var next = new PackageRelease(newRelease, old.Architecture, old.DownloadUri, old.Size, old.Publisher,
                 old.Identity, entityTag: old.EntityTag);
             verifier.Failure = PackageVerificationFailure.Signature;
-            await Assert.ThrowsAsync<InvalidDataException>(() =>
+            var failure = await Assert.ThrowsAsync<PackageVerificationException>(() =>
                 downloader.DownloadAsync(next, newPackage, new RecordedProgress(), token));
+            Assert.Equal(PackageVerificationFailure.Signature, failure.Failure);
+            Assert.False(File.Exists(newPackage));
+            Assert.False(File.Exists(newPackage + ".partial.msix"));
+            Assert.False(File.Exists(newPackage + ".partial.msix.etag"));
             Assert.True(File.Exists(oldPackage));
 
             if (priorState == "replaced")
@@ -79,6 +83,34 @@ public sealed class ResumablePackageDownloadServiceTests
                 Assert.False(File.Exists(oldPackage));
             Assert.Equal("12345678", await File.ReadAllTextAsync(newPackage, token));
             Assert.Equal("User copy", await File.ReadAllTextAsync(unowned, token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Invalid_cached_package_reports_failed_check_and_preserves_existing_file()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 8, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity);
+        var target = Path.Combine(directory.FullName, $"ChatGPT-x64-{release.Version}.msix");
+        try
+        {
+            await File.WriteAllTextAsync(target, "User copy", token);
+            using var http = new HttpClient(new ResponseHandler(_ => throw new InvalidOperationException("Unexpected request.")));
+            var verifier = new PassingVerifier { Failure = PackageVerificationFailure.Length };
+            var downloader = new ResumablePackageDownloadService(directory.FullName, verifier, http);
+
+            var failure = await Assert.ThrowsAsync<PackageVerificationException>(() =>
+                downloader.DownloadAsync(release, target, new RecordedProgress(), token));
+
+            Assert.Equal(PackageVerificationFailure.Length, failure.Failure);
+            Assert.Equal("User copy", await File.ReadAllTextAsync(target, token));
         }
         finally
         {

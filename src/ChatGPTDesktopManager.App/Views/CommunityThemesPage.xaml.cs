@@ -18,6 +18,7 @@ public sealed partial class CommunityThemesPage : UserControl
         ViewModel = viewModel;
         _confirm = confirm;
         InitializeComponent();
+        LiveRegion.WatchText(Status);
         AutomationProperties.SetName(CommunityList, Strings.Get("CommunityThemes.Text"));
         ViewModel.PropertyChanged += (_, _) => RefreshStatus();
         Loaded += (_, _) =>

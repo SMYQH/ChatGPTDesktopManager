@@ -29,7 +29,7 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier) :
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         var result = await verifier.VerifyAsync(path, release, token).ConfigureAwait(false);
         if (!result.IsValid)
-            return PackageOperationStatus.InvalidPackage;
+            throw new PackageVerificationException(result.Failure);
         if (!WindowsPackageDiskSpace.Current.CanDeploy(release.Size))
             return PackageOperationStatus.InsufficientSpace;
         if (mayInstall is not null && !await mayInstall(token).ConfigureAwait(false))
@@ -81,7 +81,8 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier) :
         {
             return PackageOperationStatus.Cancelled;
         }
-        catch (Exception exception) when (exception is IOException or COMException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is (IOException or COMException or UnauthorizedAccessException)
+            and not PackageVerificationException)
         {
             return ConvertDeploymentError(exception.HResult);
         }

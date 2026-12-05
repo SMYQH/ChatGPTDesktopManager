@@ -15,6 +15,7 @@ public sealed partial class InstallPage : Page
     {
         ViewModel = viewModel;
         InitializeComponent();
+        LiveRegion.WatchText(OperationStatus);
         RemovalOptions.Visibility = showRemoval ? Visibility.Visible : Visibility.Collapsed;
         ViewModel.PropertyChanged += (_, args) =>
         {

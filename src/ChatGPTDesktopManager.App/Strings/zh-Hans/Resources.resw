@@ -38,6 +38,15 @@
   <data name="PackageAccessDenied" xml:space="preserve"><value>Windows 阻止了此账号部署应用。</value></data>
   <data name="PackagePreservationUnavailable" xml:space="preserve"><value>Windows 无法在保留数据的同时卸载此包。ChatGPT 仍已安装。</value></data>
   <data name="PackageInvalidPackage" xml:space="preserve"><value>安装包验证失败。</value></data>
+  <data name="PackageVerificationLength" xml:space="preserve"><value>安装包大小与官方版本不符。</value></data>
+  <data name="PackageVerificationHash" xml:space="preserve"><value>安装包校验和与官方版本不符。</value></data>
+  <data name="PackageVerificationSignature" xml:space="preserve"><value>Windows 无法验证安装包的数字签名。</value></data>
+  <data name="PackageVerificationManifest" xml:space="preserve"><value>安装包清单缺失或无效。</value></data>
+  <data name="PackageVerificationIdentity" xml:space="preserve"><value>安装包标识与 ChatGPT 不符。</value></data>
+  <data name="PackageVerificationPublisher" xml:space="preserve"><value>安装包发布者与官方版本不符。</value></data>
+  <data name="PackageVerificationArchitecture" xml:space="preserve"><value>安装包架构与所需架构不符。</value></data>
+  <data name="PackageVerificationVersion" xml:space="preserve"><value>安装包版本与官方版本不符。</value></data>
+  <data name="PackageVerificationInaccessible" xml:space="preserve"><value>无法打开安装包进行验证。</value></data>
   <data name="PackageCancelled" xml:space="preserve"><value>操作已取消。</value></data>
   <data name="PackageFailed" xml:space="preserve"><value>操作失败。请检查网络或重试。</value></data>
   <data name="PackageVersions" xml:space="preserve"><value>已安装：{0}    可用：{1}</value></data>

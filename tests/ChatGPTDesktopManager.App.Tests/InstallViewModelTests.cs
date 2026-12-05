@@ -123,6 +123,35 @@ public sealed class InstallViewModelTests
         Assert.False(model.InstallCommand.CanExecute(null));
     }
 
+    [Theory]
+    [InlineData("download", PackageVerificationFailure.Signature, "PackageVerificationSignature")]
+    [InlineData("verify", PackageVerificationFailure.Architecture, "PackageVerificationArchitecture")]
+    [InlineData("deploy", PackageVerificationFailure.Manifest, "PackageVerificationManifest")]
+    public async Task Install_shows_the_failed_verification_check(string stage, PackageVerificationFailure failure,
+        string expectedStatus)
+    {
+        var installed = new Version(26, 12, 4, 0);
+        var packages = new PackageWorkflow(false)
+        {
+            InstalledVersion = installed,
+            WaitForFirstDownloadCancellation = false,
+            DownloadError = stage == "download" ? new PackageVerificationException(failure) : null,
+            VerificationFailure = stage == "verify" ? failure : PackageVerificationFailure.None,
+            DeploymentError = stage == "deploy" ? new PackageVerificationException(failure) : null
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, packages, "cache");
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator),
+            () => new MemoryStream(), new UninstallChatGpt(packages));
+        await model.CheckCommand.ExecuteAsync(null);
+
+        await model.InstallCommand.ExecuteAsync(null);
+
+        Assert.Equal(expectedStatus, model.StatusKey);
+        Assert.Equal(installed.ToString(), model.Installed);
+        Assert.False(packages.Deployed);
+    }
+
     [Fact]
     public async Task Uninstall_reports_the_package_already_removed_by_another_tool()
     {
@@ -204,10 +233,15 @@ public sealed class InstallViewModelTests
         public bool WaitForFirstDownloadCancellation { get; init; } = true;
         public int DownloadAttempts => _attempts;
         public Exception? CatalogError { get; set; }
+        public Exception? DownloadError { get; init; }
+        public PackageVerificationFailure VerificationFailure { get; init; } = PackageVerificationFailure.None;
+        public Exception? DeploymentError { get; init; }
 
         public async Task DownloadAsync(PackageRelease release, string path, IProgress<DownloadProgress> progress,
             CancellationToken cancellationToken)
         {
+            if (DownloadError is { } error)
+                throw error;
             if (++_attempts == 1 && WaitForFirstDownloadCancellation)
             {
                 progress.Report(new DownloadProgress(1024, release.Size, canResume));
@@ -226,11 +260,13 @@ public sealed class InstallViewModelTests
             Task.FromResult(InstalledVersion);
 
         public Task<PackageVerificationResult> VerifyAsync(string path, PackageRelease release,
-            CancellationToken cancellationToken) => Task.FromResult(new PackageVerificationResult(PackageVerificationFailure.None));
+            CancellationToken cancellationToken) => Task.FromResult(new PackageVerificationResult(VerificationFailure));
 
         public Task<PackageOperationStatus> InstallAsync(string path, PackageRelease release,
             CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayInstall)
         {
+            if (DeploymentError is { } error)
+                return Task.FromException<PackageOperationStatus>(error);
             if (InstalledOnDeployment is { } newer)
             {
                 InstalledVersion = newer;

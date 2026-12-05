@@ -163,7 +163,9 @@ public sealed class InstallViewModel : ObservableObject
             SetRelease(selected with { Installed = result.Installed });
         if (result.Status == PackageOperationStatus.Cancelled)
             return ReportStopped();
-        StatusKey = "Package" + result.Status;
+        StatusKey = result.VerificationFailure is { } failure
+            && failure is not (PackageVerificationFailure.None or PackageVerificationFailure.Unverified)
+            ? "PackageVerification" + failure : "Package" + result.Status;
         return GetOutcome(result.Status);
     }, cancellationToken);
 

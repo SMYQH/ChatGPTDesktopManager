@@ -13,7 +13,8 @@ public sealed record ChatGptReleaseStatus(Version? Installed, PackageRelease? Av
         && Available is not null && (Installed is null || Available.Version > Installed);
 }
 
-public sealed record ChatGptInstallResult(PackageOperationStatus Status, Version? Installed = null);
+public sealed record ChatGptInstallResult(PackageOperationStatus Status, Version? Installed = null,
+    PackageVerificationFailure? VerificationFailure = null);
 
 public sealed class ChatGptUpdateCoordinator(
     PackageArchitecture architecture,
@@ -60,7 +61,7 @@ public sealed class ChatGptUpdateCoordinator(
         CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? mayInstall = null)
     {
         if (release.Architecture != architecture)
-            return new(PackageOperationStatus.InvalidPackage);
+            return new(PackageOperationStatus.InvalidPackage, VerificationFailure: PackageVerificationFailure.Architecture);
 
         var installed = await installation.GetInstalledVersionAsync(cancellationToken).ConfigureAwait(false);
         if (installed >= release.Version)
@@ -68,20 +69,25 @@ public sealed class ChatGptUpdateCoordinator(
 
         var architectureLabel = PackageRelease.GetArchitectureLabel(architecture);
         var destination = Path.Combine(downloadDirectory, $"ChatGPT-{architectureLabel}-{release.Version}.msix");
+        PackageOperationStatus status;
         try
         {
             await download.DownloadAsync(release, destination, progress, cancellationToken).ConfigureAwait(false);
+            var verified = await verifier.VerifyAsync(destination, release, cancellationToken).ConfigureAwait(false);
+            if (!verified.IsValid)
+                return new(PackageOperationStatus.InvalidPackage, VerificationFailure: verified.Failure);
+
+            status = await installer.InstallAsync(destination, release, cancellationToken, mayInstall).ConfigureAwait(false);
         }
         catch (InsufficientPackageSpaceException)
         {
             return new(PackageOperationStatus.InsufficientSpace);
         }
+        catch (PackageVerificationException error)
+        {
+            return new(PackageOperationStatus.InvalidPackage, VerificationFailure: error.Failure);
+        }
 
-        var verified = await verifier.VerifyAsync(destination, release, cancellationToken).ConfigureAwait(false);
-        if (!verified.IsValid)
-            return new(PackageOperationStatus.InvalidPackage);
-
-        var status = await installer.InstallAsync(destination, release, cancellationToken, mayInstall).ConfigureAwait(false);
         if (status == PackageOperationStatus.AlreadyCurrent)
         {
             installed = await installation.GetInstalledVersionAsync(cancellationToken).ConfigureAwait(false);

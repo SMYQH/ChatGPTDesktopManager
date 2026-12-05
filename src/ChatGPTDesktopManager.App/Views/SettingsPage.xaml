@@ -12,7 +12,7 @@
                          Text="{x:Bind ViewModel.CacheDirectory, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                 <CheckBox x:Uid="SettingsResume" IsChecked="{x:Bind ViewModel.Resume, Mode=TwoWay}" />
                 <Button x:Uid="SettingsSave" x:Name="SaveButton" Click="OnSave" />
-                <TextBlock Text="{x:Bind ViewModel.CacheMessage, Mode=OneWay}" TextWrapping="Wrap"
+                <TextBlock x:Name="CacheStatus" Text="{x:Bind ViewModel.CacheMessage, Mode=OneWay}" TextWrapping="Wrap"
                            AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
         </Border>
@@ -23,7 +23,7 @@
                 <TextBlock x:Uid="SettingsManager" Style="{StaticResource SubtitleTextBlockStyle}" />
                 <TextBlock Text="{x:Bind ViewModel.InstalledVersionText}" TextWrapping="Wrap" />
                 <Button x:Uid="SettingsManagerCheck" x:Name="CheckButton" Click="OnCheck" />
-                <TextBlock Text="{x:Bind ViewModel.ManagerMessage, Mode=OneWay}" TextWrapping="Wrap"
+                <TextBlock x:Name="ManagerStatus" Text="{x:Bind ViewModel.ManagerMessage, Mode=OneWay}" TextWrapping="Wrap"
                            AutomationProperties.LiveSetting="Polite" />
                 <HyperlinkButton x:Uid="SettingsOpenRelease" x:Name="ReleaseLink"
                                  NavigateUri="{x:Bind ViewModel.Release, Mode=OneWay}" Visibility="Collapsed" />

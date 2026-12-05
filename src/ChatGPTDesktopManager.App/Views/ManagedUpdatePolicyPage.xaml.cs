@@ -11,6 +11,7 @@ public sealed partial class ManagedUpdatePolicyPage : UserControl
     {
         ViewModel = viewModel;
         InitializeComponent();
+        LiveRegion.WatchText(PolicyStatus);
         ViewModel.PropertyChanged += (_, _) => UpdateStatus();
         UpdateStatus();
         Loaded += (_, _) =>

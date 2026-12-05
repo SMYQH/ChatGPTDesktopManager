@@ -135,6 +135,8 @@ dotnet build src/ChatGPTDesktopManager.sln
 
 每个任务只执行其明确列出的测试和构建；基础阶段不做性能基准。x64/ARM64 构建和 UI 手工检查必须记录在阶段验收中。
 
+The status text in Install, Updates, Appearance, Community themes and Settings emits a polite UI Automation live-region event when the visible text changes. An external observer verified the Install progress, signature error and size error. The Narrator walkthrough remains open. [Microsoft live-region guidance](https://learn.microsoft.com/en-us/accessibility-tools-docs/items/uwpxaml/text_livesetting)
+
 ## Diagnostics verification
 
 Diagnostics records allowlisted outcomes for package checks, pause, deployment and removal, manager release checks, update schedules and scheduled runs, local update-policy changes, and appearance sessions. Logs store only the timestamp, feature, and approved event name. The running manager and the scheduled process coordinate appends, rotation, and export through an exclusive file lock. The concurrent-writer test verified interleaved writes through two instances against a temporary log.

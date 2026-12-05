@@ -27,6 +27,7 @@ public sealed partial class AppearancePage : Page
         ViewModel = viewModel;
         _picker = picker;
         InitializeComponent();
+        LiveRegion.WatchText(Status);
         if (community is not null)
         {
             _community = new CommunityThemesPage(community, ConfirmCommunityImportAsync);

@@ -70,15 +70,14 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
 
         if (File.Exists(target))
         {
-            if ((await _verifier.VerifyAsync(target, release, cancellationToken).ConfigureAwait(false)).IsValid)
-            {
-                if (isManagedName)
-                    PackageCacheRetention.ReuseVerifiedPackage(_root, target, prefix);
-                progress.Report(new DownloadProgress(release.Size, release.Size, false));
-                return;
-            }
+            var cached = await _verifier.VerifyAsync(target, release, cancellationToken).ConfigureAwait(false);
+            if (!cached.IsValid)
+                throw new PackageVerificationException(cached.Failure);
 
-            throw new IOException("An unrelated or invalid package already exists at the destination.");
+            if (isManagedName)
+                PackageCacheRetention.ReuseVerifiedPackage(_root, target, prefix);
+            progress.Report(new DownloadProgress(release.Size, release.Size, false));
+            return;
         }
 
         var etag = EntityTagHeaderValue.TryParse(release.EntityTag, out var tag)
@@ -126,7 +125,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
 
             var result = await _verifier.VerifyAsync(partial, release, cancellationToken).ConfigureAwait(false);
             if (!result.IsValid)
-                throw new InvalidDataException($"Package validation failed: {result.Failure}.");
+                throw new PackageVerificationException(result.Failure);
 
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(partial, target);
@@ -135,7 +134,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 PackageCacheRetention.RememberVerifiedPackage(_root, target, prefix);
             progress.Report(new DownloadProgress(release.Size, release.Size, false));
         }
-        catch (Exception error) when (error is InvalidDataException || !resumable)
+        catch (Exception error) when (error is InvalidDataException or PackageVerificationException || !resumable)
         {
             File.Delete(metadata);
             File.Delete(partial);

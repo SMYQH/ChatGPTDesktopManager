@@ -1,3 +1,4 @@
+using ChatGPTDesktopManager.App.Services;
 using ChatGPTDesktopManager.App.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,6 +15,8 @@ public sealed partial class SettingsPage : Page
         ViewModel = viewModel;
         _openDiagnostics = openDiagnostics;
         InitializeComponent();
+        LiveRegion.WatchText(CacheStatus);
+        LiveRegion.WatchText(ManagerStatus);
         ViewModel.PropertyChanged += (_, _) =>
         {
             SaveButton.IsEnabled = CheckButton.IsEnabled = !ViewModel.IsBusy;
