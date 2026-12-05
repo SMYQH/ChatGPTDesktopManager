@@ -253,19 +253,25 @@ function Get-OfficialChatGptProcess {
     }
 }
 
-function Save-ChatGptScreenshot([string] $Step) {
+function Save-ChatGptScreenshot([string] $Step, [switch] $WaitForStableFrame) {
     $wait = [Diagnostics.Stopwatch]::StartNew()
+    $previousHash = $null
     do {
         $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
         if ($browser) {
             $null = [ManagerWindowCapture]::DwmFlush()
             $image = Get-WindowScreenshot $browser.MainWindowHandle $Step
-            [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step.png"), $image)
-            "Captured $Step."
-            return
+            $hash = if ($WaitForStableFrame) { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($image)) }
+            if (!$WaitForStableFrame -or $hash -ceq $previousHash) {
+                [IO.File]::WriteAllBytes((Join-Path $ScreenshotDirectory "$Step.png"), $image)
+                "Captured $Step."
+                return
+            }
+            $previousHash = $hash
         }
         Start-Sleep -Milliseconds 250
     } while ($wait.Elapsed.TotalSeconds -lt 15)
+    if ($previousHash) { throw "The ChatGPT screenshot for $Step did not settle." }
     throw "The ChatGPT window did not appear for $Step."
 }
 
@@ -322,7 +328,8 @@ function Test-InAppWallpaper {
         Save-ChatGptScreenshot '17-unexpected-chatgpt-startup'
         throw
     }
-    Save-ChatGptScreenshot '17-chatgpt-sign-in'
+    # UI Automation may expose the sign-in controls while the startup overlay is fading.
+    Save-ChatGptScreenshot '17-chatgpt-sign-in' -WaitForStableFrame
     $debugCommand = (Get-CimInstance Win32_Process -Filter "ProcessId = $($browser.Id)").CommandLine
     $debugPort = [regex]::Match($debugCommand, '--remote-debugging-port=(\d+)').Groups[1].Value
     if (!$debugPort) { throw 'The ChatGPT browser has no debug port in its launch arguments.' }
@@ -338,7 +345,7 @@ function Test-InAppWallpaper {
         throw
     }
     Save-WindowScreenshot '18-wallpaper-unavailable'
-    Save-ChatGptScreenshot '18-chatgpt-sign-in-unchanged'
+    Save-ChatGptScreenshot '18-chatgpt-sign-in-unchanged' -WaitForStableFrame
 
     $archive = Join-Path $app.DirectoryName 'test-data/Themes/wallpaper-smoke-test.zip'
     Rename-Item -LiteralPath $archive -NewName 'wallpaper-smoke-test.zip.disabled'
