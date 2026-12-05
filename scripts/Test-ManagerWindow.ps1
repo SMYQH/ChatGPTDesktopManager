@@ -289,6 +289,42 @@ function Add-WallpaperFixture {
     return $path
 }
 
+function Test-WallpaperPreviewRecovery([string] $Archive, $PreviewCondition) {
+    Select-ManagerSection 'Settings'
+    Save-WindowScreenshot '14d-before-unreadable-wallpaper'
+    $original = "$Archive.original"
+    [IO.File]::Move($Archive, $original)
+    try {
+        # Simulate access denied on an already selected local theme without changing file permissions.
+        $null = [IO.Directory]::CreateDirectory($Archive)
+        $errorCondition = New-LocalizedNameCondition ThemeImagePreviewFailed
+        try {
+            Select-ManagerSection 'Appearance'
+            $null = Wait-WindowElement $window $errorCondition 'the unreadable wallpaper preview message' 5
+        }
+        catch {
+            if ($process.HasExited) { throw "Manager exited while reopening the unreadable wallpaper ($($process.ExitCode))." }
+            throw
+        }
+        finally {
+            if (!$process.HasExited) { Save-WindowScreenshot '14e-wallpaper-preview-unavailable' }
+        }
+    }
+    finally {
+        if ([IO.Directory]::Exists($Archive)) { [IO.Directory]::Delete($Archive) }
+        [IO.File]::Move($original, $Archive)
+    }
+
+    Invoke-LocalizedButton 'ThemeRefreshLibrary.Content'
+    try {
+        $null = Wait-WindowElement $window $PreviewCondition 'the recovered wallpaper preview' 5
+        foreach ($message in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $errorCondition)) {
+            if (!$message.Current.IsOffscreen) { throw 'The wallpaper preview error remained visible after recovery.' }
+        }
+    }
+    finally { Save-WindowScreenshot '14f-wallpaper-preview-recovered' }
+}
+
 function Test-WallpaperPreview {
     $archive = Add-WallpaperFixture
     try {
@@ -320,6 +356,7 @@ function Test-WallpaperPreview {
         Select-ManagerSection 'Appearance'
         $null = Wait-WindowElement $window $previewCondition 'the reopened wallpaper preview'
         Save-WindowScreenshot '14c-reopened-wallpaper-preview'
+        Test-WallpaperPreviewRecovery $archive $previewCondition
     }
     finally {
         if (!$VerifyWallpaper) { [IO.File]::Delete($archive) }

@@ -162,7 +162,8 @@ public sealed partial class AppearancePage : Page
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
         }
-        catch (Exception error) when (error is COMException or IOException or InvalidDataException or ArgumentException)
+        catch (Exception error) when (error is COMException or IOException or InvalidDataException
+            or UnauthorizedAccessException or ArgumentException)
         {
             if (!request.IsCancellationRequested)
             {
