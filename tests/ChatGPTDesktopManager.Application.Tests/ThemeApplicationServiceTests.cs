@@ -168,7 +168,7 @@ public sealed class ThemeApplicationServiceTests
         var renderer = new Renderer { DisconnectOnStart = true };
         var service = new ThemeApplicationService(renderer);
 
-        Assert.Equal(CdpCapability.NoVerifiedListener, await service.StartAsync(true, token));
+        Assert.Equal(CdpCapability.RendererUnverified, await service.StartAsync(true, token));
         Assert.Equal(ThemeApplicationState.Failed, service.State);
         Assert.Equal(CdpPortStatus.ClosureUnconfirmed, service.PortStatus);
         Assert.Equal(CdpCapability.AppMustExit, await service.StartAsync(true, token));

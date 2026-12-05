@@ -43,6 +43,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         if (PortStatus != CdpPortStatus.Closed)
             return new(CdpCapability.AppMustExit, PortStatus);
 
+        var failure = CdpCapability.Unknown;
         try
         {
             var conflict = await Task.Run(() => DreamSkinSession.GetBlockReason(_dreamSkinState), cancellationToken)
@@ -56,55 +57,32 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
 
             var executable = await Task.Run(FindOfficialExecutable, cancellationToken).ConfigureAwait(false);
             if (executable is null)
-                return new(CdpCapability.UnsupportedDefaultProfile, CdpPortStatus.Closed);
+                return new(CdpCapability.OfficialAppUnavailable, CdpPortStatus.Closed);
 
-            return await StartVerifiedAsync(executable, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is UnauthorizedAccessException || error.HResult == unchecked((int)0x80070005))
-        {
-            return new(CdpCapability.AccessDenied, PortStatus);
-        }
-        catch (Exception error) when (IsRendererError(error))
-        {
-            return new(CdpCapability.NoVerifiedListener, PortStatus);
-        }
-    }
+            failure = CdpCapability.AppActivationFailed;
+            var port = ChatGptDebugLauncher.SelectLoopbackPort();
+            var activation = await Task.Run(() => ActivateDebugSession(port), cancellationToken).ConfigureAwait(false);
 
-    private async Task<RendererConnectionResult> StartVerifiedAsync(string executable, CancellationToken cancellationToken)
-    {
-        var port = ChatGptDebugLauncher.SelectLoopbackPort();
-        var activation = await Task.Run(() =>
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(_pending)!);
-            using (var journal = new FileStream(_pending, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
-            {
-                _restartRequired = true;
-                journal.WriteByte(1);
-                journal.Flush(flushToDisk: true);
-            }
-            var before = DateTime.UtcNow;
-            return (ProcessId: ChatGptDebugLauncher.Activate(port), Before: before);
-        }, cancellationToken).ConfigureAwait(false);
+            failure = CdpCapability.ProcessUnverified;
+            using var process = Process.GetProcessById(activation.ProcessId);
+            var started = process.StartTime.ToUniversalTime();
+            if (started < activation.Before || !ChatGptProcesses.IsSameOfficialProcess(activation.ProcessId, started, executable))
+                return new(failure, PortStatus);
 
-        using var process = Process.GetProcessById(activation.ProcessId);
-        var started = process.StartTime.ToUniversalTime();
-        if (started < activation.Before || !ChatGptProcesses.IsSameOfficialProcess(activation.ProcessId, started, executable))
-            return new(CdpCapability.NoVerifiedListener, PortStatus);
+            bool OwnerMatches() => ChatGptProcesses.IsSameOfficialProcess(activation.ProcessId, started, executable)
+                && VerifiedDebugListener.IsOwnedLoopbackListener(port, activation.ProcessId);
 
-        bool OwnerMatches() => ChatGptProcesses.IsSameOfficialProcess(activation.ProcessId, started, executable)
-            && VerifiedDebugListener.IsOwnedLoopbackListener(port, activation.ProcessId);
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        try
-        {
+            failure = CdpCapability.NoVerifiedListener;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
             while (!OwnerMatches())
             {
                 if (process.HasExited)
-                    return new(CdpCapability.NoVerifiedListener, PortStatus);
+                    return new(CdpCapability.ProcessUnverified, PortStatus);
                 await Task.Delay(250, timeout.Token).ConfigureAwait(false);
             }
 
+            failure = CdpCapability.RendererUnverified;
             var connection = await LoopbackCdpConnection.ConnectAsync(port, OwnerMatches, timeout.Token)
                 .ConfigureAwait(false);
             _connection = connection;
@@ -112,14 +90,36 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             if (!connection.IsOpen)
             {
                 OnConnectionLost(connection, EventArgs.Empty);
-                return new(CdpCapability.NoVerifiedListener, PortStatus);
+                return new(failure, PortStatus);
             }
             return new(CdpCapability.Started, CdpPortStatus.Open);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (error is UnauthorizedAccessException || error.HResult == unchecked((int)0x80070005))
         {
-            return new(CdpCapability.NoVerifiedListener, PortStatus);
+            return new(CdpCapability.AccessDenied, PortStatus);
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested
+            && failure is CdpCapability.NoVerifiedListener or CdpCapability.RendererUnverified)
+        {
+            return new(failure, PortStatus);
+        }
+        catch (Exception error) when (IsRendererError(error))
+        {
+            return new(failure, PortStatus);
+        }
+    }
+
+    private (int ProcessId, DateTime Before) ActivateDebugSession(int port)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_pending)!);
+        using (var journal = new FileStream(_pending, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+        {
+            _restartRequired = true;
+            journal.WriteByte(1);
+            journal.Flush(flushToDisk: true);
+        }
+        var before = DateTime.UtcNow;
+        return (ChatGptDebugLauncher.Activate(port), before);
     }
 
     public async Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, CancellationToken cancellationToken)

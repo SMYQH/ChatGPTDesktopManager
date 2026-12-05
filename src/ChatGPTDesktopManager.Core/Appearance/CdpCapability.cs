@@ -10,7 +10,11 @@ public enum CdpCapability
     AccessDenied,
     Unknown,
     DreamSkinActive,
-    DreamSkinStateUnverified
+    DreamSkinStateUnverified,
+    OfficialAppUnavailable,
+    AppActivationFailed,
+    ProcessUnverified,
+    RendererUnverified
 }
 
 public enum CdpPortStatus { Closed, Open, ClosureUnconfirmed }

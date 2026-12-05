@@ -47,9 +47,13 @@ public sealed class AppearanceViewModelTests
     }
 
     [Theory]
-    [InlineData(CdpCapability.NoVerifiedListener, "start-renderer-unverified")]
-    [InlineData(CdpCapability.UnsupportedDefaultProfile, "start-profile-unsupported")]
-    public async Task ExportIdentifiesTheStartupFailureAndTheApplyFailure(CdpCapability failure, string startEvent)
+    [InlineData(CdpCapability.OfficialAppUnavailable, "ThemeOfficialAppUnavailable", "start-app-unavailable")]
+    [InlineData(CdpCapability.AppActivationFailed, "ThemeActivationFailed", "start-activation-failed")]
+    [InlineData(CdpCapability.ProcessUnverified, "ThemeProcessUnverified", "start-process-unverified")]
+    [InlineData(CdpCapability.NoVerifiedListener, "ThemeListenerUnverified", "start-listener-unverified")]
+    [InlineData(CdpCapability.RendererUnverified, "ThemeUnavailable", "start-renderer-unverified")]
+    [InlineData(CdpCapability.UnsupportedDefaultProfile, "ThemeUnavailable", "start-profile-unsupported")]
+    public async Task ExportIdentifiesTheStartupFailureAndTheApplyFailure(CdpCapability failure, string status, string startEvent)
     {
         var token = TestContext.Current.CancellationToken;
         var directory = Directory.CreateTempSubdirectory();
@@ -61,7 +65,7 @@ public sealed class AppearanceViewModelTests
                 session, log);
 
             await viewModel.StartSessionAsync(consent: true);
-            Assert.Equal("ThemeUnavailable", viewModel.StatusKey);
+            Assert.Equal(status, viewModel.StatusKey);
             await viewModel.ApplyAsync();
             await log.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, "appearance", "start-private-detail"), token);
             await log.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, "appearance", "failed"), token);

@@ -69,7 +69,11 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             CdpCapability.AccessDenied => ("ThemeAccessDenied", "access-denied"),
             CdpCapability.DreamSkinActive => ("ThemeDreamSkinActive", "dream-skin-active"),
             CdpCapability.DreamSkinStateUnverified => ("ThemeDreamSkinStateUnverified", "dream-skin-unverified"),
-            CdpCapability.NoVerifiedListener => ("ThemeUnavailable", "renderer-unverified"),
+            CdpCapability.OfficialAppUnavailable => ("ThemeOfficialAppUnavailable", "app-unavailable"),
+            CdpCapability.AppActivationFailed => ("ThemeActivationFailed", "activation-failed"),
+            CdpCapability.ProcessUnverified => ("ThemeProcessUnverified", "process-unverified"),
+            CdpCapability.NoVerifiedListener => ("ThemeListenerUnverified", "listener-unverified"),
+            CdpCapability.RendererUnverified => ("ThemeUnavailable", "renderer-unverified"),
             CdpCapability.UnsupportedDefaultProfile => ("ThemeUnavailable", "profile-unsupported"),
             CdpCapability.ConsentRequired => ("ThemeUnavailable", "consent-required"),
             _ => ("ThemeUnavailable", "failed")

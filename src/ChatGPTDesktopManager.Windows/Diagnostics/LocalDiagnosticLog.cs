@@ -122,6 +122,8 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
             "appearance" => name is "start-completed" or "start-failed" or "start-cancelled"
                 or "start-app-must-exit" or "start-access-denied" or "start-consent-required"
                 or "start-dream-skin-active" or "start-dream-skin-unverified"
+                or "start-app-unavailable" or "start-activation-failed"
+                or "start-process-unverified" or "start-listener-unverified"
                 or "start-renderer-unverified" or "start-profile-unsupported"
                 or "apply-completed" or "apply-failed" or "apply-cancelled"
                 or "apply-surface-unavailable" or "apply-theme-unreadable"

@@ -40,7 +40,7 @@ public sealed class ThemeApplicationService
             if (result.Capability == CdpCapability.Started && _renderer.PortStatus != CdpPortStatus.Open)
             {
                 MarkConnectionLost();
-                return CdpCapability.NoVerifiedListener;
+                return CdpCapability.RendererUnverified;
             }
 
             PortStatus = result.PortStatus;

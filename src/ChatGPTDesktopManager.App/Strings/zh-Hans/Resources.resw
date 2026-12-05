@@ -117,6 +117,10 @@
   <data name="ThemeMustRestoreBeforeExit" xml:space="preserve"><value>请先恢复官方外观并确认调试端口已关闭，再退出管理器。</value></data>
   <data name="ThemeStarted" xml:space="preserve"><value>已启用应用内主题。请选择本地主题并应用。</value></data>
   <data name="ThemeAppMustExit" xml:space="preserve"><value>请保存工作并完全退出 ChatGPT，包括托盘图标。然后重试或恢复官方外观。</value></data>
+  <data name="ThemeOfficialAppUnavailable" xml:space="preserve"><value>请安装官方 ChatGPT 桌面应用，再启用应用内主题。</value></data>
+  <data name="ThemeActivationFailed" xml:space="preserve"><value>管理器无法启动 ChatGPT 以启用应用内主题。</value></data>
+  <data name="ThemeProcessUnverified" xml:space="preserve"><value>管理器无法验证本次会话启动的 ChatGPT 进程。</value></data>
+  <data name="ThemeListenerUnverified" xml:space="preserve"><value>管理器无法在当前用户配置下验证 ChatGPT 的本地调试端口。</value></data>
   <data name="ThemeUnavailable" xml:space="preserve"><value>无法在当前用户配置下验证兼容的 ChatGPT 渲染器。</value></data>
   <data name="ThemeDreamSkinActive" xml:space="preserve"><value>Dream Skin 仍在运行。请保存工作，在 Dream Skin 中恢复官方外观，退出后重试。</value></data>
   <data name="ThemeDreamSkinStateUnverified" xml:space="preserve"><value>无法核验 Dream Skin 保存的会话。请确认已通过 Dream Skin 恢复官方外观并退出，然后重试。</value></data>

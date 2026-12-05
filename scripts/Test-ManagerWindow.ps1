@@ -284,8 +284,33 @@ function Save-ChatGptScreenshot([string] $Step, [switch] $WaitForStableFrame) {
     throw "The ChatGPT window did not appear for $Step."
 }
 
-function Test-InAppWallpaper {
+function Confirm-WallpaperDebuggerConsent([string] $Step) {
+    Invoke-LocalizedButton 'ThemeStart.Content'
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeConsentTitle) 'the debugger consent dialog'
+    Save-WindowScreenshot $Step
+    (Find-WindowControl 'PrimaryButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     Set-CaptureWindowSize 1440
+    $warning = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ThemeDebuggerWarning')
+    $scope = [System.Windows.Automation.TreeScope]::Descendants
+    if ($VerifyMissingChatGpt) {
+        Select-ManagerSection 'Appearance'
+        Save-WindowScreenshot '11a-appearance-before-install'
+        Confirm-WallpaperDebuggerConsent '11b-debugger-consent-before-install'
+        try {
+            $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeOfficialAppUnavailable) 'the install ChatGPT guidance'
+        }
+        finally {
+            Save-WindowScreenshot '11c-chatgpt-install-required'
+        }
+        foreach ($notice in $window.FindAll($scope, $warning)) {
+            if (!$notice.Current.IsOffscreen) { throw 'The debugger warning appeared before ChatGPT was installed.' }
+        }
+    }
+
     Select-ManagerSection 'Install'
     (Find-WindowControl 'CheckPackage').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $null = Wait-WindowElement $window (New-LocalizedNameCondition InstallAvailable) 'the official package offer'
@@ -311,14 +336,9 @@ function Test-InAppWallpaper {
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemePreviewLabel) 'the wallpaper preview'
     Save-WindowScreenshot '14-wallpaper-preview'
 
-    Invoke-LocalizedButton 'ThemeStart.Content'
-    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeConsentTitle) 'the debugger consent dialog'
-    Save-WindowScreenshot '15-debugger-consent'
-    (Find-WindowControl 'PrimaryButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Confirm-WallpaperDebuggerConsent '15-debugger-consent'
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeStarted) 'a verified ChatGPT renderer' 20
     Save-WindowScreenshot '16-debugger-ready'
-    $warning = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ThemeDebuggerWarning')
     $null = Wait-WindowElement $window $warning 'the debugger warning'
     Save-ChatGptScreenshot '16-chatgpt-startup'
     $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
@@ -376,7 +396,6 @@ function Test-InAppWallpaper {
     Invoke-LocalizedButton 'ThemeRestoreConfirm'
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeRestored) 'restored official appearance'
     Save-WindowScreenshot '20-official-appearance-restored'
-    $scope = [System.Windows.Automation.TreeScope]::Descendants
     foreach ($notice in $window.FindAll($scope, $warning)) {
         if (!$notice.Current.IsOffscreen) { throw 'The debugger warning remained visible after restore.' }
     }
@@ -403,6 +422,10 @@ if ($VerifyWallpaper) {
     if (Get-Process -Name ChatGPT -ErrorAction SilentlyContinue) {
         throw 'Wallpaper acceptance requires a fresh runner with ChatGPT closed.'
     }
+    $registeredChatGpt = powershell.exe -NoProfile -NonInteractive -Command (
+        'Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main -ErrorAction Stop | Select-Object -ExpandProperty PackageFamilyName')
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check the ChatGPT package registration before wallpaper acceptance.' }
+    $expectMissingChatGpt = $registeredChatGpt -cnotcontains 'OpenAI.Codex_2p2nqsd0c76g0'
     Add-WallpaperFixture
 }
 $process = Start-Process -FilePath $app.FullName -WorkingDirectory $app.DirectoryName -PassThru
@@ -493,7 +516,7 @@ try {
             Save-WindowScreenshot '11-narrow-schedule-closed'
         }
     }
-    if ($VerifyWallpaper) { Test-InAppWallpaper }
+    if ($VerifyWallpaper) { Test-InAppWallpaper -VerifyMissingChatGpt:$expectMissingChatGpt }
     if ($VerifyDiagnosticClipboard) {
         Set-CaptureWindowSize 1440
         Select-ManagerSection 'Diagnostics'
@@ -515,7 +538,9 @@ try {
         }
         if ($report.Contains($discardedDiagnostic)) { throw 'The copied Diagnostics report contained a private fixture.' }
         if ($VerifyWallpaper) {
-            foreach ($eventName in 'apply-surface-unavailable', 'apply-theme-unreadable') {
+            $appearanceEvents = @('apply-surface-unavailable', 'apply-theme-unreadable')
+            if ($expectMissingChatGpt) { $appearanceEvents += 'start-app-unavailable' }
+            foreach ($eventName in $appearanceEvents) {
                 if ($report -cnotmatch "(?m)`tappearance`t$eventName\r?$") {
                     throw "The copied Diagnostics report omitted $eventName."
                 }
