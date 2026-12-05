@@ -155,23 +155,42 @@ public sealed class InstallViewModel : ObservableObject
         IsDownloadPaused = false;
         StatusKey = "InstallWorking";
         Percent = 0;
+        // Let in-flight callbacks finish before reporting the terminal result.
+        var reportGate = new object();
+        var reporting = true;
         var update = new Progress<DownloadProgress>(value =>
         {
-            if (_activeOperation != cancellationToken || cancellationToken.IsCancellationRequested)
-                return;
-
-            CanPauseDownload = value.CanResume && value.ReceivedBytes > 0;
-            Percent = value.TotalBytes is > 0 ? 100d * value.ReceivedBytes / value.TotalBytes.Value : 0;
-            StatusKey = value.Phase switch
+            lock (reportGate)
             {
-                PackageDownloadPhase.Verifying => "InstallVerifying",
-                PackageDownloadPhase.Verified => "InstallDeploying",
-                _ => "InstallWorking"
-            };
+                if (!reporting || cancellationToken.IsCancellationRequested)
+                    return;
+
+                CanPauseDownload = value.CanResume && value.ReceivedBytes > 0;
+                // A property change handler can complete the operation reentrantly.
+                if (reporting)
+                    Percent = value.TotalBytes is > 0 ? 100d * value.ReceivedBytes / value.TotalBytes.Value : 0;
+                if (reporting)
+                    StatusKey = value.Phase switch
+                    {
+                        PackageDownloadPhase.Verifying => "InstallVerifying",
+                        PackageDownloadPhase.Verified => "InstallDeploying",
+                        _ => "InstallWorking"
+                    };
+            }
         });
-        using var operation = await Task.Run(_acquireOperation, cancellationToken);
-        var coordinator = await _createCoordinator(cancellationToken);
-        var result = await coordinator.InstallAsync(release, update, cancellationToken);
+        ChatGptInstallResult result;
+        try
+        {
+            using var operation = await Task.Run(_acquireOperation, cancellationToken);
+            var coordinator = await _createCoordinator(cancellationToken);
+            result = await coordinator.InstallAsync(release, update, cancellationToken);
+        }
+        finally
+        {
+            lock (reportGate)
+                reporting = false;
+        }
+
         if (result.Status is PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent
             or PackageOperationStatus.NotInstalled)
             SetRelease(selected with { Installed = result.Installed });
