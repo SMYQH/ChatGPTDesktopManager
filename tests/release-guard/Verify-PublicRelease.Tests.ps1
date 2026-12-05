@@ -4,10 +4,10 @@ $fixture = Join-Path ([IO.Path]::GetTempPath()) "desktop-manager-release-test-$(
 New-Item -ItemType Directory -Path $fixture | Out-Null
 $caseCount = 0
 
-function Assert-Guard([bool] $expected, [string] $artifact = '', [string] $message = '') {
+function Assert-Guard([bool] $expected, [string] $artifact = '', [string] $message = '', [string] $repoRoot = $fixture) {
     $actual = $true
     try {
-        & $guard -RepoRoot $fixture -ArtifactPath $artifact
+        & $guard -RepoRoot $repoRoot -ArtifactPath $artifact
     } catch {
         $actual = $false
         if ($message -and $_.Exception.Message -notlike "*$message*") {
@@ -18,6 +18,13 @@ function Assert-Guard([bool] $expected, [string] $artifact = '', [string] $messa
         throw "Expected release guard pass=$expected for fixture case $script:caseCount."
     }
     $script:caseCount++
+}
+
+function Commit-Fixture([string] $message) {
+    $hooks = Join-Path $fixture 'no-hooks'
+    git -C $fixture -c user.name='Release Guard Fixture' -c user.email='release-guard@example.invalid' `
+        -c commit.gpgSign=false -c "core.hooksPath=$hooks" commit --quiet -m $message
+    if ($LASTEXITCODE -ne 0) { throw "Could not commit the fixture: $message" }
 }
 
 function New-NestedArchive([string] $path, [string] $packageName, [string] $entryName) {
@@ -86,6 +93,26 @@ try {
 
     'bak/*' | Set-Content -LiteralPath (Join-Path $fixture '.gitignore')
     Assert-Guard $false
+
+    '/bak/' | Set-Content -LiteralPath (Join-Path $fixture '.gitignore')
+    git -C $fixture -c core.autocrlf=false add -- .gitignore LICENSE
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stage the fixture baseline.' }
+    Commit-Fixture 'Clean baseline'
+    Assert-Guard $true
+
+    git -C $fixture -c core.autocrlf=false add -- project/BaK/example.txt
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stage the historical fixture file.' }
+    Commit-Fixture 'Add a synthetic legacy file'
+    git -C $fixture rm --cached --quiet -- project/BaK/example.txt
+    if ($LASTEXITCODE -ne 0) { throw 'Could not remove the historical fixture file from the index.' }
+    Commit-Fixture 'Remove the synthetic legacy file'
+    Assert-Guard $false '' 'The Git history includes a tracked bak path.'
+
+    $shallow = Join-Path $fixture 'shallow'
+    git clone --depth 1 --no-local --quiet -- $fixture $shallow
+    if ($LASTEXITCODE -ne 0) { throw 'Could not clone the shallow fixture.' }
+    Assert-Guard $false '' 'The Git repository is shallow.' $shallow
+
     Write-Output "Release guard passed $caseCount cases."
 } finally {
     # Delete only the synthetic fixture created directly under the system temporary directory.

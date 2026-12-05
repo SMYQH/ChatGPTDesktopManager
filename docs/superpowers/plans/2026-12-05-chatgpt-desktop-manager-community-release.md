@@ -89,7 +89,7 @@ Windows added a slash before the query when it delivered the URI to an unpackage
 
 **接口：**
 - Verify-PublicRelease.ps1 接受 RepoRoot、ArtifactPath；任一 bak/ 已跟踪文件、发行归档含 bak/、缺少 AGPL-3.0 LICENSE 或缺少忽略规则时返回非零。
-- 脚本只读 Git 索引和发行归档，不删除、移动或读取用户 bak/ 内容。
+- 脚本只读 Git 索引、当前提交的历史和发行归档，不删除、移动或读取用户 bak/ 内容。
 
 - [x] **步骤 1：** 写行为测试：临时 Git 仓库含已跟踪 bak 文件时失败；仅有忽略规则时通过；发行 ZIP 含 bak 路径时失败；缺 LICENSE 时失败。
 - [x] **步骤 2：** 运行 PowerShell 行为测试，确认至少三种违规 fixture 被拒绝。
@@ -98,6 +98,8 @@ Windows added a slash before the query when it delivered the URI to an unpackage
 - [x] **步骤 5：** 提交发布保护脚本。
 
 The guard checks embedded source and Windows package archives inside a candidate. Synthetic fixtures verify valid nested source, case-insensitive legacy paths in the index and inside packages, and a malformed embedded MSIX. The guard passed the local candidate containing the source ZIP and both Windows packages.
+
+The guard now checks history reachable from the release commit. A synthetic fixture added a `BaK/` file and removed it in a later commit. The former guard accepted the clean index. The updated guard rejects that history and shallow checkouts. CI fetches full history. All 13 guard cases and the `0.1.0.35` candidate archive passed locally. [Checkout history settings](https://github.com/actions/checkout/blob/v6/README.md)
 
 ### 任务 4：Windows CI 构建和测试矩阵
 
