@@ -20,6 +20,31 @@ public sealed class SafeThemeArchiveImporterTests
     }
 
     [Fact]
+    public async Task Local_library_skips_a_theme_with_duplicate_manifest_keys()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var valid = Archive(new[] { ("manifest.json", Manifest(1)) });
+            using var duplicate = Archive(new[] { ("manifest.json",
+                """{"schemaVersion":1,"id":"duplicate","name":"First","css":"","\u006eame":"Second"}""") });
+            await File.WriteAllBytesAsync(Path.Combine(directory.FullName, "sample.zip"), valid.ToArray(), token);
+            await File.WriteAllBytesAsync(Path.Combine(directory.FullName, "duplicate.zip"), duplicate.ToArray(), token);
+            var importer = new SafeThemeArchiveImporter();
+            var store = new LocalThemeStore(directory.FullName, importer);
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => importer.ImportAsync(duplicate, token));
+            var listed = Assert.Single(await store.ListAsync(token));
+            Assert.Equal("sample", listed.Id);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Checks_the_end_record_without_reading_theme_payloads()
     {
         using var zip = Archive(new[] { ("manifest.json", Manifest(1)) });

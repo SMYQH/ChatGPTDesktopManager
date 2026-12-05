@@ -20,7 +20,8 @@ public sealed class LocalThemeStore(string directory, IThemeArchiveImporter impo
             foreach (var path in Directory.EnumerateFiles(_directory, "*.zip"))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!ThemeManifest.IsIdentifier(Path.GetFileNameWithoutExtension(path)))
+                var id = Path.GetFileNameWithoutExtension(path);
+                if (!ThemeManifest.IsIdentifier(id))
                     continue;
                 try
                 {
@@ -33,18 +34,13 @@ public sealed class LocalThemeStore(string directory, IThemeArchiveImporter impo
                     await SafeThemeArchiveImporter.ValidateCentralDirectoryAsync(stream, cancellationToken).ConfigureAwait(false);
                     stream.Position = 0;
                     using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
-                    if (zip.GetEntry("manifest.json") is not { Length: > 0 and <= 32768 } entry)
+                    if (zip.GetEntry("manifest.json") is not { } entry)
                         continue;
-                    using var manifestStream = entry.Open();
-                    var data = new byte[(int)entry.Length];
-                    await manifestStream.ReadExactlyAsync(data, cancellationToken).ConfigureAwait(false);
-                    var manifest = JsonSerializer.Deserialize<ThemeManifest>(data, SafeThemeArchiveImporter.JsonOptions);
-                    if (manifest?.Id != Path.GetFileNameWithoutExtension(path))
-                        continue;
-                    manifest.Validate();
-                    themes.Add(manifest);
+                    var manifest = await SafeThemeArchiveImporter.ReadManifestAsync(entry, cancellationToken).ConfigureAwait(false);
+                    if (manifest.Id == id)
+                        themes.Add(manifest);
                 }
-                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
                 {
                     // A damaged item must not hide the rest of the library.
                 }

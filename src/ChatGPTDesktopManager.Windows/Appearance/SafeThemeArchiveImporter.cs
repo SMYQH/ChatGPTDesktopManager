@@ -21,6 +21,7 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
         MaxDepth = 8
     };
 
@@ -87,26 +88,9 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
                 throw new InvalidDataException("Invalid theme archive entry.");
         }
 
-        if (!entries.TryGetValue("manifest.json", out var manifestEntry) || manifestEntry.Length > MaximumManifestBytes)
+        if (!entries.TryGetValue("manifest.json", out var manifestEntry))
             throw new InvalidDataException("Missing or oversized theme manifest.");
-
-        ThemeManifest manifest;
-        try
-        {
-            await using var stream = manifestEntry.Open();
-            var bytes = await ReadDeclaredLengthAsync(stream, (int)manifestEntry.Length, cancellationToken).ConfigureAwait(false);
-            using var properties = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 8 });
-            if (properties.RootElement.ValueKind != JsonValueKind.Object
-                || properties.RootElement.EnumerateObject().GroupBy(property => property.Name).Any(group => group.Count() > 1))
-                throw new InvalidDataException("Invalid theme manifest keys.");
-            manifest = JsonSerializer.Deserialize<ThemeManifest>(bytes.Span, JsonOptions)
-                ?? throw new InvalidDataException("Invalid theme manifest.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid theme manifest JSON.", error);
-        }
-        manifest.Validate();
+        var manifest = await ReadManifestAsync(manifestEntry, cancellationToken).ConfigureAwait(false);
 
         if (manifest.Wallpaper is not { } wallpaper)
         {
@@ -124,6 +108,26 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
         if (!wallpaper.EndsWith("." + format, StringComparison.Ordinal) && !(format == "jpg" && wallpaper.EndsWith(".jpeg", StringComparison.Ordinal)))
             throw new InvalidDataException("The wallpaper format does not match its extension.");
         return (manifest, content, format);
+    }
+
+    internal static async Task<ThemeManifest> ReadManifestAsync(ZipArchiveEntry entry, CancellationToken cancellationToken)
+    {
+        if (entry.Length is <= 0 or > MaximumManifestBytes)
+            throw new InvalidDataException("Missing or oversized theme manifest.");
+
+        try
+        {
+            await using var stream = entry.Open();
+            var bytes = await ReadDeclaredLengthAsync(stream, (int)entry.Length, cancellationToken).ConfigureAwait(false);
+            var manifest = JsonSerializer.Deserialize<ThemeManifest>(bytes.Span, JsonOptions)
+                ?? throw new InvalidDataException("Invalid theme manifest.");
+            manifest.Validate();
+            return manifest;
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException("Invalid theme manifest JSON.", error);
+        }
     }
 
     internal static async Task ValidateCentralDirectoryAsync(Stream archive, CancellationToken cancellationToken)
