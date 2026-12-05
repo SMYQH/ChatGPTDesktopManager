@@ -124,6 +124,9 @@ public sealed partial class ShellPage : Page, IAppNavigationService
 
     private UIElement CreateSection(ShellSection section)
     {
+        if (section == ShellSection.Home)
+            return CreateHome();
+
         if (section is ShellSection.Install or ShellSection.Updates)
         {
             if (_installViewModel is null)
@@ -190,20 +193,46 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             return new DiagnosticsPage(new DiagnosticsViewModel(AppActivityLog.Log, new WinUiClipboardService()));
         }
 
-        var text = new TextBlock
+        throw new ArgumentOutOfRangeException(nameof(section));
+    }
+
+    private StackPanel CreateHome()
+    {
+        var actions = new StackPanel { Spacing = 12 };
+        foreach (var destination in new[] { ShellSection.Install, ShellSection.Updates, ShellSection.Appearance })
         {
-            Text = Strings.Get(section == ShellSection.Home ? "AppDescription" : "SectionPending"),
-            TextWrapping = TextWrapping.Wrap
-        };
-        return new Border
-        {
-            Background = (Microsoft.UI.Xaml.Media.Brush)Microsoft.UI.Xaml.Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-            BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Microsoft.UI.Xaml.Application.Current.Resources["CardStrokeColorDefaultBrush"],
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(20),
-            Child = text
-        };
+            var title = Strings.Get(destination.ToString());
+            var description = Strings.Get($"Home{destination}Description");
+            var text = new StackPanel { Spacing = 2 };
+            text.Children.Add(new TextBlock
+            {
+                Text = title,
+                Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources["BodyStrongTextBlockStyle"],
+                TextWrapping = TextWrapping.Wrap
+            });
+            text.Children.Add(new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap });
+
+            var row = new Grid { ColumnSpacing = 16 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(new SymbolIcon(GetSymbol(destination)) { VerticalAlignment = VerticalAlignment.Center });
+            Grid.SetColumn(text, 1);
+            row.Children.Add(text);
+
+            var button = new Button
+            {
+                Content = row,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(16, 12, 16, 12)
+            };
+            AutomationProperties.SetAutomationId(button, $"Home{destination}");
+            AutomationProperties.SetName(button, title);
+            AutomationProperties.SetHelpText(button, description);
+            button.Click += (_, _) => Select(destination);
+            actions.Children.Add(button);
+        }
+        return actions;
     }
 
     private static Symbol GetSymbol(ShellSection section) => section switch

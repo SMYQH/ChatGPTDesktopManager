@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
   <data name="AppTitle" xml:space="preserve"><value>ChatGPT Desktop Manager</value></data>
-  <data name="AppDescription" xml:space="preserve"><value>Manage ChatGPT installation, updates, and appearance on Windows.</value></data>
   <data name="ProtocolReceived" xml:space="preserve"><value>The community source is unavailable. Import a compatible ZIP or wallpaper from this device.</value></data>
   <data name="Home" xml:space="preserve"><value>Home</value></data>
   <data name="Install" xml:space="preserve"><value>Installation</value></data>
@@ -9,7 +8,9 @@
   <data name="Appearance" xml:space="preserve"><value>Appearance</value></data>
   <data name="Settings" xml:space="preserve"><value>Settings</value></data>
   <data name="Diagnostics" xml:space="preserve"><value>Diagnostics</value></data>
-  <data name="SectionPending" xml:space="preserve"><value>This section is under development.</value></data>
+  <data name="HomeInstallDescription" xml:space="preserve"><value>Install or remove the official Windows app.</value></data>
+  <data name="HomeUpdatesDescription" xml:space="preserve"><value>Check for ChatGPT updates and manage the update schedule.</value></data>
+  <data name="HomeAppearanceDescription" xml:space="preserve"><value>Import a wallpaper or switch themes.</value></data>
   <data name="DiagnosticsDescription.Text" xml:space="preserve"><value>Copy recent activity without account details or app content.</value></data>
   <data name="DiagnosticsCopyButton.Content" xml:space="preserve"><value>Copy diagnostics</value></data>
   <data name="DiagnosticCopied" xml:space="preserve"><value>Diagnostics copied.</value></data>

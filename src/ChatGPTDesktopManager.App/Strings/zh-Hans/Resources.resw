@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
   <data name="AppTitle" xml:space="preserve"><value>ChatGPT 桌面管理器</value></data>
-  <data name="AppDescription" xml:space="preserve"><value>管理 Windows 上的 ChatGPT 安装、更新和外观。</value></data>
   <data name="ProtocolReceived" xml:space="preserve"><value>社区来源当前不可用。请从此设备导入兼容的 ZIP 主题或壁纸。</value></data>
   <data name="Home" xml:space="preserve"><value>主页</value></data>
   <data name="Install" xml:space="preserve"><value>安装</value></data>
@@ -9,7 +8,9 @@
   <data name="Appearance" xml:space="preserve"><value>外观</value></data>
   <data name="Settings" xml:space="preserve"><value>设置</value></data>
   <data name="Diagnostics" xml:space="preserve"><value>诊断</value></data>
-  <data name="SectionPending" xml:space="preserve"><value>此功能正在开发。</value></data>
+  <data name="HomeInstallDescription" xml:space="preserve"><value>安装或卸载官方 Windows 应用。</value></data>
+  <data name="HomeUpdatesDescription" xml:space="preserve"><value>检查 ChatGPT 更新并管理更新计划。</value></data>
+  <data name="HomeAppearanceDescription" xml:space="preserve"><value>导入壁纸或切换主题。</value></data>
   <data name="DiagnosticsDescription.Text" xml:space="preserve"><value>复制近期活动记录。记录不含账号信息或应用内容。</value></data>
   <data name="DiagnosticsCopyButton.Content" xml:space="preserve"><value>复制诊断日志</value></data>
   <data name="DiagnosticCopied" xml:space="preserve"><value>已复制诊断日志。</value></data>
