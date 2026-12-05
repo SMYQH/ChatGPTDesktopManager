@@ -14,6 +14,10 @@ public sealed record ChatGptProcessState(IReadOnlyList<DateTimeOffset> StartTime
 
 public static class ChatGptProcesses
 {
+    private const uint QueryLimitedInformation = 0x1000;
+    private const uint Synchronize = 0x00100000;
+    private const uint WaitTimeout = 0x00000102;
+
     public static Task<ChatGptProcessState> ReadAsync(CancellationToken cancellationToken) =>
         Task.Run(() => Read(cancellationToken), cancellationToken);
 
@@ -29,7 +33,7 @@ public static class ChatGptProcesses
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    using var handle = OpenProcess(0x1000, false, process.Id);
+                    using var handle = OpenProcess(QueryLimitedInformation, false, process.Id);
                     if (handle.IsInvalid)
                     {
                         unknown |= !process.HasExited;
@@ -71,12 +75,10 @@ public static class ChatGptProcesses
     {
         try
         {
-            using var process = Process.GetProcessById(processId);
-            if (process.HasExited || process.StartTime.ToUniversalTime() != started)
-                return false;
-
-            using var handle = OpenProcess(0x1000, false, processId);
-            if (handle.IsInvalid)
+            // Keep the creation time, package, image path, and liveness checks on the same process handle.
+            using var handle = OpenProcess(QueryLimitedInformation | Synchronize, false, processId);
+            if (handle.IsInvalid || !GetProcessTimes(handle, out var creationTime, out _, out _, out _)
+                || DateTime.FromFileTimeUtc(creationTime) != started)
                 return false;
             var capacity = (uint)PackageRelease.OfficialFamily.Length + 1;
             var family = new StringBuilder((int)capacity);
@@ -88,9 +90,9 @@ public static class ChatGptProcesses
             var path = new StringBuilder((int)capacity);
             return QueryFullProcessImageNameW(handle, 0, path, ref capacity)
                 && string.Equals(path.ToString(), expectedPath, StringComparison.OrdinalIgnoreCase)
-                && !process.HasExited;
+                && WaitForSingleObject(handle, 0) == WaitTimeout;
         }
-        catch (Exception error) when (error is Win32Exception or InvalidOperationException or ArgumentException)
+        catch (ArgumentException)
         {
             return false;
         }
@@ -104,6 +106,14 @@ public static class ChatGptProcesses
     [DllImport("kernel32.dll", SetLastError = true, ExactSpelling = true)]
     private static extern SafeProcessHandle OpenProcess(uint access,
         [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, int processId);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProcessTimes(SafeProcessHandle process, out long creationTime, out long exitTime,
+        out long kernelTime, out long userTime);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern uint WaitForSingleObject(SafeProcessHandle handle, uint milliseconds);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int GetPackageFamilyName(SafeProcessHandle process, ref uint length, StringBuilder family);
