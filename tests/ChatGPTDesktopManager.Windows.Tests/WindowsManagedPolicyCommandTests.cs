@@ -11,6 +11,65 @@ public sealed class WindowsManagedPolicyCommandTests : IDisposable
     private string JournalPath => Path.Combine(_directory.FullName, "update-policy-backup.json");
 
     [Theory]
+    [InlineData("null")]
+    [InlineData("{")]
+    [InlineData("{}")]
+    public async Task DisablingDoesNotOverwriteAnUnreadableBackup(string backup)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await File.WriteAllTextAsync(PolicyPath, OriginalPolicy, token);
+        await File.WriteAllTextAsync(JournalPath, backup, token);
+
+        var result = await RunAsync(ManagedPolicyOperation.Disable, new AtomicPolicyFileWriter(PolicyPath));
+
+        Assert.Equal(ManagedPolicyOutcome.InvalidBackup, result);
+        Assert.Equal(OriginalPolicy, await File.ReadAllTextAsync(PolicyPath, token));
+        Assert.Equal(backup, await File.ReadAllTextAsync(JournalPath, token));
+    }
+
+    [Fact]
+    public async Task RestoreDoesNotTrustAnOriginalChecksumThatDisagreesWithSavedBytes()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await File.WriteAllTextAsync(PolicyPath, OriginalPolicy, token);
+        var writer = new AtomicPolicyFileWriter(PolicyPath);
+        var originalHash = AtomicPolicyFileWriter.Hash(await writer.ReadAsync(token))!;
+        Assert.Equal(ManagedPolicyOutcome.Changed, await RunAsync(ManagedPolicyOperation.Disable, writer));
+        var applied = await writer.ReadAsync(token);
+        var journal = await File.ReadAllTextAsync(JournalPath, token);
+        var damaged = journal.Replace(originalHash, AtomicPolicyFileWriter.Hash(applied)!, StringComparison.Ordinal);
+        Assert.NotEqual(journal, damaged);
+        await File.WriteAllTextAsync(JournalPath, damaged, token);
+
+        var result = await RunAsync(ManagedPolicyOperation.Restore, writer);
+
+        Assert.Equal(ManagedPolicyOutcome.InvalidBackup, result);
+        Assert.Equal(applied, await writer.ReadAsync(token));
+        Assert.Equal(damaged, await File.ReadAllTextAsync(JournalPath, token));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\"FileExisted\":false,\"FileExisted\":false,")]
+    public async Task RestoreRequiresOneExplicitFileExistenceValue(string fileExistedProperties)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var writer = new AtomicPolicyFileWriter(PolicyPath);
+        Assert.Equal(ManagedPolicyOutcome.Changed, await RunAsync(ManagedPolicyOperation.Disable, writer));
+        var applied = await writer.ReadAsync(token);
+        var journal = await File.ReadAllTextAsync(JournalPath, token);
+        var damaged = journal.Replace("\"FileExisted\":false,", fileExistedProperties, StringComparison.Ordinal);
+        Assert.NotEqual(journal, damaged);
+        await File.WriteAllTextAsync(JournalPath, damaged, token);
+
+        var result = await RunAsync(ManagedPolicyOperation.Restore, writer);
+
+        Assert.Equal(ManagedPolicyOutcome.InvalidBackup, result);
+        Assert.Equal(applied, await writer.ReadAsync(token));
+        Assert.Equal(damaged, await File.ReadAllTextAsync(JournalPath, token));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task A_retry_after_failure_before_the_policy_write_preserves_the_original(bool existed)

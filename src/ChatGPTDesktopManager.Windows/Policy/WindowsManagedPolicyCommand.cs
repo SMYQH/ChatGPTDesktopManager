@@ -7,6 +7,12 @@ namespace ChatGPTDesktopManager.Windows.Policy;
 
 public static class WindowsManagedPolicyCommand
 {
+    private static readonly JsonSerializerOptions JournalReadOptions = new()
+    {
+        RespectRequiredConstructorParameters = true,
+        AllowDuplicateProperties = false
+    };
+
     internal static string OpenAiDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "OpenAI");
     internal static string PolicyDirectory => Path.Combine(OpenAiDirectory, "Codex");
@@ -59,7 +65,15 @@ public static class WindowsManagedPolicyCommand
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var editor = new RequirementsTomlEditor();
         var store = new ManagedUpdatePolicyStore(editor, writer);
-        var previous = await ReadJournalAsync(journalPath).ConfigureAwait(false);
+        PolicySnapshot? previous;
+        try
+        {
+            previous = await ReadJournalAsync(journalPath).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is InvalidDataException or JsonException)
+        {
+            return ManagedPolicyOutcome.InvalidBackup;
+        }
         var current = await writer.ReadAsync(default).ConfigureAwait(false);
         var currentHash = AtomicPolicyFileWriter.Hash(current);
 
@@ -91,13 +105,34 @@ public static class WindowsManagedPolicyCommand
 
     private static async Task<PolicySnapshot?> ReadJournalAsync(string path)
     {
-        if (!File.Exists(path))
+        try
+        {
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                bufferSize: 4096, useAsync: true);
+            if (stream.Length > 2 * AtomicPolicyFileWriter.MaximumBytes)
+                throw new InvalidDataException("The policy backup exceeds its size limit.");
+
+            var snapshot = await JsonSerializer.DeserializeAsync<PolicySnapshot>(stream, JournalReadOptions)
+                .ConfigureAwait(false);
+            if (snapshot is null || !IsValidJournal(snapshot))
+                throw new InvalidDataException("The policy backup failed verification.");
+            return snapshot;
+        }
+        catch (FileNotFoundException)
+        {
             return null;
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-            bufferSize: 4096, useAsync: true);
-        if (stream.Length > 2 * AtomicPolicyFileWriter.MaximumBytes)
-            throw new InvalidDataException("The policy backup exceeds its size limit.");
-        return await JsonSerializer.DeserializeAsync<PolicySnapshot>(stream).ConfigureAwait(false);
+        }
+    }
+
+    private static bool IsValidJournal(PolicySnapshot snapshot)
+    {
+        if (snapshot.AppliedSha256 is not { Length: 64 } applied || !applied.All(char.IsAsciiHexDigitUpper)
+            || snapshot.OriginalBytes.Length > AtomicPolicyFileWriter.MaximumBytes || applied == snapshot.OriginalSha256)
+            return false;
+
+        return snapshot.FileExisted
+            ? snapshot.OriginalSha256 == AtomicPolicyFileWriter.Hash(snapshot.OriginalBytes.Span)
+            : snapshot.OriginalSha256 is null && snapshot.OriginalBytes.IsEmpty;
     }
 
     private static async Task WriteJournalAsync(string path, PolicySnapshot snapshot)

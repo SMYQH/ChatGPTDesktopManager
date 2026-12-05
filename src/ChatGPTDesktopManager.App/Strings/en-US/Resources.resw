@@ -83,6 +83,7 @@
   <data name="PolicyOutcomeAccessDenied" xml:space="preserve"><value>Administrator approval and a signed manager installation are required.</value></data>
   <data name="PolicyOutcomeCancelled" xml:space="preserve"><value>Administrator approval was canceled.</value></data>
   <data name="PolicyOutcomeInvalidDocument" xml:space="preserve"><value>The policy is invalid or cannot be edited safely.</value></data>
+  <data name="PolicyOutcomeInvalidBackup" xml:space="preserve"><value>The saved policy backup is invalid. The local policy and its backup are unchanged.</value></data>
   <data name="PolicyOutcomeFailed" xml:space="preserve"><value>Could not change the local policy.</value></data>
   <data name="ThemeOriginal" xml:space="preserve"><value>Original appearance</value></data>
   <data name="ThemeLibraryLabel.Text" xml:space="preserve"><value>Local themes</value></data>

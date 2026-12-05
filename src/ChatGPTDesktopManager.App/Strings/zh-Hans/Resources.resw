@@ -83,6 +83,7 @@
   <data name="PolicyOutcomeAccessDenied" xml:space="preserve"><value>需要管理员批准并使用已签名的管理器。</value></data>
   <data name="PolicyOutcomeCancelled" xml:space="preserve"><value>已取消管理员批准。</value></data>
   <data name="PolicyOutcomeInvalidDocument" xml:space="preserve"><value>策略文件无效或无法安全编辑。</value></data>
+  <data name="PolicyOutcomeInvalidBackup" xml:space="preserve"><value>已保存的策略备份无效。本机策略及其备份保持不变。</value></data>
   <data name="PolicyOutcomeFailed" xml:space="preserve"><value>无法更改本机策略。</value></data>
   <data name="ThemeOriginal" xml:space="preserve"><value>官方外观</value></data>
   <data name="ThemeLibraryLabel.Text" xml:space="preserve"><value>本地主题</value></data>

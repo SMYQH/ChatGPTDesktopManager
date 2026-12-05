@@ -4,7 +4,7 @@ public enum ManagedPolicyOperation { Disable, Restore }
 
 public enum ManagedPolicyOutcome
 {
-    Changed, Unchanged, NoBackup, Conflict, AccessDenied, Cancelled, InvalidDocument, Failed
+    Changed, Unchanged, NoBackup, Conflict, AccessDenied, Cancelled, InvalidDocument, Failed, InvalidBackup
 }
 
 public sealed record ManagedPolicyRevision(DateTimeOffset LastWrite, string Sha256);

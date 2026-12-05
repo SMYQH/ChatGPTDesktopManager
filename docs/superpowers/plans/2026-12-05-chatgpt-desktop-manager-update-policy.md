@@ -110,4 +110,6 @@ The journaled command uses the same policy bytes to check a prepared journal and
 
 An isolated x64 WinUI probe exercised the native switch with the journaled command against temporary policy files. It displayed the conflict while preserving the switch state, resolved the conflict message in English and Simplified Chinese, and restored the original bytes after the fixture conflict was resolved.
 
+The manager validates a saved backup before changing or clearing either file. Regression tests cover a null or malformed backup, missing or duplicate fields, and saved bytes that disagree with the recorded checksum. The native x64 switch rejected disable and restore attempts with an invalid backup, kept the switch state, and preserved both temporary files. The failure message resolved in English and Simplified Chinese. Supplying the valid fixture backup allowed a subsequent restore to recover the original bytes.
+
 Installed verification still requires a signed manager and a compatible ChatGPT test environment. Exercise UAC, verify that ChatGPT shows Managed after restart, and restore the original policy byte for byte. See the [platform decision](../../decisions/0001-platform-target-and-packaging.md).

@@ -41,7 +41,10 @@ internal sealed class AtomicPolicyFileWriter
     }
 
     internal static string? Hash(byte[]? contents) =>
-        contents is null ? null : Convert.ToHexString(SHA256.HashData(contents));
+        contents is null ? null : Hash(contents.AsSpan());
+
+    internal static string Hash(ReadOnlySpan<byte> contents) =>
+        Convert.ToHexString(SHA256.HashData(contents));
 
     private async Task ReplaceCoreAsync(string? expectedHash, byte[]? replacement, CancellationToken cancellationToken)
     {
