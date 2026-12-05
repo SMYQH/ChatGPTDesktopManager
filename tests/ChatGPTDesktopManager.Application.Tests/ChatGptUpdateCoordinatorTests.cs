@@ -9,6 +9,30 @@ public sealed class ChatGptUpdateCoordinatorTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Scheduled_check_queries_the_catalog_only_for_an_installed_app(bool installed)
+    {
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 2048, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity);
+        var flow = new PackageFlow(false)
+        {
+            InstalledVersion = installed ? new Version(26, 12, 4, 0) : null,
+            LatestRelease = release
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, flow, flow, flow, flow, "cache");
+
+        var result = await coordinator.CheckForInstalledUpdateAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(installed ? 1 : 0, flow.CatalogChecks);
+        Assert.Equal(flow.InstalledVersion, result.Installed);
+        Assert.Equal(installed ? release : null, result.Available);
+        Assert.Equal(ChatGptReleaseCheckFailure.None, result.Failure);
+        Assert.Equal(installed, result.CanInstall);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Scheduled_deployment_skips_an_app_removed_before_or_during_download(bool removeDuringDownload)
     {
         var releases = new PackageFlow(false)
@@ -170,9 +194,11 @@ public sealed class ChatGptUpdateCoordinatorTests
         private bool _verified;
         public bool Downloaded { get; private set; }
         public bool Deployed { get; private set; }
+        public int CatalogChecks { get; private set; }
         public int EligibilityChecks { get; private set; }
         public int VerificationChecks { get; private set; }
         public Version? InstalledVersion { get; set; }
+        public PackageRelease? LatestRelease { get; init; }
         public bool RemoveDuringDownload { get; init; }
         public Action? OnDownload { get; init; }
         public PackageVerificationFailure FinalVerificationFailure { get; init; } = PackageVerificationFailure.None;
@@ -210,8 +236,11 @@ public sealed class ChatGptUpdateCoordinatorTests
             return PackageOperationStatus.Completed;
         }
 
-        public Task<PackageRelease?> GetLatestAsync(PackageArchitecture architecture, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public Task<PackageRelease?> GetLatestAsync(PackageArchitecture architecture, CancellationToken cancellationToken)
+        {
+            CatalogChecks++;
+            return Task.FromResult(LatestRelease);
+        }
 
         public Task<Version?> GetInstalledVersionAsync(CancellationToken cancellationToken) =>
             Task.FromResult(InstalledVersion);

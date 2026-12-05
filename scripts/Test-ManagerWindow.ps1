@@ -588,6 +588,23 @@ try {
             Save-WindowScreenshot '11-narrow-schedule-closed'
         }
     }
+    if ($ExpectInactiveDailySchedule) {
+        if ($ScreenshotDirectory) { Set-CaptureWindowSize 1440 }
+        Select-ManagerSection 'Updates'
+        $scheduleMode = Find-WindowControl 'ScheduleMode'
+        $popup = Open-ScheduleMenu $scheduleMode
+        $option = Find-ScheduleOption $scheduleMode 'ScheduleNotifyDaily'
+        $option.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        if ($popup.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded) { $popup.Collapse() }
+        Save-WindowScreenshot '12-schedule-repair-ready'
+        Invoke-LocalizedButton 'ScheduleSave.Content'
+        try {
+            $null = Wait-WindowElement $window (New-LocalizedNameCondition ScheduleSaved) 'the saved daily schedule confirmation'
+        }
+        finally {
+            Save-WindowScreenshot '13-schedule-repair-result'
+        }
+    }
     if ($VerifyWallpaper) { Test-InAppWallpaper -VerifyMissingChatGpt:(!$installedChatGptVersion) }
     elseif ($VerifyWallpaperPreview) { Test-WallpaperPreview }
     if ($VerifyDiagnosticClipboard) {

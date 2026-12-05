@@ -26,7 +26,7 @@ internal static class ScheduledChatGptUpdate
             activity = "scheduled-failed";
             var coordinator = new WindowsPackageServices().CreateCoordinator(preferences.Downloads.CacheDirectory,
                 preferences.Downloads.ResumeAfterRestart);
-            var current = await coordinator.CheckAsync(cancellationToken).ConfigureAwait(false);
+            var current = await coordinator.CheckForInstalledUpdateAsync(cancellationToken).ConfigureAwait(false);
             if (current.Failure != ChatGptReleaseCheckFailure.None)
                 return 1;
             if (current.Installed is null || !current.CanInstall || current.Available is not { } release)

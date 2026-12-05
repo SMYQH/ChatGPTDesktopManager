@@ -27,6 +27,18 @@ public sealed class ChatGptUpdateCoordinator(
     public Task<ChatGptReleaseStatus> CheckAsync(CancellationToken cancellationToken) =>
         CheckAsync(architecture, catalog, installation, cancellationToken);
 
+    public async Task<ChatGptReleaseStatus> CheckForInstalledUpdateAsync(CancellationToken cancellationToken)
+    {
+        var installed = await installation.GetInstalledVersionAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (installed is null)
+            return new ChatGptReleaseStatus(null, null);
+
+        var (release, failure) = await CheckCatalogAsync(architecture, catalog, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ChatGptReleaseStatus(installed, release, failure);
+    }
+
     public static async Task<ChatGptReleaseStatus> CheckAsync(PackageArchitecture architecture, IReleaseCatalog catalog,
         IChatGptInstallation installation, CancellationToken cancellationToken)
     {

@@ -35,6 +35,12 @@ $dataDirectory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')
 foreach ($entry in @($program, $registration, $protocol, $shortcut, $dataDirectory)) {
     if (Test-Path -LiteralPath $entry) { throw 'This installer test requires a clean Windows test machine.' }
 }
+$packageFamilies = powershell.exe -NoProfile -NonInteractive -Command (
+    'Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main -ErrorAction Stop | ' +
+    'Select-Object -ExpandProperty PackageFamilyName')
+if ($LASTEXITCODE -ne 0 -or $packageFamilies -ccontains 'OpenAI.Codex_2p2nqsd0c76g0') {
+    throw 'The installer test requires a Windows test user without ChatGPT installed.'
+}
 $preferencesPath = Join-Path $dataDirectory 'updates.json'
 $themePath = Join-Path $dataDirectory 'Themes/fixture.zip'
 
@@ -120,6 +126,7 @@ try {
         }
     }
     Assert-PreservedData 'Second installation'
+    'The second installation preserved preferences and the theme archive byte for byte.'
     if ($PreviousInstaller) {
         "Upgraded the native $Architecture manager from $($firstSetup.VersionInfo.FileVersionRaw) to $($setup.VersionInfo.FileVersionRaw)."
     }
@@ -140,6 +147,43 @@ try {
         throw 'The manager fixture must be enabled with one disabled trigger.'
     }
     & (Join-Path $PSScriptRoot 'Test-ManagerWindow.ps1') -Executable $exe -ExpectInactiveDailySchedule -ScreenshotDirectory $ScreenshotDirectory
+
+    $repaired = Get-ScheduledTask -TaskName $ownedTask -TaskPath '\'
+    if (!$repaired.Settings.Enabled -or !$repaired.Settings.AllowDemandStart -or
+        @($repaired.Triggers).Count -ne 1 -or !$repaired.Triggers[0].Enabled -or $repaired.Triggers[0].DaysInterval -ne 1 -or
+        @($repaired.Actions).Count -ne 1 -or $repaired.Actions[0].Execute -ne $exe -or
+        $repaired.Actions[0].Arguments -cne '--scheduled-chatgpt-update' -or
+        $repaired.Principal.UserId -ne $task.Principal.UserId -or $repaired.Principal.LogonType -ne 'Interactive' -or
+        $repaired.Principal.RunLevel -ne 'Limited') {
+        throw 'Saving the schedule did not restore the enabled daily task for the same user.'
+    }
+    $saved = Get-Content -LiteralPath $preferencesPath -Raw | ConvertFrom-Json
+    if ($saved.ChatGptMode -ne $preferences.ChatGptMode -or
+        $saved.Downloads.CacheDirectory -ne $preferences.Downloads.CacheDirectory -or
+        $saved.Downloads.ResumeAfterRestart -ne $preferences.Downloads.ResumeAfterRestart) {
+        throw 'Repair changed the saved update mode or download settings.'
+    }
+    $savedData[$preferencesPath] = (Get-FileHash -LiteralPath $preferencesPath -Algorithm SHA256).Hash
+
+    $previousRun = (Get-ScheduledTaskInfo -TaskName $ownedTask -TaskPath '\').LastRunTime
+    Start-ScheduledTask -TaskName $ownedTask -TaskPath '\'
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 250
+        $run = Get-ScheduledTaskInfo -TaskName $ownedTask -TaskPath '\'
+        $state = (Get-ScheduledTask -TaskName $ownedTask -TaskPath '\').State
+    } until (($run.LastRunTime -gt $previousRun -and $state -eq 'Ready') -or $wait.Elapsed.TotalSeconds -ge 30)
+    if ($run.LastRunTime -le $previousRun -or $state -ne 'Ready' -or $run.LastTaskResult -ne 0) {
+        throw "Task Scheduler did not complete the repaired task successfully. State $state, result $($run.LastTaskResult)."
+    }
+    $events = Get-Content -LiteralPath (Join-Path $dataDirectory 'Diagnostics/activity.log')
+    if (!($events -cmatch '\tupdates\tscheduled-no-update$')) {
+        throw 'The scheduled update did not log a no-update result for the absent ChatGPT app.'
+    }
+    if (Test-Path -LiteralPath $saved.Downloads.CacheDirectory) {
+        throw 'The scheduled update created a download cache without ChatGPT installed.'
+    }
+    'Updates repaired the daily task. Task Scheduler ran it successfully with ChatGPT absent.'
 }
 finally {
     try {
@@ -167,5 +211,5 @@ foreach ($entry in @($exe, $registration, $protocol, $shortcut)) {
 }
 Assert-PreservedData 'Uninstall'
 "Setup installed and removed the native $Architecture manager, Start shortcut and protocol."
-'The second installation and uninstall preserved preferences and the theme archive byte for byte.'
+'Uninstall preserved preferences and the theme archive byte for byte.'
 'Uninstall removed the manager schedule and preserved the unrelated task.'
