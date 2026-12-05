@@ -10,6 +10,7 @@ public enum PackageOperationStatus
 
 public interface IChatGptPackageInstaller
 {
+    // Verify the exact package before deployment. Keep it protected against writes and replacement until deployment completes.
     // Run checkDeployment after final verification. A returned status stops deployment and leaves the verified package cached.
     // Report a failed check as PackageVerificationException so the caller can present it.
     Task<PackageOperationStatus> InstallAsync(string verifiedPackagePath, PackageRelease release,

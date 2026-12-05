@@ -21,7 +21,6 @@ public sealed class ChatGptUpdateCoordinator(
     IReleaseCatalog catalog,
     IChatGptInstallation installation,
     IPackageDownloadService download,
-    IPackageVerifier verifier,
     IChatGptPackageInstaller installer,
     string downloadDirectory)
 {
@@ -93,10 +92,6 @@ public sealed class ChatGptUpdateCoordinator(
         try
         {
             await download.DownloadAsync(release, destination, progress, cancellationToken).ConfigureAwait(false);
-            var verified = await verifier.VerifyAsync(destination, release, cancellationToken).ConfigureAwait(false);
-            if (!verified.IsValid)
-                return new(PackageOperationStatus.InvalidPackage, VerificationFailure: verified.Failure);
-
             Func<CancellationToken, Task<PackageOperationStatus?>>? checkDeployment = mayUpdate is null ? null : async token =>
             {
                 var current = await installation.GetInstalledVersionAsync(token).ConfigureAwait(false);

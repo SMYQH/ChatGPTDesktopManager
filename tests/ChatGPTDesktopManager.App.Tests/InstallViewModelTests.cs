@@ -18,7 +18,7 @@ public sealed class InstallViewModelTests
             InstalledVersion = new Version(26, 11, 1, 0)
         };
         var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
-            packages, packages, "cache");
+            packages, "cache");
         var log = new RecordingLog();
         var model = new InstallViewModel(_ => Task.FromResult(coordinator),
             () => new MemoryStream(), new UninstallChatGpt(packages), diagnostics: log);
@@ -45,7 +45,7 @@ public sealed class InstallViewModelTests
     {
         var packages = new PackageWorkflow(false) { CatalogError = new HttpRequestException() };
         var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
-            packages, packages, "cache");
+            packages, "cache");
         var environment = new PackageEnvironment(new Version(10, 0, windowsSupported ? 19044 : 19043),
             windowsSupported, architectureSupported ? PackageArchitecture.X64 : null, new PackageDiskSpace(6, 26, false));
         var coordinatorCreated = false;
@@ -73,7 +73,7 @@ public sealed class InstallViewModelTests
     {
         var packages = new PackageWorkflow(false) { InstalledVersion = new Version(26, 11, 1, 0) };
         var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
-            packages, packages, "cache");
+            packages, "cache");
         var model = new InstallViewModel(_ => Task.FromResult(coordinator),
             () => new MemoryStream(), new UninstallChatGpt(packages));
 
@@ -108,7 +108,7 @@ public sealed class InstallViewModelTests
             WaitForFirstDownloadCancellation = false
         };
         var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
-            packages, packages, "cache");
+            packages, "cache");
         var model = new InstallViewModel(_ => Task.FromResult(coordinator),
             () => new MemoryStream(), new UninstallChatGpt(packages));
         await model.CheckCommand.ExecuteAsync(null);
@@ -125,7 +125,7 @@ public sealed class InstallViewModelTests
 
     [Theory]
     [InlineData("download", PackageVerificationFailure.Signature, "PackageVerificationSignature")]
-    [InlineData("verify", PackageVerificationFailure.Architecture, "PackageVerificationArchitecture")]
+    [InlineData("deploy", PackageVerificationFailure.Architecture, "PackageVerificationArchitecture")]
     [InlineData("deploy", PackageVerificationFailure.Manifest, "PackageVerificationManifest")]
     public async Task Install_shows_the_failed_verification_check(string stage, PackageVerificationFailure failure,
         string expectedStatus)
@@ -136,11 +136,10 @@ public sealed class InstallViewModelTests
             InstalledVersion = installed,
             WaitForFirstDownloadCancellation = false,
             DownloadError = stage == "download" ? new PackageVerificationException(failure) : null,
-            VerificationFailure = stage == "verify" ? failure : PackageVerificationFailure.None,
             DeploymentError = stage == "deploy" ? new PackageVerificationException(failure) : null
         };
         var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
-            packages, packages, "cache");
+            packages, "cache");
         var model = new InstallViewModel(_ => Task.FromResult(coordinator),
             () => new MemoryStream(), new UninstallChatGpt(packages));
         await model.CheckCommand.ExecuteAsync(null);
@@ -161,7 +160,7 @@ public sealed class InstallViewModelTests
             UninstallResult = PackageOperationStatus.NotInstalled
         };
         var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
-            packages, packages, "cache");
+            packages, "cache");
         var model = new InstallViewModel(_ => Task.FromResult(coordinator),
             () => new MemoryStream(), new UninstallChatGpt(packages));
         await model.CheckCommand.ExecuteAsync(null);
@@ -185,7 +184,7 @@ public sealed class InstallViewModelTests
             DeploymentResult = PackageOperationStatus.Cancelled
         };
         var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
-            packages, packages, "cache");
+            packages, "cache");
         var model = new InstallViewModel(_ => Task.FromResult(coordinator),
             () => new MemoryStream(), new UninstallChatGpt(packages));
         await model.CheckCommand.ExecuteAsync(null);
@@ -206,7 +205,7 @@ public sealed class InstallViewModelTests
         var token = TestContext.Current.CancellationToken;
         var packages = new PackageWorkflow(canResume);
         var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
-            packages, packages, "cache");
+            packages, "cache");
         var model = new InstallViewModel(_ => Task.FromResult(coordinator),
             () => new MemoryStream(), new UninstallChatGpt(packages));
         await model.CheckCommand.ExecuteAsync(null);
@@ -247,7 +246,7 @@ public sealed class InstallViewModelTests
     }
 
     private sealed class PackageWorkflow(bool canResume) : IReleaseCatalog, IChatGptInstallation,
-        IPackageDownloadService, IPackageVerifier, IChatGptPackageInstaller
+        IPackageDownloadService, IChatGptPackageInstaller
     {
         private int _attempts;
         public bool Deployed { get; private set; }
@@ -258,7 +257,6 @@ public sealed class InstallViewModelTests
         public int DownloadAttempts => _attempts;
         public Exception? CatalogError { get; set; }
         public Exception? DownloadError { get; init; }
-        public PackageVerificationFailure VerificationFailure { get; init; } = PackageVerificationFailure.None;
         public Exception? DeploymentError { get; init; }
         public PackageOperationStatus? DeploymentResult { get; init; }
 
@@ -283,9 +281,6 @@ public sealed class InstallViewModelTests
 
         public Task<Version?> GetInstalledVersionAsync(CancellationToken cancellationToken) =>
             Task.FromResult(InstalledVersion);
-
-        public Task<PackageVerificationResult> VerifyAsync(string path, PackageRelease release,
-            CancellationToken cancellationToken) => Task.FromResult(new PackageVerificationResult(VerificationFailure));
 
         public Task<PackageOperationStatus> InstallAsync(string path, PackageRelease release,
             CancellationToken cancellationToken, Func<CancellationToken, Task<PackageOperationStatus?>>? checkDeployment)

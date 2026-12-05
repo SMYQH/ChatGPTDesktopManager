@@ -39,7 +39,7 @@ public sealed class WindowsPackageServices
     {
         var architecture = ReadArchitecture() ?? throw new PlatformNotSupportedException();
         var downloader = new ResumablePackageDownloadService(cacheDirectory, _verifier, resumeAfterRestart);
-        return new ChatGptUpdateCoordinator(architecture, _catalog, _installer, downloader, _verifier, _installer, cacheDirectory);
+        return new ChatGptUpdateCoordinator(architecture, _catalog, _installer, downloader, _installer, cacheDirectory);
     }
 
     internal static PackageArchitecture? ReadArchitecture() => RuntimeInformation.OSArchitecture switch
