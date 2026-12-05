@@ -47,10 +47,13 @@ public sealed class CommunityThemesViewModel(CommunityThemeDownloadService sourc
         Entries = [];
         try
         {
-            Entries = await source.ListAsync(request.Token);
+            var entries = await source.ListAsync(request.Token);
             request.Token.ThrowIfCancellationRequested();
-            Selected = Entries.FirstOrDefault(entry => entry.VersionId == _linkedVersion);
-            StatusKey = _linkedVersion is not null && Selected is null ? "CommunityVersionMissing"
+            var linkedVersion = _linkedVersion;
+            _linkedVersion = null;
+            Entries = entries;
+            Selected = entries.FirstOrDefault(entry => entry.VersionId == linkedVersion);
+            StatusKey = linkedVersion is not null && Selected is null ? "CommunityVersionMissing"
                 : Entries.Count == 0 ? "CommunityEmpty" : "CommunityChoose";
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
@@ -64,7 +67,6 @@ public sealed class CommunityThemesViewModel(CommunityThemeDownloadService sourc
         }
         finally
         {
-            _linkedVersion = null;
             End();
         }
     }

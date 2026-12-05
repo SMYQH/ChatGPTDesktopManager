@@ -8,13 +8,21 @@ namespace ChatGPTDesktopManager.Windows.Community;
 
 public static class CommunityUriActivationHandler
 {
-    private const string Prefix = "dreamskin://apply?version=";
+    private const string Origin = "dreamskin://apply";
+    private const string VersionQuery = "?version=";
 
     public static string? ReadVersionId(string rawUri)
     {
-        if (!rawUri.StartsWith(Prefix, StringComparison.Ordinal))
+        if (!rawUri.StartsWith(Origin, StringComparison.Ordinal))
             return null;
-        var id = rawUri[Prefix.Length..];
+
+        var suffix = rawUri.AsSpan(Origin.Length);
+        if (!suffix.IsEmpty && suffix[0] == '/')
+            suffix = suffix[1..];
+        if (!suffix.StartsWith(VersionQuery, StringComparison.Ordinal))
+            return null;
+
+        var id = suffix[VersionQuery.Length..].ToString();
         return CommunityThemeEntry.IsVersionId(id) ? id : null;
     }
 }

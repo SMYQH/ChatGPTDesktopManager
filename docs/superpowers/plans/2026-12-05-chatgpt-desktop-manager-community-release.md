@@ -75,6 +75,10 @@
 
 An isolated x64 WinUI test used an in-memory catalog and package transport with the production archive importer and local theme store. It exercised version selection, the confirmation dialog, cancellation, wallpaper preview, and rejection of an archive containing an undeclared entry. Packaged URI activation and a live approved catalog still require validation.
 
+A failed catalog request now retains the linked version for the next explicit load. An isolated x64 WinUI test used an expired catalog fixture and verified that retry selected the linked version without requesting a package.
+
+Windows added a slash before the query when it delivered the URI to an unpackaged x64 test app. The parser accepts both forms and validates the version ID. With a temporary protocol scheme, cold and warm links reached the same window, and a link with an extra query parameter never selected a theme. The test removed the temporary scheme afterward.
+
 ### 任务 3：防止本机旧项目进入 GitHub 与发行包
 
 **文件：**
