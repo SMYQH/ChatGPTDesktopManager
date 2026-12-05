@@ -29,7 +29,7 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
         Task.Run(async () =>
         {
             var bytes = await ReadBoundedAsync(image, MaximumImageBytes, cancellationToken).ConfigureAwait(false);
-            var extension = WindowsWallpaperDecoder.DetectImageFormat(bytes);
+            var extension = WindowsWallpaperDecoder.DetectImageFormat(bytes.Span);
             var manifest = new ThemeManifest(ThemeManifest.CurrentSchema, Guid.NewGuid().ToString("N"), name,
                 "", $"assets/wallpaper.{extension}");
             manifest.Validate();
@@ -72,14 +72,12 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
         try
         {
             await using var stream = manifestEntry.Open();
-            var bytes = await ReadBoundedAsync(stream, MaximumManifestBytes, cancellationToken).ConfigureAwait(false);
-            if (bytes.Length != manifestEntry.Length)
-                throw new InvalidDataException("The theme manifest does not match its declared length.");
+            var bytes = await ReadDeclaredLengthAsync(stream, (int)manifestEntry.Length, cancellationToken).ConfigureAwait(false);
             using var properties = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 8 });
             if (properties.RootElement.ValueKind != JsonValueKind.Object
                 || properties.RootElement.EnumerateObject().GroupBy(property => property.Name).Any(group => group.Count() > 1))
                 throw new InvalidDataException("Invalid theme manifest keys.");
-            manifest = JsonSerializer.Deserialize<ThemeManifest>(bytes, JsonOptions)
+            manifest = JsonSerializer.Deserialize<ThemeManifest>(bytes.Span, JsonOptions)
                 ?? throw new InvalidDataException("Invalid theme manifest.");
         }
         catch (JsonException error)
@@ -99,10 +97,8 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
             throw new InvalidDataException("The wallpaper path does not match the archive assets.");
 
         await using var entryStream = image.Open();
-        var content = await ReadBoundedAsync(entryStream, MaximumImageBytes, cancellationToken).ConfigureAwait(false);
-        if (content.Length != image.Length)
-            throw new InvalidDataException("The wallpaper does not match its declared length.");
-        var format = WindowsWallpaperDecoder.DetectImageFormat(content);
+        var content = await ReadDeclaredLengthAsync(entryStream, (int)image.Length, cancellationToken).ConfigureAwait(false);
+        var format = WindowsWallpaperDecoder.DetectImageFormat(content.Span);
         if (!wallpaper.EndsWith("." + format, StringComparison.Ordinal) && !(format == "jpg" && wallpaper.EndsWith(".jpeg", StringComparison.Ordinal)))
             throw new InvalidDataException("The wallpaper format does not match its extension.");
         await WindowsWallpaperDecoder.ValidateAsync(content, format, cancellationToken).ConfigureAwait(false);
@@ -134,8 +130,30 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
         throw new InvalidDataException("Invalid theme archive directory.");
     }
 
-    private static async Task<byte[]> ReadBoundedAsync(Stream stream, int limit, CancellationToken cancellationToken)
+    private static async Task<ReadOnlyMemory<byte>> ReadDeclaredLengthAsync(
+        Stream stream, int length, CancellationToken cancellationToken)
     {
+        // Read one extra byte to reject data beyond the declared length.
+        var bytes = new byte[length + 1];
+        var read = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, cancellationToken)
+            .ConfigureAwait(false);
+        if (read != length)
+            throw new InvalidDataException("The theme entry does not match its declared length.");
+        return bytes.AsMemory(0, length);
+    }
+
+    private static async Task<ReadOnlyMemory<byte>> ReadBoundedAsync(
+        Stream stream, int limit, CancellationToken cancellationToken)
+    {
+        if (stream.CanSeek)
+        {
+            var length = stream.Length - stream.Position;
+            if (length < 0 || length > limit)
+                throw new InvalidDataException("The theme entry exceeds its size limit.");
+
+            return await ReadDeclaredLengthAsync(stream, (int)length, cancellationToken).ConfigureAwait(false);
+        }
+
         using var output = new MemoryStream();
         var buffer = new byte[8192];
         while (await stream.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false) is var read && read > 0)

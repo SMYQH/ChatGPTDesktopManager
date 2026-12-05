@@ -6,6 +6,9 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 public sealed class SafeThemeArchiveImporterTests
 {
     private const int MiB = 1024 * 1024;
+    private const string WallpaperPath = "assets/wallpaper.png";
+    private static readonly byte[] Wallpaper = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAMSURBVBhXY3jmkwYAA7QBmW1qK80AAAAASUVORK5CYII=");
 
     [Fact]
     public async Task Supports_a_valid_plain_theme()
@@ -14,6 +17,41 @@ public sealed class SafeThemeArchiveImporterTests
         var result = await new SafeThemeArchiveImporter().ImportAsync(zip, TestContext.Current.CancellationToken);
         Assert.Equal("sample", result.Manifest.Id);
         Assert.True(result.WallpaperBytes.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData(CompressionLevel.NoCompression)]
+    [InlineData(CompressionLevel.Optimal)]
+    public async Task Preserves_wallpaper_bytes_from_stored_and_deflated_entries(CompressionLevel compression)
+    {
+        using var archive = new MemoryStream();
+        using (var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                writer.Write(Manifest(1, WallpaperPath));
+
+            using var image = zip.CreateEntry(WallpaperPath, compression).Open();
+            image.Write(Wallpaper);
+        }
+        archive.Position = 0;
+
+        var result = await new SafeThemeArchiveImporter().ImportAsync(archive, TestContext.Current.CancellationToken);
+
+        Assert.Equal(Wallpaper, result.WallpaperBytes.ToArray());
+    }
+
+    [Fact]
+    public async Task Imports_the_remaining_bytes_of_a_seekable_wallpaper_stream()
+    {
+        using var image = new MemoryStream();
+        image.WriteByte(0);
+        image.Write(Wallpaper);
+        image.Position = 1;
+
+        var result = await new SafeThemeArchiveImporter().ImportWallpaperAsync(image, "Wallpaper",
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(Wallpaper, result.WallpaperBytes.ToArray());
     }
 
     [Fact]
