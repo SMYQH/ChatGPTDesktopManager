@@ -12,22 +12,26 @@ public sealed class ResumablePackageDownloadServiceTests
     [InlineData("unchanged")]
     [InlineData("replaced")]
     [InlineData("locked")]
+    [InlineData("newer")]
     public async Task Successful_refresh_evicts_only_older_manager_cache_entries(string priorState)
     {
         var token = TestContext.Current.CancellationToken;
         var directory = Directory.CreateTempSubdirectory();
-        var oldRelease = new Version(26, 12, 1, 0);
-        var newRelease = new Version(26, 12, 2, 0);
-        var oldPackage = Path.Combine(directory.FullName, $"ChatGPT-x64-{oldRelease}.msix");
-        var newPackage = Path.Combine(directory.FullName, $"ChatGPT-x64-{newRelease}.msix");
+        var cachedVersion = new Version(26, 12, priorState == "newer" ? 3 : 1, 0);
+        var nextVersion = new Version(26, 12, 2, 0);
+        var cachedPackage = Path.Combine(directory.FullName, $"ChatGPT-x64-{cachedVersion}.msix");
+        var newPackage = Path.Combine(directory.FullName, $"ChatGPT-x64-{nextVersion}.msix");
         var unowned = Path.Combine(directory.FullName, "ChatGPT-x64-26.11.30.0.msix");
         var savedPartial = Path.Combine(directory.FullName, "ChatGPT-x64-26.11.29.0.msix.partial.msix");
+        var newerPartial = Path.Combine(directory.FullName, "ChatGPT-x64-26.12.4.0.msix.partial.msix");
 
         try
         {
             await File.WriteAllTextAsync(unowned, "User copy", token);
             await File.WriteAllTextAsync(savedPartial, "1234", token);
             await File.WriteAllTextAsync(savedPartial + ".etag", "X64|26.11.29.0|8|\"revision\"", token);
+            await File.WriteAllTextAsync(newerPartial, "1234", token);
+            await File.WriteAllTextAsync(newerPartial + ".etag", "X64|26.12.4.0|8|\"revision\"", token);
             using var http = new HttpClient(new ResponseHandler(request =>
             {
                 var response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -41,17 +45,17 @@ public sealed class ResumablePackageDownloadServiceTests
             }));
             var verifier = new PassingVerifier();
             var downloader = new ResumablePackageDownloadService(directory.FullName, verifier, http);
-            var old = new PackageRelease(oldRelease, PackageArchitecture.X64,
+            var cached = new PackageRelease(cachedVersion, PackageArchitecture.X64,
                 PackageRelease.GetOfficialUri(PackageArchitecture.X64), 8, PackageRelease.OfficialPublisher,
                 PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
 
-            await downloader.DownloadAsync(old, oldPackage, new RecordedProgress(), token);
-            Assert.True(File.Exists(oldPackage));
+            await downloader.DownloadAsync(cached, cachedPackage, new RecordedProgress(), token);
+            Assert.True(File.Exists(cachedPackage));
             Assert.False(File.Exists(savedPartial));
             Assert.False(File.Exists(savedPartial + ".etag"));
 
-            var next = new PackageRelease(newRelease, old.Architecture, old.DownloadUri, old.Size, old.Publisher,
-                old.Identity, entityTag: old.EntityTag);
+            var next = new PackageRelease(nextVersion, cached.Architecture, cached.DownloadUri, cached.Size, cached.Publisher,
+                cached.Identity, entityTag: cached.EntityTag);
             verifier.Failure = PackageVerificationFailure.Signature;
             var failure = await Assert.ThrowsAsync<PackageVerificationException>(() =>
                 downloader.DownloadAsync(next, newPackage, new RecordedProgress(), token));
@@ -59,28 +63,32 @@ public sealed class ResumablePackageDownloadServiceTests
             Assert.False(File.Exists(newPackage));
             Assert.False(File.Exists(newPackage + ".partial.msix"));
             Assert.False(File.Exists(newPackage + ".partial.msix.etag"));
-            Assert.True(File.Exists(oldPackage));
+            Assert.True(File.Exists(cachedPackage));
 
             if (priorState == "replaced")
             {
-                await File.WriteAllTextAsync(oldPackage, "87654321", token);
-                File.SetLastWriteTimeUtc(oldPackage, DateTime.UtcNow.AddDays(-1));
+                await File.WriteAllTextAsync(cachedPackage, "87654321", token);
+                File.SetLastWriteTimeUtc(cachedPackage, DateTime.UtcNow.AddDays(-1));
             }
 
             verifier.Failure = PackageVerificationFailure.None;
-            using (var held = priorState == "locked" ? File.OpenRead(oldPackage) : null)
+            using (var held = priorState == "locked" ? File.OpenRead(cachedPackage) : null)
             {
                 await downloader.DownloadAsync(next, newPackage, new RecordedProgress(), token);
                 if (held is not null)
-                    Assert.True(File.Exists(oldPackage));
+                    Assert.True(File.Exists(cachedPackage));
             }
-            if (priorState == "locked")
+            if (priorState is "locked" or "newer")
                 await downloader.DownloadAsync(next, newPackage, new RecordedProgress(), token);
 
             if (priorState == "replaced")
-                Assert.Equal("87654321", await File.ReadAllTextAsync(oldPackage, token));
+                Assert.Equal("87654321", await File.ReadAllTextAsync(cachedPackage, token));
+            else if (priorState == "newer")
+                Assert.Equal("12345678", await File.ReadAllTextAsync(cachedPackage, token));
             else
-                Assert.False(File.Exists(oldPackage));
+                Assert.False(File.Exists(cachedPackage));
+            Assert.Equal("1234", await File.ReadAllTextAsync(newerPartial, token));
+            Assert.True(File.Exists(newerPartial + ".etag"));
             Assert.Equal("12345678", await File.ReadAllTextAsync(newPackage, token));
             Assert.Equal("User copy", await File.ReadAllTextAsync(unowned, token));
         }

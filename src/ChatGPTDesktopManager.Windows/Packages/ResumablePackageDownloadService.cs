@@ -75,7 +75,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 throw new PackageVerificationException(cached.Failure);
 
             if (isManagedName)
-                PackageCacheRetention.ReuseVerifiedPackage(_root, target, prefix);
+                PackageCacheRetention.ReuseVerifiedPackage(_root, target, prefix, release.Version);
             progress.Report(new DownloadProgress(release.Size, release.Size, false));
             return;
         }
@@ -87,7 +87,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
             cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (isManagedName)
-            PackageCacheRetention.TrimSupersededPartials(_root, packageName, prefix);
+            PackageCacheRetention.TrimSupersededPartials(_root, prefix, release.Version);
 
         if (!_diskSpace.CanPrepare(_root, release.Size, release.Size - offset))
             throw new InsufficientPackageSpaceException();
@@ -131,7 +131,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
             File.Move(partial, target);
             File.Delete(metadata);
             if (isManagedName)
-                PackageCacheRetention.RememberVerifiedPackage(_root, target, prefix);
+                PackageCacheRetention.RememberVerifiedPackage(_root, target, prefix, release.Version);
             progress.Report(new DownloadProgress(release.Size, release.Size, false));
         }
         catch (Exception error) when (error is InvalidDataException or PackageVerificationException || !resumable)

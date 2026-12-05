@@ -8,14 +8,14 @@ internal static class PackageCacheRetention
     private const string ReceiptSuffix = ".desktop-manager-cache";
     private const string PartialSuffix = ".partial.msix";
 
-    public static void TrimSupersededPartials(string directory, string packageName, string prefix)
+    public static void TrimSupersededPartials(string directory, string prefix, Version replacementVersion)
     {
         try
         {
             foreach (var partial in Directory.EnumerateFiles(directory, prefix + "*.msix" + PartialSuffix))
             {
                 var metadata = partial + ".etag";
-                if (Path.GetFileName(partial).Equals(packageName + PartialSuffix, StringComparison.OrdinalIgnoreCase))
+                if (!IsOlderPackage(partial[..^PartialSuffix.Length], prefix, replacementVersion))
                     continue;
 
                 try
@@ -38,7 +38,7 @@ internal static class PackageCacheRetention
         }
     }
 
-    public static void RememberVerifiedPackage(string directory, string target, string prefix)
+    public static void RememberVerifiedPackage(string directory, string target, string prefix, Version replacementVersion)
     {
         try
         {
@@ -51,7 +51,7 @@ internal static class PackageCacheRetention
             using (var file = new FileStream(receiptPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 file.Write(Encoding.UTF8.GetBytes(receipt));
 
-            TrimPriorVerifiedPackages(directory, receiptPath, prefix);
+            TrimPriorVerifiedPackages(directory, prefix, replacementVersion);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -59,13 +59,13 @@ internal static class PackageCacheRetention
         }
     }
 
-    public static void ReuseVerifiedPackage(string directory, string target, string prefix)
+    public static void ReuseVerifiedPackage(string directory, string target, string prefix, Version replacementVersion)
     {
         try
         {
             var receiptPath = target + ReceiptSuffix;
             if (MatchesReceipt(receiptPath, target))
-                TrimPriorVerifiedPackages(directory, receiptPath, prefix);
+                TrimPriorVerifiedPackages(directory, prefix, replacementVersion);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -73,25 +73,21 @@ internal static class PackageCacheRetention
         }
     }
 
-    private static void TrimPriorVerifiedPackages(string directory, string receiptPath, string prefix)
+    private static void TrimPriorVerifiedPackages(string directory, string prefix, Version replacementVersion)
     {
         foreach (var priorReceipt in Directory.EnumerateFiles(directory, prefix + "*.msix" + ReceiptSuffix))
         {
-            if (!priorReceipt.Equals(receiptPath, StringComparison.OrdinalIgnoreCase)
-                && priorReceipt.EndsWith(ReceiptSuffix, StringComparison.Ordinal))
-                TryRemovePriorPackage(priorReceipt, prefix);
+            if (priorReceipt.EndsWith(ReceiptSuffix, StringComparison.Ordinal))
+                TryRemovePriorPackage(priorReceipt, prefix, replacementVersion);
         }
     }
 
-    private static void TryRemovePriorPackage(string receiptPath, string prefix)
+    private static void TryRemovePriorPackage(string receiptPath, string prefix, Version replacementVersion)
     {
         try
         {
             var package = receiptPath[..^ReceiptSuffix.Length];
-            var name = Path.GetFileNameWithoutExtension(package);
-            if (!name.StartsWith(prefix, StringComparison.Ordinal)
-                || !Version.TryParse(name.AsSpan(prefix.Length), out var version) || version.Revision < 0
-                || name != prefix + version || !MatchesReceipt(receiptPath, package))
+            if (!IsOlderPackage(package, prefix, replacementVersion) || !MatchesReceipt(receiptPath, package))
                 return;
 
             File.Delete(package);
@@ -101,6 +97,14 @@ internal static class PackageCacheRetention
         {
             // Retry later if a lock or access error prevents removal.
         }
+    }
+
+    private static bool IsOlderPackage(string path, string prefix, Version replacementVersion)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        return name.StartsWith(prefix, StringComparison.Ordinal)
+            && Version.TryParse(name.AsSpan(prefix.Length), out var version)
+            && version.Revision >= 0 && version < replacementVersion && name == prefix + version;
     }
 
     private static bool MatchesReceipt(string receiptPath, string package)

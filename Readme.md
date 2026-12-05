@@ -10,7 +10,7 @@ A Windows manager for the desktop app that includes ChatGPT and Codex. The manag
 
 During a resumable transfer, use **Pause download**, then **Resume and install**. The manager reuses the partial package when the server still offers the same revision. With **Resume partial downloads after restart** disabled, Pause and Resume still work while the manager is running. **Cancel** is available during checks and transfers that cannot resume. Scheduled updates check that ChatGPT has exited again just before deployment.
 
-The download cache keeps the current resumable transfer per architecture. It removes older manager-owned verified packages after a replacement passes verification. Keep any package you want to archive outside the cache.
+A new download removes older manager-owned checkpoints for the same architecture. After it passes verification, it also removes older manager-owned verified packages. Newer cache entries survive a stale release offer. Keep any package you want to archive outside the cache.
 
 ## Build
 
