@@ -137,6 +137,8 @@ dotnet build src/ChatGPTDesktopManager.sln
 
 The status text in Install, Updates, Appearance, Community themes and Settings emits a polite UI Automation live-region event when the visible text changes. An external observer verified the Install progress, signature error and size error. The Narrator walkthrough remains open. [Microsoft live-region guidance](https://learn.microsoft.com/en-us/accessibility-tools-docs/items/uwpxaml/text_livesetting)
 
+The primary process subscribes to redirected activations before registering its instance key. It dispatches queued requests when the window is ready. An isolated x64 WinUI probe redirected a launch before WinUI started and verified delivery once the first window opened. It also confirmed that a second launch restores the existing minimized window or leaves the existing maximized window maximized. Packaged URI and notification activation still need separate checks. [Windows App SDK app instancing](https://learn.microsoft.com/windows/apps/windows-app-sdk/applifecycle/applifecycle-instancing)
+
 ## Diagnostics verification
 
 Diagnostics records allowlisted outcomes for package checks, pause, deployment and removal, manager release checks, update schedules and scheduled runs, local update-policy changes, and appearance sessions. Logs store only the timestamp, feature, and approved event name. The running manager and the scheduled process coordinate appends, rotation, and export through an exclusive file lock. The concurrent-writer test verified interleaved writes through two instances against a temporary log.

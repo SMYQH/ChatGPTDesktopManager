@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using ChatGPTDesktopManager.App.Services;
 using Microsoft.Windows.AppLifecycle;
 using Microsoft.Windows.AppNotifications;
 using Windows.ApplicationModel;
@@ -27,18 +28,18 @@ public partial class App : Microsoft.UI.Xaml.Application
     private readonly Microsoft.Windows.AppLifecycle.AppInstance _instance;
     private readonly Microsoft.UI.Dispatching.DispatcherQueue _dispatcher =
         Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-    private readonly Queue<AppActivationArguments> _pending = new();
+    private readonly AppActivationQueue _activations;
     private MainWindow? _window;
 
     /// <summary>
     /// Initializes the singleton application object.  This is the first line of authored code
     /// executed, and as such is the logical equivalent of main() or WinMain().
     /// </summary>
-    public App(Microsoft.Windows.AppLifecycle.AppInstance instance)
+    internal App(Microsoft.Windows.AppLifecycle.AppInstance instance, AppActivationQueue activations)
     {
         InitializeComponent();
         _instance = instance;
-        _instance.Activated += OnActivated;
+        _activations = activations;
     }
 
     /// <summary>
@@ -49,23 +50,11 @@ public partial class App : Microsoft.UI.Xaml.Application
     {
         _window = new MainWindow();
         RegisterForNotifications(_window);
-        HandleActivation(Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs());
-        while (_pending.TryDequeue(out var activation))
-            HandleActivation(activation);
+        HandleActivation(_instance.GetActivatedEventArgs());
+        _activations.StartDispatching(activation => _dispatcher.TryEnqueue(() => HandleActivation(activation)));
 
         _dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
             async () => await Services.AppActivityLog.RecordAsync("app", "started"));
-    }
-
-    private void OnActivated(object? sender, AppActivationArguments activation)
-    {
-        _dispatcher.TryEnqueue(() =>
-        {
-            if (_window is null)
-                _pending.Enqueue(activation);
-            else
-                HandleActivation(activation);
-        });
     }
 
     private async void HandleActivation(AppActivationArguments? activation)
