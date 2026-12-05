@@ -142,7 +142,7 @@
   <data name="SettingsBrowseCache.Content" xml:space="preserve"><value>浏览…</value></data>
   <data name="SettingsBrowseCache.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>浏览下载缓存目录</value></data>
   <data name="SettingsBrowseCacheFailed" xml:space="preserve"><value>无法打开文件夹选择器。请直接输入缓存目录。</value></data>
-  <data name="SettingsResume.Content" xml:space="preserve"><value>重启后继续未完成的下载</value></data>
+  <data name="SettingsResumeLabel.Text" xml:space="preserve"><value>重启后继续未完成的下载</value></data>
   <data name="SettingsSave.Content" xml:space="preserve"><value>保存下载设置</value></data>
   <data name="SettingsSaved" xml:space="preserve"><value>已保存下载设置。</value></data>
   <data name="SettingsCacheFailed" xml:space="preserve"><value>无法使用该缓存目录。请检查路径、可用空间和正在进行的下载。</value></data>

@@ -142,7 +142,7 @@
   <data name="SettingsBrowseCache.Content" xml:space="preserve"><value>Browse…</value></data>
   <data name="SettingsBrowseCache.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Browse for the download cache directory</value></data>
   <data name="SettingsBrowseCacheFailed" xml:space="preserve"><value>Could not open the folder picker. Enter the cache directory directly.</value></data>
-  <data name="SettingsResume.Content" xml:space="preserve"><value>Resume partial downloads after restart</value></data>
+  <data name="SettingsResumeLabel.Text" xml:space="preserve"><value>Resume partial downloads after restart</value></data>
   <data name="SettingsSave.Content" xml:space="preserve"><value>Save download settings</value></data>
   <data name="SettingsSaved" xml:space="preserve"><value>Download settings saved.</value></data>
   <data name="SettingsCacheFailed" xml:space="preserve"><value>Could not use that cache directory. Check the path, available space, and active downloads.</value></data>

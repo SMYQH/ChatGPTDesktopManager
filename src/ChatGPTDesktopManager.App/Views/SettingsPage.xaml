@@ -3,6 +3,21 @@
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <StackPanel Spacing="16">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="WideCacheFolder">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="640" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="CacheDirectoryInput.(Grid.ColumnSpan)" Value="1" />
+                        <Setter Target="BrowseCacheFolder.(Grid.Row)" Value="0" />
+                        <Setter Target="BrowseCacheFolder.(Grid.Column)" Value="1" />
+                        <Setter Target="BrowseCacheFolder.Margin" Value="0" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
         <Border Padding="16" CornerRadius="8" BorderThickness="1"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
@@ -13,12 +28,19 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Uid="SettingsFolder" AutomationProperties.AutomationId="CacheDirectoryInput"
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBox x:Name="CacheDirectoryInput" x:Uid="SettingsFolder" Grid.ColumnSpan="2"
+                             AutomationProperties.AutomationId="CacheDirectoryInput"
                              Text="{x:Bind ViewModel.CacheDirectory, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <Button x:Name="BrowseCacheFolder" x:Uid="SettingsBrowseCache" Grid.Column="1"
-                            VerticalAlignment="Bottom" Click="OnBrowse" />
+                    <Button x:Name="BrowseCacheFolder" x:Uid="SettingsBrowseCache" Grid.Row="1"
+                            Margin="0,8,0,0" VerticalAlignment="Bottom" Click="OnBrowse" />
                 </Grid>
-                <CheckBox x:Uid="SettingsResume" IsChecked="{x:Bind ViewModel.Resume, Mode=TwoWay}" />
+                <CheckBox IsChecked="{x:Bind ViewModel.Resume, Mode=TwoWay}">
+                    <TextBlock x:Uid="SettingsResumeLabel" TextWrapping="Wrap" />
+                </CheckBox>
                 <Button x:Uid="SettingsSave" x:Name="SaveButton" Click="OnSave" />
                 <TextBlock x:Name="CacheStatus" Text="{x:Bind ViewModel.CacheMessage, Mode=OneWay}" TextWrapping="Wrap"
                            AutomationProperties.LiveSetting="Polite" />
