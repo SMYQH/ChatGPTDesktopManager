@@ -51,28 +51,34 @@ internal sealed class LoopbackCdpConnection : IDisposable
         var authority = "127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture);
         var endpoint = await WaitForPageEndpointAsync(authority, ownerMatches, cancellationToken)
             .ConfigureAwait(false);
-        RequireOwner(ownerMatches);
         var socket = CreateSocket();
         var transport = new HttpMessageInvoker(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
         LoopbackCdpConnection? connection = null;
         try
         {
-            try
+            HashSet<Uri>? failedTargets = null;
+            while (true)
             {
-                await socket.ConnectAsync(endpoint, transport, cancellationToken).ConfigureAwait(false);
-            }
-            catch (WebSocketException) when (socket.HttpStatusCode == HttpStatusCode.InternalServerError)
-            {
-                // Chromium returns HTTP 500 when the discovered page target has disappeared.
-                var replacement = await WaitForPageEndpointAsync(authority, ownerMatches, cancellationToken)
-                    .ConfigureAwait(false);
-                if (replacement == endpoint)
-                    throw;
-
                 RequireOwner(ownerMatches);
-                socket.Dispose();
-                socket = CreateSocket();
-                await socket.ConnectAsync(replacement, transport, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await socket.ConnectAsync(endpoint, transport, cancellationToken).ConfigureAwait(false);
+                    break;
+                }
+                catch (WebSocketException) when (socket.HttpStatusCode == HttpStatusCode.InternalServerError)
+                {
+                    // Chromium returns HTTP 500 when the discovered page target has disappeared.
+                    failedTargets ??= [];
+                    failedTargets.Add(endpoint);
+                    var replacement = await WaitForPageEndpointAsync(authority, ownerMatches, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (failedTargets.Contains(replacement))
+                        throw;
+
+                    endpoint = replacement;
+                    socket.Dispose();
+                    socket = CreateSocket();
+                }
             }
 
             connection = new LoopbackCdpConnection(socket, transport, ownerMatches);

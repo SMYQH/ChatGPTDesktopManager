@@ -96,10 +96,15 @@ public sealed class LoopbackCdpConnectionTests
         Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.enable");
     }
 
-    [Fact]
-    public async Task ConnectsToTheReplacementPageWhenTheStartupTargetDisappears()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ConnectsToTheReplacementPageWhenStartupTargetsDisappear(int failedTargetCount)
     {
-        await using var renderer = new Renderer(HttpStatusCode.InternalServerError);
+        var failedUpgrades = Enumerable.Range(1, failedTargetCount)
+            .Select(index => ($"startup-{index}", HttpStatusCode.InternalServerError))
+            .ToArray();
+        await using var renderer = new Renderer(failedUpgrades);
 
         using var connection = await renderer.ConnectAsync(Token);
 
@@ -110,7 +115,21 @@ public sealed class LoopbackCdpConnectionTests
     [Fact]
     public async Task DoesNotRetryWhenTheDebuggerRejectsAccess()
     {
-        await using var renderer = new Renderer(HttpStatusCode.Forbidden);
+        await using var renderer = new Renderer([("startup", HttpStatusCode.Forbidden)]);
+
+        await Assert.ThrowsAsync<WebSocketException>(() => renderer.ConnectAsync(Token));
+
+        Assert.Empty(renderer.Requests);
+    }
+
+    [Fact]
+    public async Task DoesNotReconnectToAPreviouslyFailedStartupTarget()
+    {
+        await using var renderer = new Renderer([
+            ("startup", HttpStatusCode.InternalServerError),
+            ("replacement", HttpStatusCode.InternalServerError),
+            ("startup", HttpStatusCode.InternalServerError)
+        ]);
 
         await Assert.ThrowsAsync<WebSocketException>(() => renderer.ConnectAsync(Token));
 
@@ -250,13 +269,13 @@ public sealed class LoopbackCdpConnectionTests
         public int SurfaceAppearsOnQuery { get; init; } = 1;
         public TaskCompletionSource SuppressedStyle { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Renderer(params string[] startupResponses) : this(null, startupResponses) { }
+        public Renderer(params string[] startupResponses) : this([], startupResponses) { }
 
-        public Renderer(HttpStatusCode? initialUpgradeError, params string[] startupResponses)
+        public Renderer((string Target, HttpStatusCode Status)[] failedUpgrades, params string[] startupResponses)
         {
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-            _serve = ServeAsync(startupResponses, initialUpgradeError, _lifetime.Token);
+            _serve = ServeAsync(startupResponses, failedUpgrades, _lifetime.Token);
         }
 
         private int Port { get; }
@@ -294,20 +313,21 @@ public sealed class LoopbackCdpConnectionTests
             }
         }
 
-        private async Task ServeAsync(string[] startupResponses, HttpStatusCode? initialUpgradeError, CancellationToken cancellationToken)
+        private async Task ServeAsync(string[] startupResponses, (string Target, HttpStatusCode Status)[] failedUpgrades,
+            CancellationToken cancellationToken)
         {
             try
             {
                 foreach (var response in startupResponses)
                     await SendDiscoveryAsync(response, cancellationToken);
 
-                if (initialUpgradeError is { } status)
+                foreach (var (target, status) in failedUpgrades)
                 {
-                    await SendDiscoveryAsync(BundledDiscoveryResponse("startup"), cancellationToken);
+                    await SendDiscoveryAsync(BundledDiscoveryResponse(target), cancellationToken);
                     using var rejected = await _listener.AcceptTcpClientAsync(cancellationToken);
                     await using var http = rejected.GetStream();
                     var header = await ReadHeadersAsync(http, cancellationToken);
-                    Assert.StartsWith("GET /devtools/page/startup HTTP/1.1", header);
+                    Assert.StartsWith($"GET /devtools/page/{target} HTTP/1.1", header);
                     await http.WriteAsync(Encoding.ASCII.GetBytes(
                         $"HTTP/1.1 {(int)status} {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), cancellationToken);
                 }
