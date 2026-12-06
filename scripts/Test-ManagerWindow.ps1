@@ -325,8 +325,8 @@ function Test-WallpaperPreviewRecovery([string] $Archive, $PreviewCondition) {
     finally { Save-WindowScreenshot '14f-wallpaper-preview-recovered' }
 }
 
-function Assert-WallpaperLibraryActions([switch] $ExpectWrap) {
-    $bounds = foreach ($key in 'ThemeImportArchive.Content', 'ThemeImportWallpaper.Content', 'ThemeRefreshLibrary.Content') {
+function Assert-ActionLayout([string[]] $Keys, [switch] $ExpectWrap) {
+    $bounds = foreach ($key in $Keys) {
         $button = Wait-WindowElement $window (New-LocalizedNameCondition $key) $key
         $button.Current.BoundingRectangle
     }
@@ -335,26 +335,40 @@ function Assert-WallpaperLibraryActions([switch] $ExpectWrap) {
         $previous = $bounds[$index - 1]
         $current = $bounds[$index]
         if ([Math]::Abs($current.Top - $previous.Top) -le 1) {
-            if ($current.Left -lt $previous.Right) { throw 'Wallpaper library actions overlap or appear out of order.' }
+            if ($current.Left -lt $previous.Right) { throw 'Actions overlap or appear out of order.' }
         }
         else {
             if ($current.Top -lt $previous.Bottom -or [Math]::Abs($current.Left - $bounds[0].Left) -gt 1) {
-                throw 'Wrapped wallpaper library actions must start at the left of the next row.'
+                throw 'Wrapped actions must start at the left of the next row.'
             }
             $wrapped = $true
         }
     }
     if ($bounds.Right | Where-Object { $_ -gt $window.Current.BoundingRectangle.Right }) {
-        throw 'Wallpaper library actions extend beyond the window.'
+        throw 'Actions extend beyond the window.'
     }
     if ($wrapped -ne $ExpectWrap.IsPresent) {
-        if ($ExpectWrap) { throw 'Wallpaper library actions must wrap when the window is too narrow.' }
-        throw 'Wallpaper library actions must share one row when they fit.'
+        if ($ExpectWrap) { throw 'Actions must wrap when the window is too narrow.' }
+        throw 'Actions must share one row when they fit.'
     }
+}
+
+function Test-PackageActionLayout([string] $Step) {
+    $keys = 'PackageCheck.Content', 'PackageInstall.Content'
+    Set-CaptureWindowSize 560
+    try {
+        foreach ($section in 'Install', 'Updates') {
+            Select-ManagerSection $section
+            Save-WindowScreenshot "$Step-narrow-$($section.ToLowerInvariant())-package-actions"
+            Assert-ActionLayout $keys
+        }
+    }
+    finally { Set-CaptureWindowSize 1440 }
 }
 
 function Test-WallpaperPreview {
     $archive = Add-WallpaperFixture
+    $actionKeys = 'ThemeImportArchive.Content', 'ThemeImportWallpaper.Content', 'ThemeRefreshLibrary.Content'
     try {
         Set-CaptureWindowSize 1440
         Select-ManagerSection 'Appearance'
@@ -372,7 +386,7 @@ function Test-WallpaperPreview {
 
         Set-CaptureWindowSize 560
         Save-WindowScreenshot '14a-narrow-wallpaper-preview'
-        Assert-WallpaperLibraryActions
+        Assert-ActionLayout $actionKeys
         $preview = Wait-WindowElement $window $previewCondition 'the narrow wallpaper preview'
         $enable = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeStart.Content') 'the narrow in-app theme action'
         if ($enable.Current.BoundingRectangle.Top -lt $preview.Current.BoundingRectangle.Bottom) {
@@ -381,7 +395,7 @@ function Test-WallpaperPreview {
 
         Set-CaptureWindowSize 370
         Save-WindowScreenshot '14aa-wrapped-wallpaper-actions'
-        Assert-WallpaperLibraryActions -ExpectWrap
+        Assert-ActionLayout $actionKeys -ExpectWrap
 
         Set-CaptureWindowSize 1440
         Select-ManagerSection 'Settings'
@@ -469,6 +483,8 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     $null = Wait-WindowElement $window (New-LocalizedNameCondition InstallAvailable) 'the official package offer'
     $storageBefore = (Find-WindowControl 'PackageStorageDetails').Current.Name
     Save-WindowScreenshot '12-official-package-offer'
+    Test-PackageActionLayout '12'
+    Select-ManagerSection 'Install'
     Invoke-LocalizedButton 'PackageInstall.Content'
     try {
         $null = Wait-WindowElement $window (New-LocalizedNameCondition PackageCompleted) 'a successful ChatGPT installation' 240
@@ -678,6 +694,9 @@ try {
         if (!$check.Current.IsEnabled) { throw 'The official package check did not finish.' }
         "Package check reported $($status.Current.Name)"
         Save-WindowScreenshot '02-package-check'
+        if ($ScreenshotDirectory -and $status.Current.Name -cin @(Get-LocalizedNames InstallAvailable)) {
+            Test-PackageActionLayout '02'
+        }
     }
 
     if ($ExpectInactiveDailySchedule) {

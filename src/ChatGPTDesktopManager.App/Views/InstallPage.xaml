@@ -1,46 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Page x:Class="ChatGPTDesktopManager.App.Views.InstallPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid>
-        <VisualStateManager.VisualStateGroups>
-            <VisualStateGroup>
-                <VisualState x:Name="WidePackageActions">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="640" />
-                    </VisualState.StateTriggers>
-                    <VisualState.Setters>
-                        <Setter Target="PackageActions.Orientation" Value="Horizontal" />
-                    </VisualState.Setters>
-                </VisualState>
-            </VisualStateGroup>
-        </VisualStateManager.VisualStateGroups>
-        <Border Style="{StaticResource SettingsCardStyle}">
-            <StackPanel Spacing="8">
-                <TextBlock x:Name="PackageHeading" x:Uid="PackageHeading" Style="{StaticResource SubtitleTextBlockStyle}"
-                           AutomationProperties.HeadingLevel="2" TextWrapping="Wrap" />
-                <TextBlock x:Name="Summary" AutomationProperties.AutomationId="PackageVersionSummary" TextWrapping="Wrap" />
-                <StackPanel x:Name="EnvironmentDetails" Spacing="2" Visibility="Collapsed">
-                    <TextBlock x:Name="PlatformDetails" TextWrapping="Wrap" />
-                    <TextBlock x:Name="StorageDetails" AutomationProperties.AutomationId="PackageStorageDetails"
-                               TextWrapping="Wrap" />
-                </StackPanel>
-                <StackPanel x:Name="PackageActions" HorizontalAlignment="Left" Spacing="8">
-                    <Button x:Uid="PackageCheck" AutomationProperties.AutomationId="CheckPackage"
-                            Command="{x:Bind ViewModel.CheckCommand}" />
-                    <Button x:Name="InstallButton" Command="{x:Bind ViewModel.InstallCommand}"
-                            Style="{StaticResource AccentButtonStyle}" />
-                    <Button x:Name="StopButton" Command="{x:Bind ViewModel.StopCommand}" Visibility="Collapsed" />
-                </StackPanel>
-                <ProgressBar x:Uid="PackageProgress" x:Name="PackageProgress" Value="{x:Bind ViewModel.Percent, Mode=OneWay}"
-                             Visibility="Collapsed" />
-                <TextBlock x:Name="OperationStatus" AutomationProperties.AutomationId="PackageStatus"
-                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                <StackPanel x:Name="RemovalOptions" Spacing="4" Visibility="Collapsed">
-                    <CheckBox x:Uid="PackageCleanup" x:Name="Cleanup" />
-                    <Button x:Uid="PackageUninstall" x:Name="UninstallButton" Click="OnUninstall" />
-                </StackPanel>
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:ChatGPTDesktopManager.App.Controls">
+    <Border Style="{StaticResource SettingsCardStyle}">
+        <StackPanel Spacing="8">
+            <TextBlock x:Name="PackageHeading" x:Uid="PackageHeading" Style="{StaticResource SubtitleTextBlockStyle}"
+                       AutomationProperties.HeadingLevel="2" TextWrapping="Wrap" />
+            <TextBlock x:Name="Summary" AutomationProperties.AutomationId="PackageVersionSummary" TextWrapping="Wrap" />
+            <StackPanel x:Name="EnvironmentDetails" Spacing="2" Visibility="Collapsed">
+                <TextBlock x:Name="PlatformDetails" TextWrapping="Wrap" />
+                <TextBlock x:Name="StorageDetails" AutomationProperties.AutomationId="PackageStorageDetails"
+                           TextWrapping="Wrap" />
             </StackPanel>
-        </Border>
-    </Grid>
+            <controls:WrapPanel>
+                <Button x:Uid="PackageCheck" AutomationProperties.AutomationId="CheckPackage"
+                        Command="{x:Bind ViewModel.CheckCommand}" />
+                <Button x:Name="InstallButton" Command="{x:Bind ViewModel.InstallCommand}"
+                        Style="{StaticResource AccentButtonStyle}" />
+                <Button x:Name="StopButton" Command="{x:Bind ViewModel.StopCommand}" Visibility="Collapsed" />
+            </controls:WrapPanel>
+            <ProgressBar x:Uid="PackageProgress" x:Name="PackageProgress" Value="{x:Bind ViewModel.Percent, Mode=OneWay}"
+                         Visibility="Collapsed" />
+            <TextBlock x:Name="OperationStatus" AutomationProperties.AutomationId="PackageStatus"
+                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <StackPanel x:Name="RemovalOptions" Spacing="4" Visibility="Collapsed">
+                <CheckBox x:Uid="PackageCleanup" x:Name="Cleanup" />
+                <Button x:Uid="PackageUninstall" x:Name="UninstallButton" Click="OnUninstall" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
 </Page>
