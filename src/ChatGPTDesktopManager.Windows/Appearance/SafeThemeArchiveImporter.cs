@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text.Json;
 using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Core.Appearance;
@@ -15,13 +16,20 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
     private const int MaximumManifestBytes = 32 * 1024;
     private const long MaximumExpandedBytes = 64 * 1024 * 1024;
     private const int EndRecordBytes = 22;
+    private readonly Func<ReadOnlyMemory<byte>, string, CancellationToken, Task> _validateWallpaper;
+    private byte[]? _validatedWallpaperHash;
+
+    public SafeThemeArchiveImporter() : this(WindowsWallpaperDecoder.ValidateAsync) { }
+
+    internal SafeThemeArchiveImporter(Func<ReadOnlyMemory<byte>, string, CancellationToken, Task> validateWallpaper) =>
+        _validateWallpaper = validateWallpaper;
 
     public Task<ValidatedTheme> ImportAsync(Stream archive, CancellationToken cancellationToken) =>
         Task.Run(async () =>
         {
             var contents = await ReadArchiveAsync(archive, cancellationToken).ConfigureAwait(false);
             if (contents.Format is { } format)
-                await WindowsWallpaperDecoder.ValidateAsync(contents.Wallpaper, format, cancellationToken).ConfigureAwait(false);
+                await ValidateWallpaperAsync(contents.Wallpaper, format, cancellationToken).ConfigureAwait(false);
             return new ValidatedTheme(contents.Manifest, contents.Wallpaper);
         }, cancellationToken);
 
@@ -33,9 +41,23 @@ public sealed class SafeThemeArchiveImporter : IThemeArchiveImporter
             var manifest = new ThemeManifest(ThemeManifest.CurrentSchema, Guid.NewGuid().ToString("N"), name,
                 "", $"assets/wallpaper.{extension}");
             manifest.Validate();
-            await WindowsWallpaperDecoder.ValidateAsync(bytes, extension, cancellationToken).ConfigureAwait(false);
+            await ValidateWallpaperAsync(bytes, extension, cancellationToken).ConfigureAwait(false);
             return new ValidatedTheme(manifest, bytes);
         }, cancellationToken);
+
+    private async Task ValidateWallpaperAsync(ReadOnlyMemory<byte> wallpaper, string format, CancellationToken cancellationToken)
+    {
+        // Remember only the latest successful image fingerprint.
+        var hash = SHA256.HashData(wallpaper.Span);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (Volatile.Read(ref _validatedWallpaperHash) is { } previous
+            && CryptographicOperations.FixedTimeEquals(previous, hash))
+            return;
+
+        await _validateWallpaper(wallpaper, format, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        Volatile.Write(ref _validatedWallpaperHash, hash);
+    }
 
     internal static async Task<SoftwareBitmap?> LoadPreviewAsync(
         Stream archive, string id, (uint Width, uint Height) pixelBounds, CancellationToken cancellationToken)

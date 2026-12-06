@@ -70,20 +70,49 @@ public sealed class SafeThemeArchiveImporterTests
     [InlineData(CompressionLevel.Optimal)]
     public async Task Preserves_wallpaper_bytes_from_stored_and_deflated_entries(CompressionLevel compression)
     {
-        using var archive = new MemoryStream();
-        using (var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
-                writer.Write(Manifest(1, WallpaperPath));
-
-            using var image = zip.CreateEntry(WallpaperPath, compression).Open();
-            image.Write(Wallpaper);
-        }
-        archive.Position = 0;
+        using var archive = ArchiveWithWallpaper(Wallpaper, compression);
 
         var result = await new SafeThemeArchiveImporter().ImportAsync(archive, TestContext.Current.CancellationToken);
 
         Assert.Equal(Wallpaper, result.WallpaperBytes.ToArray());
+    }
+
+    [Fact]
+    public async Task Loading_a_saved_theme_reuses_validation_only_for_identical_wallpaper_bytes()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var validations = 0;
+            var importer = new SafeThemeArchiveImporter((bytes, format, cancellationToken) =>
+            {
+                validations++;
+                return WindowsWallpaperDecoder.ValidateAsync(bytes, format, cancellationToken);
+            });
+            var store = new LocalThemeStore(directory.FullName, importer);
+            using var original = ArchiveWithWallpaper(Wallpaper, CompressionLevel.Optimal);
+            var theme = await importer.ImportAsync(original, token);
+            await store.SaveAsync(theme, token);
+
+            var loaded = await store.LoadAsync(theme.Manifest.Id, token);
+
+            Assert.Equal(Wallpaper, loaded.WallpaperBytes.ToArray());
+            Assert.Equal(1, validations);
+
+            var damagedWallpaper = Wallpaper.ToArray();
+            // Invalidate the PNG width while keeping the image byte count.
+            damagedWallpaper[16] = 0xff;
+            using var replacement = ArchiveWithWallpaper(damagedWallpaper, CompressionLevel.NoCompression);
+            await File.WriteAllBytesAsync(Path.Combine(directory.FullName, theme.Manifest.Id + ".zip"), replacement.ToArray(), token);
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadAsync(theme.Manifest.Id, token));
+            Assert.Equal(2, validations);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]
@@ -228,6 +257,21 @@ public sealed class SafeThemeArchiveImporterTests
         }
         stream.Position = 0;
         return stream;
+    }
+
+    private static MemoryStream ArchiveWithWallpaper(ReadOnlySpan<byte> wallpaper, CompressionLevel compression)
+    {
+        var archive = new MemoryStream();
+        using (var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                writer.Write(Manifest(1, WallpaperPath));
+
+            using var image = zip.CreateEntry(WallpaperPath, compression).Open();
+            image.Write(wallpaper);
+        }
+        archive.Position = 0;
+        return archive;
     }
 
     private static MemoryStream ArchiveWithImageEntries(int imageCount, int bytesPerImage, CompressionLevel compression)
