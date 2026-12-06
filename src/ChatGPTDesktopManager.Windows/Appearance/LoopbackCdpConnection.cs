@@ -52,13 +52,29 @@ internal sealed class LoopbackCdpConnection : IDisposable
         var endpoint = await WaitForPageEndpointAsync(authority, ownerMatches, cancellationToken)
             .ConfigureAwait(false);
         RequireOwner(ownerMatches);
-        var socket = new ClientWebSocket();
+        var socket = CreateSocket();
         var transport = new HttpMessageInvoker(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
         LoopbackCdpConnection? connection = null;
         try
         {
-            socket.Options.KeepAliveInterval = Timeout.InfiniteTimeSpan;
-            await socket.ConnectAsync(endpoint, transport, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await socket.ConnectAsync(endpoint, transport, cancellationToken).ConfigureAwait(false);
+            }
+            catch (WebSocketException) when (socket.HttpStatusCode == HttpStatusCode.InternalServerError)
+            {
+                // Chromium returns HTTP 500 when the discovered page target has disappeared.
+                var replacement = await WaitForPageEndpointAsync(authority, ownerMatches, cancellationToken)
+                    .ConfigureAwait(false);
+                if (replacement == endpoint)
+                    throw;
+
+                RequireOwner(ownerMatches);
+                socket.Dispose();
+                socket = CreateSocket();
+                await socket.ConnectAsync(replacement, transport, cancellationToken).ConfigureAwait(false);
+            }
+
             connection = new LoopbackCdpConnection(socket, transport, ownerMatches);
             await connection.InitializeAsync(cancellationToken).ConfigureAwait(false);
             return connection;
@@ -76,6 +92,14 @@ internal sealed class LoopbackCdpConnection : IDisposable
             }
             throw;
         }
+    }
+
+    private static ClientWebSocket CreateSocket()
+    {
+        var socket = new ClientWebSocket();
+        socket.Options.KeepAliveInterval = Timeout.InfiniteTimeSpan;
+        socket.Options.CollectHttpResponseDetails = true;
+        return socket;
     }
 
     private static async Task<Uri> WaitForPageEndpointAsync(string authority, Func<bool> ownerMatches,

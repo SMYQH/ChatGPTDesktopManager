@@ -97,6 +97,27 @@ public sealed class LoopbackCdpConnectionTests
     }
 
     [Fact]
+    public async Task ConnectsToTheReplacementPageWhenTheStartupTargetDisappears()
+    {
+        await using var renderer = new Renderer(HttpStatusCode.InternalServerError);
+
+        using var connection = await renderer.ConnectAsync(Token);
+
+        Assert.True(connection.IsOpen);
+        Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "Page.getFrameTree");
+    }
+
+    [Fact]
+    public async Task DoesNotRetryWhenTheDebuggerRejectsAccess()
+    {
+        await using var renderer = new Renderer(HttpStatusCode.Forbidden);
+
+        await Assert.ThrowsAsync<WebSocketException>(() => renderer.ConnectAsync(Token));
+
+        Assert.Empty(renderer.Requests);
+    }
+
+    [Fact]
     public async Task WaitsForTheWallpaperSurfaceAfterThePageOpens()
     {
         await using var renderer = new Renderer { SurfaceAppearsOnQuery = 2 };
@@ -229,11 +250,13 @@ public sealed class LoopbackCdpConnectionTests
         public int SurfaceAppearsOnQuery { get; init; } = 1;
         public TaskCompletionSource SuppressedStyle { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Renderer(params string[] startupResponses)
+        public Renderer(params string[] startupResponses) : this(null, startupResponses) { }
+
+        public Renderer(HttpStatusCode? initialUpgradeError, params string[] startupResponses)
         {
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-            _serve = ServeAsync(startupResponses, _lifetime.Token);
+            _serve = ServeAsync(startupResponses, initialUpgradeError, _lifetime.Token);
         }
 
         private int Port { get; }
@@ -271,20 +294,25 @@ public sealed class LoopbackCdpConnectionTests
             }
         }
 
-        private async Task ServeAsync(string[] startupResponses, CancellationToken cancellationToken)
+        private async Task ServeAsync(string[] startupResponses, HttpStatusCode? initialUpgradeError, CancellationToken cancellationToken)
         {
             try
             {
-                var bundledTargets = $$"""[{"id":"test","type":"page","url":"app://-/index.html","webSocketDebuggerUrl":"ws://127.0.0.1:{{Port}}/devtools/page/test"}]""";
-                foreach (var response in startupResponses.Append(DiscoveryResponse(bundledTargets)))
+                foreach (var response in startupResponses)
+                    await SendDiscoveryAsync(response, cancellationToken);
+
+                if (initialUpgradeError is { } status)
                 {
-                    using var discovery = await _listener.AcceptTcpClientAsync(cancellationToken);
-                    await using var http = discovery.GetStream();
+                    await SendDiscoveryAsync(BundledDiscoveryResponse("startup"), cancellationToken);
+                    using var rejected = await _listener.AcceptTcpClientAsync(cancellationToken);
+                    await using var http = rejected.GetStream();
                     var header = await ReadHeadersAsync(http, cancellationToken);
-                    Assert.StartsWith("GET /json/list HTTP/1.1", header);
-                    await http.WriteAsync(Encoding.ASCII.GetBytes(response), cancellationToken);
+                    Assert.StartsWith("GET /devtools/page/startup HTTP/1.1", header);
+                    await http.WriteAsync(Encoding.ASCII.GetBytes(
+                        $"HTTP/1.1 {(int)status} {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), cancellationToken);
                 }
 
+                await SendDiscoveryAsync(BundledDiscoveryResponse("test"), cancellationToken);
                 using var client = await _listener.AcceptTcpClientAsync(cancellationToken);
                 await using var connection = client.GetStream();
                 var upgrade = await ReadHeadersAsync(connection, cancellationToken);
@@ -342,6 +370,18 @@ public sealed class LoopbackCdpConnectionTests
             {
                 // The client may close without an orderly WebSocket handshake in failure tests.
             }
+        }
+
+        private string BundledDiscoveryResponse(string target) =>
+            DiscoveryResponse($$"""[{"id":"{{target}}","type":"page","url":"app://-/index.html","webSocketDebuggerUrl":"ws://127.0.0.1:{{Port}}/devtools/page/{{target}}"}]""");
+
+        private async Task SendDiscoveryAsync(string response, CancellationToken cancellationToken)
+        {
+            using var discovery = await _listener.AcceptTcpClientAsync(cancellationToken);
+            await using var http = discovery.GetStream();
+            var header = await ReadHeadersAsync(http, cancellationToken);
+            Assert.StartsWith("GET /json/list HTTP/1.1", header);
+            await http.WriteAsync(Encoding.ASCII.GetBytes(response), cancellationToken);
         }
 
         private static async Task<string> ReadHeadersAsync(Stream stream, CancellationToken cancellationToken)
