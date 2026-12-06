@@ -371,12 +371,13 @@ function Test-PackageActionLayout([string] $Step) {
 }
 
 function Wait-UpdatePolicySwitch([System.Windows.Automation.ToggleState] $State) {
-    $name = New-LocalizedNameCondition 'PolicyToggle.Header'
+    $identifier = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'DisableUpdates')
     $enabled = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::IsEnabledProperty, $true)
     $toggleState = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.TogglePattern]::ToggleStateProperty, $State)
-    $condition = [System.Windows.Automation.AndCondition]::new($name, $enabled, $toggleState)
+    $condition = [System.Windows.Automation.AndCondition]::new($identifier, $enabled, $toggleState)
     $element = Wait-WindowElement $window $condition "the $State update policy switch" 30
     $element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
 }
@@ -395,7 +396,7 @@ function Test-PolicyRoundTrip([string] $PolicyPath, [string] $BackupPath, [strin
             throw 'The switch must write the local update policy and keep a recovery file.'
         }
     }
-    finally { Save-WindowScreenshot "$Step-disabled" }
+    finally { Save-WindowScreenshot "$Step-disable-result" }
 
     try {
         $toggle.Toggle()
@@ -405,7 +406,7 @@ function Test-PolicyRoundTrip([string] $PolicyPath, [string] $BackupPath, [strin
             throw 'Restoring updates must recover the original policy bytes or original absence and clear the recovery file.'
         }
     }
-    finally { Save-WindowScreenshot "$Step-restored" }
+    finally { Save-WindowScreenshot "$Step-restore-result" }
 }
 
 function Test-UpdatePolicy {
