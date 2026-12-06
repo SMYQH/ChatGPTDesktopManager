@@ -52,7 +52,7 @@ The installer test also uses the update policy switch on the disposable runners.
 
 Review the Simplified Chinese dark-mode desktop captures in `windows-ui-x64` and `windows-ui-ARM64`. Both installer jobs check the localized controls and verify that a single dark background color covers most of each schedule popup at wide and narrow widths. The captures also show each navigation page and the schedule repair. To repeat the portable walkthrough on an interactive desktop, run `./scripts/Test-ManagerWindow.ps1 -Executable <path> -ScreenshotDirectory artifacts/ui-review`. Add `-CheckPackageCatalog` to capture the result of a read-only check against the official catalog.
 
-On hosted Windows, `windows-portable-ui-x64` and `windows-portable-ui-ARM64` capture the English UI, including Diagnostics before and after copying. CI reads the clipboard from the test process after the manager exits and checks that a synthetic report retains the allowed entry and omits the private fixture.
+On hosted Windows, `windows-portable-ui-x64` and `windows-portable-ui-ARM64` capture the English UI, including Diagnostics before and after copying. After the manager exits, CI checks the clipboard report for the exporting build and the allowed log entry. It also checks that the report excludes the private fixture.
 
 Dispatch Windows CI on a branch to run the installer checks. Set `verify_upgrade=true` to install the published v0.0.1 first. The workflow verifies its SHA-256 before running it and checks that the candidate installs a higher version. A branch at version `0.0.1` builds test revision `0.0.1.1` for this check. The workflow stores these test files under `windows-upgrade-installer` and `windows-upgrade-portable`.
 

@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,6 +11,27 @@ internal static class ManagerDeployment
     public static string? InstalledExecutable { get; } = ReadInstalledExecutable();
 
     public static Version Version => typeof(ManagerDeployment).Assembly.GetName().Version!;
+
+    public static string DiagnosticBuild
+    {
+        get
+        {
+            var version = Version;
+            var versionNumber = version.Revision == 0 ? version.ToString(3) : version.ToString();
+            var informationalVersion = typeof(ManagerDeployment).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            var metadata = informationalVersion.AsSpan();
+            var separator = metadata.IndexOf('+');
+            if (separator < 0)
+                return versionNumber;
+
+            var suffix = metadata[(separator + 1)..];
+            var revision = suffix[(suffix.LastIndexOf('.') + 1)..];
+            return revision.Length is 40 or 64 && revision.IndexOfAnyExcept("0123456789abcdefABCDEF") < 0
+                ? $"{versionNumber}+{revision}"
+                : versionNumber;
+        }
+    }
 
     public static string DataDirectory => InstalledExecutable is null
         ? Path.Combine(AppContext.BaseDirectory, "test-data")

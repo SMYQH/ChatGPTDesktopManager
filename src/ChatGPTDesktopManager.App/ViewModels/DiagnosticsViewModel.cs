@@ -21,7 +21,8 @@ public sealed class DiagnosticsViewModel : ObservableObject
                 var export = await log.ExportSanitizedAsync(cancellationToken);
                 CopyStatus = string.IsNullOrEmpty(export)
                     ? DiagnosticCopyStatus.Empty
-                    : await clipboard.SetTextAsync(export, cancellationToken)
+                    : await clipboard.SetTextAsync(
+                        $"exported-by\t{ManagerDeployment.DiagnosticBuild}{Environment.NewLine}{export}", cancellationToken)
                         ? DiagnosticCopyStatus.Copied
                         : DiagnosticCopyStatus.Failed;
             }

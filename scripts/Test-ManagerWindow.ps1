@@ -910,12 +910,17 @@ try {
     if ($process.ExitCode -ne 0) { throw "Manager exited with code $($process.ExitCode)." }
     if ($VerifyDiagnosticClipboard) {
         $report = [Windows.Forms.Clipboard]::GetText()
-        if (($report -split '\r?\n') -cnotcontains $allowedDiagnostic) {
+        $reportLines = $report -split '\r?\n'
+        if ($reportLines[0] -cne "exported-by`t$($app.VersionInfo.ProductVersion)") {
+            throw 'The copied Diagnostics report must identify the running build.'
+        }
+        if ($reportLines -cnotcontains $allowedDiagnostic) {
             throw 'The copied Diagnostics report was unavailable after the manager closed.'
         }
         if ($report.Contains($discardedDiagnostic)) { throw 'The copied Diagnostics report contained a private fixture.' }
         if ($VerifyWallpaper) {
-            $appearanceEvents = @('apply-surface-unavailable', 'apply-theme-unreadable', 'restore-record-blocked')
+            $appearanceEvents = @('start-completed', 'apply-surface-unavailable', 'apply-theme-unreadable',
+                'restore-record-blocked', 'restore-completed')
             if ($expectMissingChatGpt) { $appearanceEvents += 'start-app-unavailable' }
             foreach ($eventName in $appearanceEvents) {
                 if ($report -cnotmatch "(?m)`tappearance`t$eventName\r?$") {
@@ -923,7 +928,7 @@ try {
                 }
             }
         }
-        'Sanitized Diagnostics text remained available after the manager closed.'
+        'The manager build and sanitized events remained available after the manager closed.'
     }
 
     'Manager opened and closed its WinUI window.'
