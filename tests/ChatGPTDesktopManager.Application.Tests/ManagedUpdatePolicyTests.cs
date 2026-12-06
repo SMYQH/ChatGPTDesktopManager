@@ -19,7 +19,40 @@ public sealed class ManagedUpdatePolicyTests
         hasRestarted = true;
         Assert.Equal(UpdatePolicyStatus.Overridden, await service.ConfirmAsync(false, token));
         Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
-        Assert.Equal(UpdatePolicyStatus.Unmanaged, await service.RestoreAsync(token));
+        Assert.Equal(UpdatePolicyStatus.RestoredPendingRestart, await service.RestoreAsync(token));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestoredPolicyRequiresARestartAfterTheRestore(bool disableDuringRestartCheck)
+    {
+        var originalWrite = DateTimeOffset.UnixEpoch;
+        var restoredAt = originalWrite.AddMinutes(2);
+        var clock = new TestClock(restoredAt);
+        var lastStart = restoredAt;
+        var commands = new Commands { Revision = new(originalWrite, "disabled") };
+        var service = new ManagedUpdatePolicyService(commands, (cutoff, _) =>
+        {
+            Assert.Equal(restoredAt, cutoff);
+            if (lastStart <= cutoff)
+                return Task.FromResult(false);
+            if (disableDuringRestartCheck)
+                commands.Revision = new(clock.UtcNow, "external");
+            return Task.FromResult(true);
+        }, clock);
+        var token = TestContext.Current.CancellationToken;
+
+        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
+        Assert.Equal(UpdatePolicyStatus.RestoredPendingRestart, await service.RestoreAsync(token));
+        Assert.False(service.IsLocallyDisabled);
+        Assert.Equal(UpdatePolicyStatus.RestoredPendingRestart, await service.ReadAsync(token));
+
+        lastStart = restoredAt.AddSeconds(1);
+        clock.UtcNow = lastStart.AddSeconds(1);
+        Assert.Equal(disableDuringRestartCheck ? UpdatePolicyStatus.PendingRestart : UpdatePolicyStatus.Unmanaged,
+            await service.ReadAsync(token));
+        Assert.Equal(disableDuringRestartCheck, service.IsLocallyDisabled);
     }
 
     [Fact]

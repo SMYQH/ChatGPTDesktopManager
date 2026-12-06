@@ -77,6 +77,7 @@
   <data name="PolicyUnknown" xml:space="preserve"><value>Read the policy to see the local setting.</value></data>
   <data name="PolicyUnmanaged" xml:space="preserve"><value>The local policy does not disable in-app updates.</value></data>
   <data name="PolicyPendingRestart" xml:space="preserve"><value>Save your work, fully quit ChatGPT, and reopen it. In Settings > General, check whether In-app updates shows Managed.</value></data>
+  <data name="PolicyRestoredPendingRestart" xml:space="preserve"><value>Local policy restored. Save your work, fully quit ChatGPT, and reopen it. Check In-app updates in Settings > General.</value></data>
   <data name="PolicyEffectiveConfirmed" xml:space="preserve"><value>You confirmed that ChatGPT shows Managed after restart.</value></data>
   <data name="PolicyOverridden" xml:space="preserve"><value>Managed did not appear after restart. Check organization policy, app version, and connectivity.</value></data>
   <data name="PolicyFailed" xml:space="preserve"><value>Could not read or change the local policy.</value></data>

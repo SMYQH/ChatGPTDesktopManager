@@ -77,6 +77,7 @@
   <data name="PolicyUnknown" xml:space="preserve"><value>读取策略以查看本机设置。</value></data>
   <data name="PolicyUnmanaged" xml:space="preserve"><value>本机策略未关闭应用内更新。</value></data>
   <data name="PolicyPendingRestart" xml:space="preserve"><value>请保存工作，完全退出 ChatGPT 后重新打开。在「设置 > 通用」中查看应用内更新是否显示「受管理」。</value></data>
+  <data name="PolicyRestoredPendingRestart" xml:space="preserve"><value>已恢复此前的本机策略。请保存工作，完全退出 ChatGPT 后重新打开，再到「设置 > 通用」检查应用内更新。</value></data>
   <data name="PolicyEffectiveConfirmed" xml:space="preserve"><value>你已确认 ChatGPT 重启后显示「受管理」。</value></data>
   <data name="PolicyOverridden" xml:space="preserve"><value>重启后未显示「受管理」。请检查组织策略、应用版本和网络。</value></data>
   <data name="PolicyFailed" xml:space="preserve"><value>无法读取或更改本机策略。</value></data>

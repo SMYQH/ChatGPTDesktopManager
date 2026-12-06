@@ -401,6 +401,7 @@ function Test-PolicyRoundTrip([string] $PolicyPath, [string] $BackupPath, [strin
     try {
         $toggle.Toggle()
         $null = Wait-UpdatePolicySwitch Off
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition PolicyRestoredPendingRestart) 'the ChatGPT restart guidance after restoring the policy'
         $restoredHash = if ([IO.File]::Exists($PolicyPath)) { (Get-FileHash -LiteralPath $PolicyPath -Algorithm SHA256).Hash }
         if ($restoredHash -cne $originalHash -or [IO.File]::Exists($BackupPath)) {
             throw 'Restoring updates must recover the original policy bytes or original absence and clear the recovery file.'

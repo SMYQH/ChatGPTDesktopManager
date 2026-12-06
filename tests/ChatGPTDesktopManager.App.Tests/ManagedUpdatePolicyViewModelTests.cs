@@ -36,7 +36,11 @@ public sealed class ManagedUpdatePolicyViewModelTests
         commands.Outcome = ManagedPolicyOutcome.Changed;
         await model.RestoreCommand.ExecuteAsync(null);
         Assert.False(model.IsLocallyDisabled);
-        Assert.Equal("PolicyUnmanaged", model.StatusKey);
+        Assert.Equal("PolicyRestoredPendingRestart", model.StatusKey);
+        Assert.False(model.ConfirmManagedCommand.CanExecute(true));
+
+        await model.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal("PolicyRestoredPendingRestart", model.StatusKey);
     }
 
     private sealed class PolicyCommands : IManagedPolicyCommands
