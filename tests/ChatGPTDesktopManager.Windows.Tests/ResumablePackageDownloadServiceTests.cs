@@ -211,6 +211,53 @@ public sealed class ResumablePackageDownloadServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(PackageVerificationFailure.None)]
+    [InlineData(PackageVerificationFailure.Signature)]
+    public async Task Locked_checkpoint_metadata_preserves_the_package_verification_result(PackageVerificationFailure failure)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+            PackageRelease.GetOfficialUri(PackageArchitecture.X64), 8, PackageRelease.OfficialPublisher,
+            PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+        var target = Path.Combine(directory.FullName, $"ChatGPT-x64-{release.Version}.msix");
+        var partial = target + ".partial.msix";
+        var metadata = partial + ".etag";
+        try
+        {
+            await File.WriteAllTextAsync(partial, "12345678", token);
+            await File.WriteAllTextAsync(metadata, $"X64|{release.Version}|8|\"revision\"", token);
+            using var held = File.OpenRead(metadata);
+            using var http = new HttpClient(new ResponseHandler(_ => throw new InvalidOperationException("Unexpected request.")));
+            var verifier = new PassingVerifier { Failure = failure };
+            var downloader = new ResumablePackageDownloadService(directory.FullName, verifier, http);
+            var progress = new RecordedProgress();
+
+            if (failure == PackageVerificationFailure.None)
+            {
+                await downloader.DownloadAsync(release, target, progress, token);
+                Assert.Equal("12345678", await File.ReadAllTextAsync(target, token));
+                Assert.Equal([PackageDownloadPhase.Verifying, PackageDownloadPhase.Verified], progress.Phases);
+            }
+            else
+            {
+                var error = await Assert.ThrowsAsync<PackageVerificationException>(() =>
+                    downloader.DownloadAsync(release, target, progress, token));
+                Assert.Equal(failure, error.Failure);
+                Assert.False(File.Exists(target));
+                Assert.Equal([PackageDownloadPhase.Verifying], progress.Phases);
+            }
+
+            Assert.False(File.Exists(partial));
+            Assert.True(File.Exists(metadata));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Invalid_cached_package_reports_failed_check_and_preserves_existing_file()
     {

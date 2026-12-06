@@ -165,20 +165,33 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
 
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(partial, target);
-            if (ownsMetadata)
-                File.Delete(metadata);
-            if (isManagedName)
-                PackageCacheRetention.RememberVerifiedPackage(_root, target, prefix, release.Version);
-            progress.Report(new DownloadProgress(release.Size, release.Size, false, PackageDownloadPhase.Verified));
         }
         catch (Exception error) when (!ownsMetadata
             || error is InvalidDataException or PackageVerificationException or PackageRevisionChangedException)
         {
             if (ownsMetadata)
-                File.Delete(metadata);
+                TryDeleteCheckpointFile(metadata);
             if (ownsPartial)
-                File.Delete(partial);
+                TryDeleteCheckpointFile(partial);
             throw;
+        }
+
+        if (ownsMetadata)
+            TryDeleteCheckpointFile(metadata);
+        if (isManagedName)
+            PackageCacheRetention.RememberVerifiedPackage(_root, target, prefix, release.Version);
+        progress.Report(new DownloadProgress(release.Size, release.Size, false, PackageDownloadPhase.Verified));
+    }
+
+    private static void TryDeleteCheckpointFile(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A locked checkpoint cannot change the verification outcome.
         }
     }
 
