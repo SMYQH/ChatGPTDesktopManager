@@ -132,6 +132,7 @@
   <data name="ThemeRestored" xml:space="preserve"><value>Official appearance restored. The managed debug session is closed.</value></data>
   <data name="ThemeRestartFailed" xml:space="preserve"><value>Debug session closed. Open ChatGPT from Start to continue.</value></data>
   <data name="ThemeRestorePending" xml:space="preserve"><value>Save your work and fully quit ChatGPT, including its tray icon. Then select Restore official appearance.</value></data>
+  <data name="ThemeRestoreRecordBlocked" xml:space="preserve"><value>ChatGPT has exited. The manager could not clear its recovery file. Check access to the manager’s data folder, then retry.</value></data>
   <data name="ThemeRestoreConfirm" xml:space="preserve"><value>Restore</value></data>
   <data name="ThemeCancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="ThemeCancelOperation.Content" xml:space="preserve"><value>Cancel</value></data>

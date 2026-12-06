@@ -57,6 +57,45 @@ public sealed class RendererBoundaryTests
     }
 
     [Fact]
+    public async Task RestoreCanRetryAfterARecoveryFileLockWithoutRelaunchingEarly()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            File.WriteAllText(marker, "pending");
+            var restarts = 0;
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
+                _ => Task.FromResult(new ChatGptProcessState([], HasUnknownProcess: false)), () => restarts++);
+            var cancellationToken = TestContext.Current.CancellationToken;
+
+            using (File.Open(marker, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var blocked = await session.RestoreAsync(cancellationToken);
+                Assert.True(blocked.AppearanceRestored);
+                Assert.True(blocked.RecordCleanupFailed);
+                Assert.Equal(CdpPortStatus.ClosureUnconfirmed, blocked.PortStatus);
+                Assert.Equal(CdpPortStatus.ClosureUnconfirmed, session.PortStatus);
+                Assert.True(File.Exists(marker));
+                Assert.Equal(0, restarts);
+            }
+
+            var restored = await session.RestoreAsync(cancellationToken);
+            Assert.True(restored.AppearanceRestored);
+            Assert.False(restored.RecordCleanupFailed);
+            Assert.Equal(CdpPortStatus.Closed, restored.PortStatus);
+            Assert.False(File.Exists(marker));
+            Assert.Equal(1, restarts);
+        }
+        finally
+        {
+            File.Delete(marker);
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public void DebugArgumentsUseLoopbackAndDefaultProfile()
     {
         Assert.Equal("--remote-debugging-address=127.0.0.1 --remote-debugging-port=43210",

@@ -130,7 +130,8 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 or "pause-completed" or "pause-failed" or "pause-cancelled"
                 or "resume-completed" or "resume-failed" or "resume-cancelled"
                 or "resume-surface-unavailable"
-                or "restore-completed" or "restore-pending" or "restore-restart-failed" or "restore-cancelled",
+                or "restore-completed" or "restore-pending" or "restore-record-blocked"
+                or "restore-restart-failed" or "restore-cancelled",
             "updates" => name is "manager-check-completed" or "manager-check-failed"
                 or "schedule-save-completed" or "schedule-save-failed" or "notification-registration-failed"
                 or "scheduled-no-update" or "scheduled-deferred" or "scheduled-installed" or "scheduled-failed",

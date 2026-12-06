@@ -167,7 +167,15 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             cancellationToken.ThrowIfCancellationRequested();
             // Complete the normal restart once closure has been recorded.
             Dispose();
-            await Task.Run(ClearRestartMarker).ConfigureAwait(false);
+            try
+            {
+                await Task.Run(ClearRestartMarker).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return new(true, CdpPortStatus.ClosureUnconfirmed) { RecordCleanupFailed = true };
+            }
+
             try
             {
                 await Task.Run(_restart).ConfigureAwait(false);

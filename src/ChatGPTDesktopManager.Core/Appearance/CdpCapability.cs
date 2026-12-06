@@ -23,5 +23,6 @@ public sealed record RendererConnectionResult(CdpCapability Capability, CdpPortS
 
 public sealed record RendererRestoreResult(bool AppearanceRestored, CdpPortStatus PortStatus)
 {
+    public bool RecordCleanupFailed { get; init; }
     public bool RestartFailed { get; init; }
 }

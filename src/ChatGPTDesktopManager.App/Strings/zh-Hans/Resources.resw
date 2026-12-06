@@ -132,6 +132,7 @@
   <data name="ThemeRestored" xml:space="preserve"><value>已恢复官方外观。管理器启动的调试会话已关闭。</value></data>
   <data name="ThemeRestartFailed" xml:space="preserve"><value>调试会话已关闭。请从开始菜单打开 ChatGPT。</value></data>
   <data name="ThemeRestorePending" xml:space="preserve"><value>请保存工作并完全退出 ChatGPT（包括托盘图标），然后选择“恢复官方外观”。</value></data>
+  <data name="ThemeRestoreRecordBlocked" xml:space="preserve"><value>ChatGPT 已退出。管理器无法清除恢复记录。请检查管理器数据文件夹的访问权限后重试。</value></data>
   <data name="ThemeRestoreConfirm" xml:space="preserve"><value>恢复</value></data>
   <data name="ThemeCancel" xml:space="preserve"><value>取消</value></data>
   <data name="ThemeCancelOperation.Content" xml:space="preserve"><value>取消</value></data>

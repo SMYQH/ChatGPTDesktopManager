@@ -404,6 +404,13 @@ function Confirm-WallpaperDebuggerConsent([string] $Step) {
     (Find-WindowControl 'PrimaryButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+function Confirm-WallpaperRestore([string] $Step) {
+    Invoke-LocalizedButton 'ThemeRestore.Content'
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeRestoreTitle) 'the restore dialog'
+    Save-WindowScreenshot $Step
+    Invoke-LocalizedButton 'ThemeRestoreConfirm'
+}
+
 function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     Set-CaptureWindowSize 1440
     $warning = [System.Windows.Automation.PropertyCondition]::new(
@@ -506,12 +513,26 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     $wait = [Diagnostics.Stopwatch]::StartNew()
     while ((Get-OfficialChatGptProcess) -and $wait.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 200 }
     if (Get-OfficialChatGptProcess) { throw 'The test ChatGPT processes did not exit.' }
-    Invoke-LocalizedButton 'ThemeRestore.Content'
-    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeRestoreTitle) 'the restore dialog'
-    Save-WindowScreenshot '19-restore-consent'
-    Invoke-LocalizedButton 'ThemeRestoreConfirm'
+
+    $marker = Join-Path $app.DirectoryName 'test-data/renderer-restart.pending'
+    $lock = [IO.File]::Open($marker, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try {
+        Confirm-WallpaperRestore '19-restore-consent'
+        try {
+            $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeRestoreRecordBlocked) 'the blocked recovery file guidance'
+            $null = Wait-WindowElement $window $warning 'the retained debugger warning'
+            if (![IO.File]::Exists($marker) -or (Get-OfficialChatGptProcess)) {
+                throw 'A blocked restore must keep the recovery file and leave ChatGPT closed.'
+            }
+        }
+        finally { Save-WindowScreenshot '19a-restore-record-blocked' }
+    }
+    finally { $lock.Dispose() }
+
+    Confirm-WallpaperRestore '19b-restore-retry-consent'
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeRestored) 'restored official appearance'
     Save-WindowScreenshot '20-official-appearance-restored'
+    if ([IO.File]::Exists($marker)) { throw 'The recovery file remained after restore.' }
     foreach ($notice in $window.FindAll($scope, $warning)) {
         if (!$notice.Current.IsOffscreen) { throw 'The debugger warning remained visible after restore.' }
     }
@@ -718,7 +739,7 @@ try {
         }
         if ($report.Contains($discardedDiagnostic)) { throw 'The copied Diagnostics report contained a private fixture.' }
         if ($VerifyWallpaper) {
-            $appearanceEvents = @('apply-surface-unavailable', 'apply-theme-unreadable')
+            $appearanceEvents = @('apply-surface-unavailable', 'apply-theme-unreadable', 'restore-record-blocked')
             if ($expectMissingChatGpt) { $appearanceEvents += 'start-app-unavailable' }
             foreach ($eventName in $appearanceEvents) {
                 if ($report -cnotmatch "(?m)`tappearance`t$eventName\r?$") {

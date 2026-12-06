@@ -64,7 +64,8 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         if (PortStatus == CdpPortStatus.Closed)
             return;
 
-        SessionStatusKey = "ThemeConnectionLost";
+        if (SessionStatusKey != "ThemeRestoreRecordBlocked")
+            SessionStatusKey = "ThemeConnectionLost";
         OnPropertyChanged(nameof(PortStatus));
         OnPropertyChanged(nameof(SessionState));
     }
@@ -129,6 +130,8 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     public Task RestoreAsync() => RunSessionAsync("restore", async (active, token) =>
     {
         var result = await active.RestoreOfficialAsync(token);
+        if (result.RecordCleanupFailed)
+            return ("ThemeRestoreRecordBlocked", "record-blocked");
         if (result.PortStatus != CdpPortStatus.Closed)
             return ("ThemeRestorePending", "pending");
         return result.RestartFailed ? ("ThemeRestartFailed", "restart-failed") : ("ThemeRestored", "completed");
