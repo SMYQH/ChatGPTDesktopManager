@@ -174,12 +174,16 @@ try {
     $previousRun = (Get-ScheduledTaskInfo -TaskName $ownedTask -TaskPath '\').LastRunTime
     Start-ScheduledTask -TaskName $ownedTask -TaskPath '\'
     $wait = [Diagnostics.Stopwatch]::StartNew()
+    $taskRunningResult = 0x00041301 # SCHED_S_TASK_RUNNING
     do {
         Start-Sleep -Milliseconds 250
-        $run = Get-ScheduledTaskInfo -TaskName $ownedTask -TaskPath '\'
         $state = (Get-ScheduledTask -TaskName $ownedTask -TaskPath '\').State
-    } until (($run.LastRunTime -gt $previousRun -and $state -eq 'Ready') -or $wait.Elapsed.TotalSeconds -ge 30)
-    if ($run.LastRunTime -le $previousRun -or $state -ne 'Ready' -or $run.LastTaskResult -ne 0) {
+        $run = Get-ScheduledTaskInfo -TaskName $ownedTask -TaskPath '\'
+        # The task state and last result can update between these reads.
+        $finished = $run.LastRunTime -gt $previousRun -and $state -eq 'Ready' -and
+            $run.LastTaskResult -ne $taskRunningResult
+    } until ($finished -or $wait.Elapsed.TotalSeconds -ge 30)
+    if (!$finished -or $run.LastTaskResult -ne 0) {
         throw "Task Scheduler did not complete the repaired task successfully. State $state, result $($run.LastTaskResult)."
     }
     $events = Get-Content -LiteralPath (Join-Path $dataDirectory 'Diagnostics/activity.log')
