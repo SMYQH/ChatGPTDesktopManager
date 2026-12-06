@@ -74,12 +74,26 @@ public sealed class LoopbackCdpConnectionTests
     [Fact]
     public async Task WaitsForTheBundledPageAfterTheDebugPortOpens()
     {
-        await using var renderer = new Renderer("[]", """[{"type":"page","url":"about:blank"}]""");
+        await using var renderer = new Renderer(Renderer.DiscoveryResponse("[]"),
+            Renderer.DiscoveryResponse("""[{"type":"page","url":"about:blank"}]"""));
         using var connection = await renderer.ConnectAsync(Token);
 
         await connection.SetStyleAsync(static writer => writer.WriteStringValue("body { color: #123; }"), wallpaperBytes: 1, Token);
 
         Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
+    }
+
+    [Theory]
+    [InlineData("HTTP/1.1 200 OK\r\n")]
+    [InlineData("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[")]
+    public async Task RetriesAnInterruptedDiscoveryResponse(string incompleteResponse)
+    {
+        await using var renderer = new Renderer(incompleteResponse);
+
+        using var connection = await renderer.ConnectAsync(Token);
+
+        Assert.True(connection.IsOpen);
+        Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.enable");
     }
 
     [Fact]
@@ -163,6 +177,29 @@ public sealed class LoopbackCdpConnectionTests
         Assert.False(connection.IsOpen);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellingBeforeTheStyleWriteKeepsTheSessionUsable(bool throwDuringEncoding)
+    {
+        await using var renderer = new Renderer();
+        using var connection = await renderer.ConnectAsync(Token);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connection.SetStyleAsync(writer =>
+        {
+            writer.WriteStringValue("body { color: #123; }");
+            cancellation.Cancel();
+            if (throwDuringEncoding)
+                cancellation.Token.ThrowIfCancellationRequested();
+        }, wallpaperBytes: 1, cancellation.Token));
+
+        Assert.True(connection.IsOpen);
+        Assert.DoesNotContain(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
+        Assert.True(await connection.SetStyleAsync(static writer => writer.WriteStringValue("body { color: #456; }"),
+            wallpaperBytes: 1, Token));
+    }
+
     [Fact]
     public async Task ACommandTimeoutInvalidatesTheSession()
     {
@@ -192,14 +229,17 @@ public sealed class LoopbackCdpConnectionTests
         public int SurfaceAppearsOnQuery { get; init; } = 1;
         public TaskCompletionSource SuppressedStyle { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Renderer(params string[] startupTargetLists)
+        public Renderer(params string[] startupResponses)
         {
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-            _serve = ServeAsync(startupTargetLists, _lifetime.Token);
+            _serve = ServeAsync(startupResponses, _lifetime.Token);
         }
 
         private int Port { get; }
+
+        public static string DiscoveryResponse(string targets) =>
+            $"HTTP/1.1 200 OK\r\nContent-Length: {Encoding.ASCII.GetByteCount(targets)}\r\nConnection: close\r\n\r\n" + targets;
 
         public async Task<LoopbackCdpConnection> ConnectAsync(CancellationToken cancellationToken, Func<bool>? ownerMatches = null)
         {
@@ -231,20 +271,18 @@ public sealed class LoopbackCdpConnectionTests
             }
         }
 
-        private async Task ServeAsync(string[] startupTargetLists, CancellationToken cancellationToken)
+        private async Task ServeAsync(string[] startupResponses, CancellationToken cancellationToken)
         {
             try
             {
                 var bundledTargets = $$"""[{"id":"test","type":"page","url":"app://-/index.html","webSocketDebuggerUrl":"ws://127.0.0.1:{{Port}}/devtools/page/test"}]""";
-                foreach (var targets in startupTargetLists.Append(bundledTargets))
+                foreach (var response in startupResponses.Append(DiscoveryResponse(bundledTargets)))
                 {
                     using var discovery = await _listener.AcceptTcpClientAsync(cancellationToken);
                     await using var http = discovery.GetStream();
                     var header = await ReadHeadersAsync(http, cancellationToken);
                     Assert.StartsWith("GET /json/list HTTP/1.1", header);
-                    await http.WriteAsync(Encoding.ASCII.GetBytes(
-                        $"HTTP/1.1 200 OK\r\nContent-Length: {Encoding.ASCII.GetByteCount(targets)}\r\nConnection: close\r\n\r\n" + targets),
-                        cancellationToken);
+                    await http.WriteAsync(Encoding.ASCII.GetBytes(response), cancellationToken);
                 }
 
                 using var client = await _listener.AcceptTcpClientAsync(cancellationToken);

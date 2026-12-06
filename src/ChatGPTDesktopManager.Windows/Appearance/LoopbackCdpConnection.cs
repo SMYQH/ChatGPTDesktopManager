@@ -87,19 +87,27 @@ internal sealed class LoopbackCdpConnection : IDisposable
         while (true)
         {
             RequireOwner(ownerMatches);
-            using var response = await http.GetAsync(discoveryUrl,
-                HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MaximumReplyBytes)
-                throw new InvalidDataException("The renderer target list was rejected.");
+            try
+            {
+                using var response = await http.GetAsync(discoveryUrl,
+                    HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MaximumReplyBytes)
+                    throw new InvalidDataException("The renderer target list was rejected.");
 
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            var size = await stream.ReadAtLeastAsync(targetList, targetList.Length, false, cancellationToken)
-                .ConfigureAwait(false);
-            if (size == targetList.Length)
-                throw new InvalidDataException("The renderer target list exceeded the size limit.");
+                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                var size = await stream.ReadAtLeastAsync(targetList, targetList.Length, false, cancellationToken)
+                    .ConfigureAwait(false);
+                if (size == targetList.Length)
+                    throw new InvalidDataException("The renderer target list exceeded the size limit.");
 
-            if (FindPageEndpoint(targetList.AsMemory(0, size), authority) is { } endpoint)
-                return endpoint;
+                if (FindPageEndpoint(targetList.AsMemory(0, size), authority) is { } endpoint)
+                    return endpoint;
+            }
+            catch (Exception error) when (error is HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded }
+                or HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded })
+            {
+                // Recheck the listener before retrying an interrupted response within the startup deadline.
+            }
 
             // Electron can open the debug listener before the bundled page has navigated.
             await Task.Delay(250, cancellationToken).ConfigureAwait(false);
@@ -247,6 +255,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
         if (Interlocked.CompareExchange(ref _pending, command, null) is not null)
             throw new InvalidOperationException("A theme command is already awaiting a reply.");
 
+        var sendStarted = false;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -254,12 +263,16 @@ internal sealed class LoopbackCdpConnection : IDisposable
             RequireOwner(_ownerMatches);
             if (!IsOpen)
                 throw new InvalidDataException("The renderer connection closed.", _failure);
+            cancellationToken.ThrowIfCancellationRequested();
+            // After a send begins, cancellation can leave the renderer's result unknown.
+            sendStarted = true;
             await _socket.SendAsync(message, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
             var reply = await command.Reply.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             RequireOwner(_ownerMatches);
             return reply;
         }
-        catch (Exception error) when (error is OperationCanceledException or WebSocketException or IOException)
+        catch (Exception error) when (error is WebSocketException or IOException
+            || (sendStarted && error is OperationCanceledException))
         {
             Fail(error);
             throw;
