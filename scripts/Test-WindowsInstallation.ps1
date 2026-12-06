@@ -7,6 +7,7 @@ param(
     [string] $Architecture,
     [string] $PreviousInstaller,
     [string] $ScreenshotDirectory,
+    [switch] $VerifyUpdatePolicy,
     [switch] $ExpectDarkChinese
 )
 
@@ -147,7 +148,12 @@ try {
     if (!$task.Settings.Enabled -or @($task.Triggers).Count -ne 1 -or $task.Triggers[0].Enabled) {
         throw 'The manager fixture must be enabled with one disabled trigger.'
     }
-    $windowOptions = @{ Executable = $exe; ExpectInactiveDailySchedule = $true; ScreenshotDirectory = $ScreenshotDirectory }
+    $windowOptions = @{
+        Executable = $exe
+        ExpectInactiveDailySchedule = $true
+        ScreenshotDirectory = $ScreenshotDirectory
+        VerifyUpdatePolicy = $VerifyUpdatePolicy
+    }
     if ($ExpectDarkChinese) {
         $windowOptions.ExpectedLanguage = 'zh-Hans'
         $windowOptions.ExpectDarkAppearance = $true

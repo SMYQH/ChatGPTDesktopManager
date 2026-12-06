@@ -212,6 +212,7 @@ jobs:
             Architecture = $env:EXPECTED_ARCHITECTURE
             ScreenshotDirectory = 'artifacts/manager-screenshots'
             ExpectDarkChinese = $true
+            VerifyUpdatePolicy = $true
           }
           if ($env:VERIFY_UPGRADE -eq 'true') {
             $previous = Join-Path $env:RUNNER_TEMP 'ChatGPTDesktopManager-v0.0.1-Setup.exe'

@@ -10,6 +10,7 @@ param(
     [switch] $CheckPackageCatalog,
     [switch] $VerifyWallpaperPreview,
     [switch] $VerifyWallpaper,
+    [switch] $VerifyUpdatePolicy,
     [switch] $VerifyDiagnosticClipboard
 )
 
@@ -22,6 +23,9 @@ if ($VerifyWallpaper -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$Scr
 }
 if ($VerifyWallpaperPreview -and !$ScreenshotDirectory) {
     throw 'Specify a screenshot directory for wallpaper preview acceptance.'
+}
+if ($VerifyUpdatePolicy -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$ScreenshotDirectory)) {
+    throw 'Update policy acceptance writes system policy. Use a GitHub-hosted runner and specify a screenshot directory.'
 }
 if ($VerifyDiagnosticClipboard -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$ScreenshotDirectory)) {
     throw 'Diagnostics acceptance uses the system clipboard. Use a GitHub-hosted runner and specify a screenshot directory.'
@@ -364,6 +368,73 @@ function Test-PackageActionLayout([string] $Step) {
         }
     }
     finally { Set-CaptureWindowSize 1440 }
+}
+
+function Wait-UpdatePolicySwitch([System.Windows.Automation.ToggleState] $State) {
+    $name = New-LocalizedNameCondition 'PolicyToggle.Header'
+    $enabled = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::IsEnabledProperty, $true)
+    $toggleState = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.TogglePattern]::ToggleStateProperty, $State)
+    $condition = [System.Windows.Automation.AndCondition]::new($name, $enabled, $toggleState)
+    $element = Wait-WindowElement $window $condition "the $State update policy switch" 30
+    $element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+}
+
+function Test-PolicyRoundTrip([string] $PolicyPath, [string] $BackupPath, [string] $Step) {
+    $originalHash = if ([IO.File]::Exists($PolicyPath)) { (Get-FileHash -LiteralPath $PolicyPath -Algorithm SHA256).Hash }
+    $toggle = Wait-UpdatePolicySwitch Off
+    $script:previousScreenshotHash = $null
+    Save-WindowScreenshot "$Step-before"
+    try {
+        $toggle.Toggle()
+        $toggle = Wait-UpdatePolicySwitch On
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition PolicyPendingRestart) 'the ChatGPT restart guidance'
+        if (![IO.File]::Exists($BackupPath) -or
+            [IO.File]::ReadAllText($PolicyPath) -cnotmatch '(?m)^in_app_updates = false(?:[ \t]*#.*)?[ \t]*\r?$') {
+            throw 'The switch must write the local update policy and keep a recovery file.'
+        }
+    }
+    finally { Save-WindowScreenshot "$Step-disabled" }
+
+    try {
+        $toggle.Toggle()
+        $null = Wait-UpdatePolicySwitch Off
+        $restoredHash = if ([IO.File]::Exists($PolicyPath)) { (Get-FileHash -LiteralPath $PolicyPath -Algorithm SHA256).Hash }
+        if ($restoredHash -cne $originalHash -or [IO.File]::Exists($BackupPath)) {
+            throw 'Restoring updates must recover the original policy bytes or original absence and clear the recovery file.'
+        }
+    }
+    finally { Save-WindowScreenshot "$Step-restored" }
+}
+
+function Test-UpdatePolicy {
+    $directory = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'OpenAI/Codex'
+    $policy = Join-Path $directory 'requirements.toml'
+    $backup = Join-Path $directory '.chatgpt-desktop-manager/update-policy-backup.json'
+    if ((Test-Path -LiteralPath $policy) -or (Test-Path -LiteralPath $backup)) {
+        throw 'Update policy acceptance requires a clean system policy and recovery path.'
+    }
+
+    Test-PolicyRoundTrip $policy $backup '14-new-update-policy'
+    'The installed switch removed the policy it created from an absent file.'
+
+    $fixture = @'
+# Native update policy restore fixture
+[features]
+in_app_updates = true # Retain this comment.
+'@
+    try {
+        [IO.File]::WriteAllText($policy, $fixture)
+        $acl = Get-Acl -LiteralPath $policy
+        $acl.SetOwner([Security.Principal.SecurityIdentifier]::new(
+            [Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null))
+        Set-Acl -LiteralPath $policy -AclObject $acl
+        Invoke-LocalizedButton 'PolicyRefresh.Content'
+        Test-PolicyRoundTrip $policy $backup '15-existing-update-policy'
+        'The installed switch restored the original policy byte for byte.'
+    }
+    finally { [IO.File]::Delete($policy) }
 }
 
 function Test-WallpaperPreview {
@@ -776,6 +847,11 @@ try {
         finally {
             Save-WindowScreenshot '13-schedule-repair-result'
         }
+    }
+    if ($VerifyUpdatePolicy) {
+        Set-CaptureWindowSize 1440
+        Select-ManagerSection 'Updates'
+        Test-UpdatePolicy
     }
     if ($VerifyWallpaper) { Test-InAppWallpaper -VerifyMissingChatGpt:(!$installedChatGptVersion) }
     elseif ($VerifyWallpaperPreview) { Test-WallpaperPreview }
