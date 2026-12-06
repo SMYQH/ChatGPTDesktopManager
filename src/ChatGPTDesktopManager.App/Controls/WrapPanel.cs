@@ -25,11 +25,12 @@ public sealed class WrapPanel : Panel
 
         foreach (var child in Children)
         {
-            if (child.Visibility == Visibility.Collapsed)
-                continue;
-
+            // Measure collapsed children so they can participate when they become visible.
             if (!arrange)
                 child.Measure(availableSize);
+
+            if (child.Visibility == Visibility.Collapsed)
+                continue;
 
             var size = child.DesiredSize;
             var left = rowWidth > 0 ? rowWidth + Spacing : 0;

@@ -13,7 +13,7 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <ContentPresenter x:Name="Package" Grid.ColumnSpan="2" />
-        <ContentPresenter x:Name="Schedule" Grid.Row="1" Grid.ColumnSpan="2" />
-        <ContentPresenter x:Name="Policy" Grid.Row="2" Grid.ColumnSpan="2" />
+        <ContentPresenter x:Name="Schedule" Grid.Row="1" Grid.ColumnSpan="2" VerticalAlignment="Top" />
+        <ContentPresenter x:Name="Policy" Grid.Row="2" Grid.ColumnSpan="2" VerticalAlignment="Top" />
     </Grid>
 </UserControl>

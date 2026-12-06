@@ -382,7 +382,26 @@ function Wait-UpdatePolicySwitch([System.Windows.Automation.ToggleState] $State)
     $element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
 }
 
-function Test-PolicyRoundTrip([string] $PolicyPath, [string] $BackupPath, [string] $Step) {
+function Test-PolicyActionLayout([string] $Step) {
+    $keys = 'PolicyRefresh.Content', 'PolicyManagedPresent.Content', 'PolicyManagedAbsent.Content'
+    Assert-ActionLayout $keys
+
+    Set-CaptureWindowSize 370
+    try {
+        Save-WindowScreenshot "$Step-narrow-updates"
+        $scroller = Find-WindowControl 'BodyScroll'
+        $pattern = $null
+        if ($scroller.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref] $pattern) -and
+            $pattern.Current.VerticallyScrollable) {
+            $pattern.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 100)
+            Save-WindowScreenshot "$Step-narrow-policy-actions"
+        }
+        Assert-ActionLayout $keys -ExpectWrap
+    }
+    finally { Set-CaptureWindowSize 1440 }
+}
+
+function Test-PolicyRoundTrip([string] $PolicyPath, [string] $BackupPath, [string] $Step, [switch] $VerifyActionLayout) {
     $originalHash = if ([IO.File]::Exists($PolicyPath)) { (Get-FileHash -LiteralPath $PolicyPath -Algorithm SHA256).Hash }
     $toggle = Wait-UpdatePolicySwitch Off
     $script:previousScreenshotHash = $null
@@ -397,6 +416,7 @@ function Test-PolicyRoundTrip([string] $PolicyPath, [string] $BackupPath, [strin
         }
     }
     finally { Save-WindowScreenshot "$Step-disable-result" }
+    if ($VerifyActionLayout) { Test-PolicyActionLayout $Step }
 
     try {
         $toggle.Toggle()
@@ -418,7 +438,7 @@ function Test-UpdatePolicy {
         throw 'Update policy acceptance requires a clean system policy and recovery path.'
     }
 
-    Test-PolicyRoundTrip $policy $backup '14-new-update-policy'
+    Test-PolicyRoundTrip $policy $backup '14-new-update-policy' -VerifyActionLayout
     'The installed switch removed the policy it created from an absent file.'
 
     $fixture = @'
