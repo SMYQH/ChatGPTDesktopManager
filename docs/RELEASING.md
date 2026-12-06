@@ -62,6 +62,8 @@ The same run checks the pixels before applying a wallpaper, after applying it, a
 
 ## GitHub release assets
 
+Put the version summary on the first line of the annotated tag message. After a blank line, write the changes in Markdown. Windows Release uses that body in the published release notes.
+
 After owner approval, push a `vMAJOR.MINOR.PATCH` tag that matches the app version. Windows Release runs Windows CI and publishes `Setup.exe`, the corresponding AGPL-3.0 source ZIP and `SHA256SUMS.txt` after the native matrix, installer matrix and release guard pass. The source ZIP contains build instructions, the license and notices. Obtain `protable.zip` from the workflow's `windows-portable` artifact. The first release used the `windows-delivery` artifact. Check Settings against the uploaded installer after publication. A source-only release leaves the installer offer unavailable. [Windows Release](https://github.com/SMYQH/ChatGPTDesktopManager/actions/workflows/release.yml) · [GitHub release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
 
 - [Unsigned distribution decision](decisions/0004-release-signing.md)

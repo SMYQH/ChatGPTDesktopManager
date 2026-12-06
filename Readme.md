@@ -1,28 +1,28 @@
-# ChatGPT Desktop Manager
+# ChatGPT 桌面管理器
 
-A Windows manager for the desktop app that includes ChatGPT and Codex. The manager uses C# and .NET 10, WinUI 3 and Fluent 2. The interface supports English and Simplified Chinese.
+在 Windows 上管理包含 ChatGPT 和 Codex 的桌面应用。管理器使用 C#、.NET 10、WinUI 3 和 Fluent 2，界面支持简体中文和英语。
 
-- **Install and update ChatGPT.** Check the Windows build, package architecture, available storage and installed version. Download the official x64 or ARM64 MSIX and verify Windows trust and package metadata before installation. Manage resumable downloads and opt in to a daily update schedule.
-- **Manage in-app updates.** Disable or restore ChatGPT's built-in updater through the documented Windows system policy. Verify the change in ChatGPT after restarting it.
-- **Manage themes.** Import and preview a ZIP theme or PNG/JPEG wallpaper. Applying it inside ChatGPT requires a compatible renderer and an explicitly enabled local debugger. If Dream Skin is active, restore the official appearance there and exit it first. Save your work and fully exit ChatGPT before restoring and closing the debug session. [Theme format and example](docs/THEMES.md)
-- **Check for manager updates.** Check the manager's own release catalog from Settings. A release page provides its own installation instructions.
-- **Uninstall.** Windows can remove ChatGPT data during uninstall. Explicitly confirm cleanup to proceed when Windows cannot preserve the standard package's app data.
+- **安装和更新 ChatGPT。** 检查 Windows 内部版本、安装包架构、可用空间和已安装版本。下载官方 x64 或 ARM64 MSIX 安装包，安装前验证 Windows 信任状态和安装包元数据。下载支持断点续传，也可启用每日更新计划。
+- **管理应用内更新。** 通过官方文档指定的 Windows 系统策略关闭或恢复 ChatGPT 内置更新。修改后重启 ChatGPT，在应用中确认策略生效。
+- **管理主题和壁纸。** 导入并预览 ZIP 主题或 PNG、JPEG 壁纸。应用到 ChatGPT 需要兼容的渲染器，并须明确同意启用本机调试端口。如果 Dream Skin 正在运行，请先在其中恢复官方外观并退出。要关闭调试端口，请保存工作并完全退出 ChatGPT，然后选择“恢复官方外观”。 [主题格式与示例](docs/THEMES.md)
+- **检查管理器更新。** 在“设置”中检查管理器的新版本，按对应发布页的说明安装。
+- **卸载 ChatGPT。** Windows 可能在卸载时删除应用数据。如果 Windows 无法保留标准安装包的应用数据，需要明确确认清理后才能继续卸载。
 
-During a resumable transfer, use **Pause download**, then **Resume and install**. The manager reuses the partial package when the server still offers the same revision. If the connection drops or stalls after saving bytes, the manager tries once to fetch the remaining bytes. With **Resume partial downloads after restart** disabled, Pause and Resume still work while the manager is running. **Cancel** is available during checks and transfers that cannot resume. Scheduled updates check that ChatGPT has exited again just before deployment.
+下载支持续传时，可选择“暂停下载”，之后选择“继续下载并安装”。服务器仍提供同一版本时，管理器会复用已下载的部分。下载已写入数据后遇到断线或停滞，管理器会尝试续传一次。关闭“重启后继续未完成的下载”后，仍可在管理器运行期间暂停和续传。检查更新或下载无法续传的文件时，可以取消操作。计划更新会在安装前再次确认 ChatGPT 已退出。
 
-A new download removes older manager-owned checkpoints for the same architecture. After it passes verification, it also removes older manager-owned verified packages. Newer cache entries survive a stale release offer. Keep any package you want to archive outside the cache.
+开始新下载时，管理器会删除同架构下由它管理的旧下载进度文件。新安装包通过验证后，也会清理旧的已验证安装包。更新源返回较旧版本时，管理器会保留较新的缓存。需要长期保存的安装包请移到缓存目录之外。
 
-## Install and test
+## 安装与测试
 
-Download and run **Setup.exe** for the installed manager. It installs the native x64 or ARM64 build to Program Files, with a Start shortcut and an entry in Installed apps. The installer is unsigned. [GitHub Releases](https://github.com/SMYQH/ChatGPTDesktopManager/releases/latest)
+下载并运行未签名的 **Setup.exe**。安装程序会将对应的 x64 或 ARM64 版本安装到 `Program Files`，在“开始”菜单创建快捷方式，并在“已安装的应用”中添加条目。 [GitHub 最新发布](https://github.com/SMYQH/ChatGPTDesktopManager/releases/latest)
 
-Use **protable.zip** for testing. Sign in to GitHub, open the workflow linked from the release notes, and download the **windows-portable** artifact. Extract the portable ZIP to a writable folder, then open **ChatGPTDesktopManager.App.exe** inside **x64** or **arm64**. The portable build stores its settings, theme library, and logs in **test-data** beside the executable. Use the installed manager to test daily scheduling, registered links, notifications, and changes that require elevation. [Windows Release](https://github.com/SMYQH/ChatGPTDesktopManager/actions/workflows/release.yml)
+使用 **protable.zip** 进行便携测试。登录 GitHub 后，从发布说明打开对应的工作流，下载名为 **windows-portable** 的产物。解压到可写目录，再进入 **x64** 或 **arm64** 文件夹运行 **ChatGPTDesktopManager.App.exe**。设置、主题库和日志保存在程序旁的 **test-data** 目录。测试每日计划、已注册的链接、通知和需要管理员权限的操作时，请使用已安装的管理器。 [Windows 发布工作流](https://github.com/SMYQH/ChatGPTDesktopManager/actions/workflows/release.yml)
 
-Both downloads include .NET and the Windows App SDK runtime. The Windows target starts at build 19044. [Release and acceptance guide](docs/RELEASING.md)
+两种下载均包含 .NET 和 Windows App SDK 运行时，最低支持 Windows 内部版本 19044。 [发布与验收指南](docs/RELEASING.md)
 
-## Build
+## 从源码构建
 
-Use the .NET 10 SDK on Windows. Clone or extract the source into a short path such as `C:\src\ChatGPTDesktopManager`. Deep paths can cause WinUI error `WMC1006` for the intermediate app assembly. Build and test from the source root. [Windows path length limits](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation)
+在 Windows 上使用 .NET 10 SDK。将源码克隆或解压到短路径，例如 `C:\src\ChatGPTDesktopManager`。路径过深可能导致 WinUI 在生成中间程序集时报告 `WMC1006`。在源码根目录运行以下命令。 [Windows 路径长度限制](https://learn.microsoft.com/zh-cn/windows/win32/fileio/maximum-file-path-limitation)
 
 ```powershell
 dotnet build src/ChatGPTDesktopManager.sln -p:Platform=x64
@@ -30,14 +30,8 @@ dotnet test src/ChatGPTDesktopManager.sln -p:Platform=x64
 ./scripts/Build-WindowsDelivery.ps1 -InnoCompiler 'C:\Program Files\Inno Setup 7\ISCC.exe'
 ```
 
-The delivery command uses Inno Setup 7.1.0 and writes **Setup.exe**, **protable.zip**, and **SHA256SUMS.txt** to a versioned directory under **artifacts**. For a single architecture development build, set the platform to **x64** or **ARM64**.
+打包命令使用 Inno Setup 7.1.0，在 **artifacts** 下对应的版本目录中生成 **Setup.exe**、**protable.zip** 和 **SHA256SUMS.txt**。仅构建单个架构用于开发时，将平台设为 **x64** 或 **ARM64**。
 
-## 中文简介
+## 源码与分发
 
-本项目在 Windows 上统一管理包含 ChatGPT 和 Codex 的桌面应用。界面支持英语和简体中文。管理器可以验证并安装官方 MSIX、恢复应用内更新策略、导入和预览本地主题或壁纸。应用内主题需要兼容的渲染器和用户明确启用的本机调试端口。关闭端口前，请保存工作并完全退出 ChatGPT，再使用“恢复官方外观”。
-
-使用 **Setup.exe** 正式安装管理器。**protable.zip** 供测试使用。解压到可写目录后，进入 **x64** 或 **arm64** 文件夹并运行 **ChatGPTDesktopManager.App.exe**。
-
-## Source and distribution
-
-ChatGPT Desktop Manager is independent of OpenAI. Project source is licensed under [AGPL-3.0](LICENSE). Manager builds are unsigned. The previous projects stay in the local-only `bak/` directory. See [release procedures](docs/RELEASING.md), [security](docs/SECURITY.md) and [third-party notices](docs/THIRD-PARTY-NOTICES.md).
+本项目由社区独立开发，采用 AGPL-3.0 许可证。管理器发行包未签名。两个旧项目仅保存在本地的 `bak/` 目录。 [许可证](LICENSE) · [发布流程](docs/RELEASING.md) · [安全说明](docs/SECURITY.md) · [第三方声明](docs/THIRD-PARTY-NOTICES.md)
