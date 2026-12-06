@@ -130,7 +130,7 @@ public sealed class InstallViewModel : ObservableObject
                 SetRelease(_release is null ? null : _release with { Installed = null });
             StatusKey = "Package" + result;
             return GetOutcome(result);
-        }, CancellationToken.None);
+        }, CancellationToken.None, refreshEnvironment: !removeData || confirmed);
     }
 
     private Task CheckAsync(CancellationToken cancellationToken) => RunAsync("check", async () =>
@@ -225,7 +225,7 @@ public sealed class InstallViewModel : ObservableObject
             && failure is not (PackageVerificationFailure.None or PackageVerificationFailure.Unverified)
             ? "PackageVerification" + failure : "Package" + result.Status;
         return GetOutcome(result.Status);
-    }, cancellationToken);
+    }, cancellationToken, refreshEnvironment: true);
 
     private bool CanStop() =>
         IsBusy && _activeOperation.CanBeCanceled && !_activeOperation.IsCancellationRequested;
@@ -248,7 +248,8 @@ public sealed class InstallViewModel : ObservableObject
         return _pauseRequested ? "paused" : "cancelled";
     }
 
-    private async Task RunAsync(string action, Func<Task<string>> operation, CancellationToken cancellationToken)
+    private async Task RunAsync(string action, Func<Task<string>> operation, CancellationToken cancellationToken,
+        bool refreshEnvironment = false)
     {
         if (IsBusy)
             return;
@@ -279,7 +280,23 @@ public sealed class InstallViewModel : ObservableObject
         {
             _activeOperation = default;
             CanPauseDownload = false;
-            IsBusy = false;
+            try
+            {
+                if (refreshEnvironment && _readEnvironment is not null)
+                {
+                    StopCommand.NotifyCanExecuteChanged();
+                    Environment = await _readEnvironment(CancellationToken.None);
+                }
+            }
+            catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException or OperationCanceledException)
+            {
+                if (Environment is { } previous)
+                    Environment = previous with { DiskSpace = null };
+            }
+            finally
+            {
+                IsBusy = false;
+            }
         }
         await AppActivityLog.RecordAsync(_diagnostics, "install", action + "-" + outcome);
     }

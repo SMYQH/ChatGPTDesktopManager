@@ -131,6 +131,51 @@ public sealed class InstallViewModelTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Package_operations_refresh_storage_without_another_catalog_check(bool uninstall, bool refreshFails)
+    {
+        var packages = new PackageWorkflow(false)
+        {
+            InstalledVersion = new Version(26, 12, 4, 0),
+            WaitForFirstDownloadCancellation = false,
+            UninstallResult = PackageOperationStatus.Completed
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, "cache");
+        var initial = new PackageEnvironment(new Version(10, 0, 19044), true, PackageArchitecture.X64,
+            new PackageDiskSpace(100, 200, false));
+        var updated = initial with { DiskSpace = uninstall ? new(100, 240, false) : new(80, 190, false) };
+        var reads = 0;
+        var checks = 0;
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator), () => new MemoryStream(),
+            new UninstallChatGpt(packages), readEnvironment: _ =>
+            {
+                if (++reads == 1)
+                    return Task.FromResult(initial);
+                return refreshFails ? Task.FromException<PackageEnvironment>(new IOException()) : Task.FromResult(updated);
+            },
+            checkRelease: token =>
+            {
+                checks++;
+                return coordinator.CheckAsync(token);
+            });
+
+        await model.CheckCommand.ExecuteAsync(null);
+        if (uninstall)
+            await model.UninstallAsync(removeData: false, confirmed: false);
+        else
+            await model.InstallCommand.ExecuteAsync(null);
+
+        Assert.Equal(refreshFails ? initial with { DiskSpace = null } : updated, model.Environment);
+        Assert.Equal(2, reads);
+        Assert.Equal(1, checks);
+        Assert.Equal("PackageCompleted", model.StatusKey);
+        Assert.False(model.IsBusy);
+    }
+
+    [Theory]
     [InlineData("network", "InstallSourceUnreachable")]
     [InlineData("timeout", "InstallTimeout")]
     [InlineData("metadata", "InstallSourceInvalid")]
@@ -319,8 +364,15 @@ public sealed class InstallViewModelTests
         var packages = new PackageWorkflow(canResume);
         var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
             packages, "cache");
+        var storageReads = 0;
+        var environment = new PackageEnvironment(new Version(10, 0, 19044), true, PackageArchitecture.X64, null);
         var model = new InstallViewModel(_ => Task.FromResult(coordinator),
-            () => new MemoryStream(), new UninstallChatGpt(packages));
+            () => new MemoryStream(), new UninstallChatGpt(packages), readEnvironment: readToken =>
+            {
+                Assert.False(readToken.IsCancellationRequested);
+                storageReads++;
+                return Task.FromResult(environment);
+            });
         await model.CheckCommand.ExecuteAsync(null);
         var progressReported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         model.PropertyChanged += (_, args) =>
@@ -346,6 +398,7 @@ public sealed class InstallViewModelTests
         Assert.Equal(canResume, model.IsDownloadPaused);
         Assert.False(model.StopCommand.CanExecute(null));
         Assert.False(packages.Deployed);
+        Assert.Equal(2, storageReads);
 
         if (!canResume)
             return;

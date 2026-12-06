@@ -434,16 +434,42 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     Select-ManagerSection 'Install'
     (Find-WindowControl 'CheckPackage').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $null = Wait-WindowElement $window (New-LocalizedNameCondition InstallAvailable) 'the official package offer'
+    $storageBefore = (Find-WindowControl 'PackageStorageDetails').Current.Name
     Save-WindowScreenshot '12-official-package-offer'
     Invoke-LocalizedButton 'PackageInstall.Content'
     try {
         $null = Wait-WindowElement $window (New-LocalizedNameCondition PackageCompleted) 'a successful ChatGPT installation' 240
+        $check = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CheckPackage')
+        $enabled = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::IsEnabledProperty, $true)
+        $null = Wait-WindowElement $window ([System.Windows.Automation.AndCondition]::new($check, $enabled)) 'the enabled package check'
+        $storageAfter = (Find-WindowControl 'PackageStorageDetails').Current.Name
+        if ($storageBefore -notlike '* GiB*' -or $storageAfter -notlike '* GiB*') {
+            throw "Expected disk capacity before and after install. Found '$storageBefore' and '$storageAfter'."
+        }
+        if ($VerifyMissingChatGpt -and $storageBefore -ceq $storageAfter) {
+            throw "A fresh install kept the previous disk capacity '$storageAfter'."
+        }
     }
     catch {
-        Save-WindowScreenshot '13-install-result'
-        throw (Find-WindowControl 'PackageStatus').Current.Name
+        "Package status reported $((Find-WindowControl 'PackageStatus').Current.Name)"
+        throw
     }
-    Save-WindowScreenshot '13-install-result'
+    finally {
+        Save-WindowScreenshot '13-install-result'
+    }
+
+    Select-ManagerSection 'Updates'
+    try {
+        $updatesStorage = (Find-WindowControl 'PackageStorageDetails').Current.Name
+        if ($updatesStorage -cne $storageAfter) {
+            throw "Updates showed '$updatesStorage' instead of '$storageAfter'."
+        }
+    }
+    finally {
+        Save-WindowScreenshot '13a-updates-storage-after-install'
+    }
 
     Test-WallpaperPreview
     foreach ($hint in $window.FindAll($scope, (New-LocalizedNameCondition ThemeOfficialAppUnavailable))) {
