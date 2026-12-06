@@ -16,7 +16,7 @@ A new download removes older manager-owned checkpoints for the same architecture
 
 Download and run **Setup.exe** for the installed manager. It installs the native x64 or ARM64 build to Program Files, with a Start shortcut and an entry in Installed apps. The installer is unsigned. [GitHub Releases](https://github.com/SMYQH/ChatGPTDesktopManager/releases/latest)
 
-Use **protable.zip** for testing. Sign in to GitHub, open the workflow linked from the release notes, and download the **windows-portable** artifact. Extract the portable ZIP to a writable folder, then open **ChatGPTDesktopManager.App.exe** inside **x64** or **arm64**. The portable build stores its settings, theme library, and logs in **test-data** beside the executable. Use the installed manager to test daily scheduling, registered links, notifications, and changes that require elevation. [Windows CI](https://github.com/SMYQH/ChatGPTDesktopManager/actions/workflows/ci.yml)
+Use **protable.zip** for testing. Sign in to GitHub, open the workflow linked from the release notes, and download the **windows-portable** artifact. Extract the portable ZIP to a writable folder, then open **ChatGPTDesktopManager.App.exe** inside **x64** or **arm64**. The portable build stores its settings, theme library, and logs in **test-data** beside the executable. Use the installed manager to test daily scheduling, registered links, notifications, and changes that require elevation. [Windows Release](https://github.com/SMYQH/ChatGPTDesktopManager/actions/workflows/release.yml)
 
 Both downloads include .NET and the Windows App SDK runtime. The Windows target starts at build 19044. [Release and acceptance guide](docs/RELEASING.md)
 

@@ -9,8 +9,7 @@ param(
     [Parameter(ParameterSetName = 'Package')]
     [string] $OutputDirectory,
     [Parameter(ParameterSetName = 'Package')]
-    [string] $PayloadDirectory,
-    [switch] $UpgradeCandidate
+    [string] $PayloadDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,14 +18,6 @@ $projectDirectory = Join-Path $root 'src/ChatGPTDesktopManager.App'
 $project = Join-Path $projectDirectory 'ChatGPTDesktopManager.App.csproj'
 $version = ([xml](Get-Content -LiteralPath $project -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 if ($version -notmatch '^[0-9]+(\.[0-9]+){2,3}$') { throw 'Expected a three- or four-part manager version.' }
-$versionArguments = @()
-if ($UpgradeCandidate) {
-    if ([version]$version -lt [version]'0.0.1') { throw 'Expected v0.0.1 or newer branch source.' }
-    if ([version]$version -le [version]'0.0.1.0') {
-        $version = '0.0.1.1'
-        $versionArguments = @("-p:Version=$version")
-    }
-}
 $fileVersion = [version]$version
 if ($fileVersion.Revision -lt 0) { $fileVersion = [version]"$version.0" }
 
@@ -55,7 +46,7 @@ function Copy-DotNetNotices([string] $published, [string] $runtimeId) {
 
 function Publish-WindowsPayload([string] $published, [string] $platform) {
     # Each delivery project has one target framework. Shorten paths for the native WinUI tools.
-    dotnet publish $project -c Release -p:Platform=$platform @versionArguments --self-contained `
+    dotnet publish $project -c Release -p:Platform=$platform --self-contained `
         -p:AppendTargetFrameworkToOutputPath=false -p:CopyOutputSymbolsToPublishDirectory=false -o $published
     if ($LASTEXITCODE -ne 0) { throw "Publishing $platform failed with exit code $LASTEXITCODE." }
 

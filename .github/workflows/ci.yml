@@ -4,15 +4,16 @@ on:
   pull_request:
   push:
     branches: ['**']
-    tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
-      verify_upgrade:
-        description: Verify a Setup upgrade from the published v0.0.1
-        type: boolean
-        default: false
       verify_wallpaper:
         description: Verify wallpaper rendering, sign-in handling, and debugger recovery
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      build_delivery:
+        description: Build and test the Windows delivery artifacts
         type: boolean
         default: false
 
@@ -59,13 +60,9 @@ jobs:
         shell: pwsh
         env:
           ARCHITECTURE: ${{ matrix.architecture }}
-          VERIFY_UPGRADE: ${{ inputs.verify_upgrade }}
-        run: |
-          $upgrade = $env:VERIFY_UPGRADE -eq 'true'
-          if ($upgrade -and $env:GITHUB_REF_TYPE -ne 'branch') { throw 'Run the upgrade test from a branch.' }
-          ./scripts/Build-WindowsDelivery.ps1 -Architecture $env:ARCHITECTURE -OutputDirectory artifacts/native-app -UpgradeCandidate:$upgrade
+        run: ./scripts/Build-WindowsDelivery.ps1 -Architecture $env:ARCHITECTURE -OutputDirectory artifacts/native-app
       - name: Upload the clean delivery payload
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || inputs.build_delivery
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-native-payload-${{ matrix.architecture }}
@@ -101,6 +98,7 @@ jobs:
           name: windows-portable-ui-${{ matrix.architecture }}
           path: artifacts/portable-screenshots/*.png
           if-no-files-found: error
+          overwrite: true
       # Windows Firewall may display a prompt when the socket tests run.
       - name: Run native tests
         id: native-tests
@@ -114,9 +112,10 @@ jobs:
           name: windows-wallpaper-rendering-${{ matrix.architecture }}
           path: artifacts/wallpaper-rendering/*.png
           if-no-files-found: error
+          overwrite: true
 
   delivery:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || inputs.build_delivery
     needs: windows
     runs-on: windows-2025
     steps:
@@ -153,25 +152,25 @@ jobs:
           "INNO_COMPILER=$(Join-Path $tool 'ISCC.exe')" >> $env:GITHUB_ENV
       - name: Build Setup.exe and the portable test ZIP
         shell: pwsh
-        env:
-          VERIFY_UPGRADE: ${{ inputs.verify_upgrade }}
         run: |
           ./scripts/Build-WindowsDelivery.ps1 -InnoCompiler $env:INNO_COMPILER -PayloadDirectory artifacts/tested-windows `
-            -OutputDirectory artifacts/windows-delivery -UpgradeCandidate:($env:VERIFY_UPGRADE -eq 'true')
+            -OutputDirectory artifacts/windows-delivery
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ${{ inputs.verify_upgrade && 'windows-upgrade-installer' || 'windows-installer' }}
+          name: windows-installer
           path: |
             artifacts/windows-delivery/Setup.exe
             artifacts/windows-delivery/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ${{ inputs.verify_upgrade && 'windows-upgrade-portable' || 'windows-portable' }}
+          name: windows-portable
           path: artifacts/windows-delivery/protable.zip
           if-no-files-found: error
           compression-level: 0
+          overwrite: true
 
   installer:
     needs: delivery
@@ -191,7 +190,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ inputs.verify_upgrade && 'windows-upgrade-installer' || 'windows-installer' }}
+          name: windows-installer
           path: artifacts/windows-delivery
       - name: Set dark mode and Simplified Chinese for the installed window
         shell: powershell
@@ -205,7 +204,6 @@ jobs:
         shell: pwsh
         env:
           EXPECTED_ARCHITECTURE: ${{ matrix.architecture }}
-          VERIFY_UPGRADE: ${{ inputs.verify_upgrade }}
         run: |
           $options = @{
             Installer = 'artifacts/windows-delivery/Setup.exe'
@@ -213,14 +211,6 @@ jobs:
             ScreenshotDirectory = 'artifacts/manager-screenshots'
             ExpectDarkChinese = $true
             VerifyUpdatePolicy = $true
-          }
-          if ($env:VERIFY_UPGRADE -eq 'true') {
-            $previous = Join-Path $env:RUNNER_TEMP 'ChatGPTDesktopManager-v0.0.1-Setup.exe'
-            Invoke-WebRequest 'https://github.com/SMYQH/ChatGPTDesktopManager/releases/download/v0.0.1/Setup.exe' -OutFile $previous
-            if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '6ea6da3b3d931fd4b80960deae278f096a0b9ee1c5c2bf325cedf64edfc80f7b') {
-              throw 'The previous public Setup checksum does not match.'
-            }
-            $options.PreviousInstaller = $previous
           }
           ./scripts/Test-WindowsInstallation.ps1 @options
       - name: Upload installed UI screenshots
@@ -230,44 +220,4 @@ jobs:
           name: windows-ui-${{ matrix.architecture }}
           path: artifacts/manager-screenshots/*.png
           if-no-files-found: error
-
-  release:
-    if: github.ref_type == 'tag'
-    needs: installer
-    runs-on: windows-2025
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: windows-installer
-          path: artifacts/windows-delivery
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: windows-portable
-          path: artifacts/windows-delivery
-      - name: Prepare the installer and corresponding source
-        shell: pwsh
-        run: ./scripts/New-WindowsReleaseAssets.ps1 -Tag $env:GITHUB_REF_NAME -DeliveryDirectory artifacts/windows-delivery -OutputDirectory artifacts/public-release
-      - name: Publish GitHub Release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $files = @(Get-ChildItem -LiteralPath 'artifacts/public-release' -File | ForEach-Object FullName)
-          $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
-          @"
-          ChatGPT Desktop Manager manages installation, updates, and appearance for ChatGPT and Codex on Windows. The interface supports English and Simplified Chinese.
-
-          Run the unsigned **Setup.exe** on x64 or ARM64. Verify the download with **SHA256SUMS.txt**. The accompanying source ZIP contains the AGPL-3.0 project and build instructions.
-
-          The release workflow includes installed UI screenshots and **protable.zip** for portable testing. [Windows CI artifacts](https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID)
-
-          Applying wallpaper inside ChatGPT requires a compatible renderer and explicit consent to start its local debugger. [Native acceptance and release guide](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/docs/RELEASING.md)
-          "@ | Set-Content -LiteralPath $notes -Encoding utf8
-          gh release create $env:GITHUB_REF_NAME @files --repo $env:GITHUB_REPOSITORY --verify-tag --title "ChatGPT Desktop Manager $env:GITHUB_REF_NAME" --notes-file $notes
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          overwrite: true
