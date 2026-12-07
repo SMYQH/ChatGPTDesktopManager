@@ -744,7 +744,7 @@ try {
     $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     try {
         $heading = Find-WindowControl 'SectionHeading'
-        $expectedHeadings = @(Get-LocalizedNames Updates)
+        $expectedHeadings = @(Get-LocalizedNames Install)
         if ($heading.Current.Name -cnotin $expectedHeadings) {
             throw "The startup heading was '$($heading.Current.Name)'. Expected $($expectedHeadings -join ' or ')."
         }
@@ -788,9 +788,9 @@ try {
         $null = Wait-WindowElement $window (New-LocalizedNameCondition ScheduleInactive) 'the inactive daily schedule notice'
         $save = Wait-WindowElement $window (New-LocalizedNameCondition ScheduleSave.Content) 'the schedule Save button'
         if (!$save.Current.IsEnabled -or !$scheduleMode.Current.IsEnabled) {
-            throw 'The inactive schedule could not be repaired from Updates.'
+            throw 'The inactive schedule could not be repaired from Install and updates.'
         }
-        'Updates reported the inactive daily schedule and enabled the Save button.'
+        'Install and updates reported the inactive daily schedule and enabled the Save button.'
 
         $popup = Open-ScheduleMenu $scheduleMode
         foreach ($key in 'ScheduleManual', 'ScheduleNotifyDaily', 'ScheduleDownloadAndInstallDaily') {
@@ -836,7 +836,7 @@ try {
         Save-WindowScreenshot '09-narrow-updates'
         $policyHeading = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
             (New-LocalizedNameCondition PolicyTitle.Text))
-        if (!$policyHeading) { throw 'Updates did not expose the in-app policy heading.' }
+        if (!$policyHeading) { throw 'Install and updates did not expose the in-app policy heading.' }
         if (!$policyHeading.Current.IsOffscreen -and
             $policyHeading.Current.BoundingRectangle.Top -lt $scheduleMode.Current.BoundingRectangle.Bottom) {
             throw 'The update schedule and in-app policy must stack in a narrow window.'

@@ -199,7 +199,7 @@ try {
     if (Test-Path -LiteralPath $saved.Downloads.CacheDirectory) {
         throw 'The scheduled update created a download cache without ChatGPT installed.'
     }
-    'Updates repaired the daily task. Task Scheduler ran it successfully with ChatGPT absent.'
+    'Install and updates repaired the daily task. Task Scheduler ran it successfully with ChatGPT absent.'
 }
 finally {
     try {
