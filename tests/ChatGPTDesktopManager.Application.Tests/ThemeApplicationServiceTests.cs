@@ -5,15 +5,28 @@ namespace ChatGPTDesktopManager.Application.Tests;
 
 public sealed class ThemeApplicationServiceTests
 {
-    [Fact]
-    public async Task RefusedConsentDoesNotStartChatGpt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RefusedConsentDoesNotStartChatGpt(bool useWallpaperProfile)
     {
         var renderer = new Renderer();
         var service = new ThemeApplicationService(renderer);
 
         Assert.Equal(CdpCapability.ConsentRequired,
-            await service.StartAsync(false, CancellationToken.None));
+            await service.StartAsync(false, CancellationToken.None, useWallpaperProfile));
         Assert.Equal(0, renderer.Starts);
+    }
+
+    [Fact]
+    public async Task ExplicitWallpaperProfileChoiceReachesTheRenderer()
+    {
+        var renderer = new Renderer();
+        var service = new ThemeApplicationService(renderer);
+
+        Assert.Equal(CdpCapability.Started, await service.StartAsync(true, TestContext.Current.CancellationToken,
+            useWallpaperProfile: true));
+        Assert.True(renderer.UsesWallpaperProfile);
     }
 
     [Fact]
@@ -217,6 +230,7 @@ public sealed class ThemeApplicationServiceTests
         }
 
         public int Starts { get; private set; }
+        public bool UsesWallpaperProfile { get; private set; }
         public int Writes { get; private set; }
         public ValidatedTheme? Theme { get; private set; }
         public bool DisconnectOnStart { get; init; }
@@ -229,9 +243,10 @@ public sealed class ThemeApplicationServiceTests
         public RendererRestoreResult RestoreResult { get; set; } = new(true, CdpPortStatus.Closed);
         public CdpPortStatus PortStatus { get; private set; }
 
-        public async Task<RendererConnectionResult> StartAsync(CancellationToken token)
+        public async Task<RendererConnectionResult> StartAsync(CancellationToken token, bool useWallpaperProfile = false)
         {
             Starts++;
+            UsesWallpaperProfile = useWallpaperProfile;
             PortStatus = StartResult.PortStatus;
             if (WaitAfterActivation is { } waiting)
             {

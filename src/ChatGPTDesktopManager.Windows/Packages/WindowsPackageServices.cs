@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Application.Updates;
 using ChatGPTDesktopManager.Core.Packages;
@@ -12,10 +13,14 @@ public sealed class WindowsPackageServices
     private readonly WindowsChatGptPackageInstaller _installer;
     private readonly OpenAiReleaseCatalog _catalog = new();
 
-    public WindowsPackageServices(Func<string, PackageRelease, CancellationToken, Task<PackageOperationStatus>>? requestElevation = null) =>
-        _installer = new WindowsChatGptPackageInstaller(_verifier, requestElevation);
+    public WindowsPackageServices(Func<string, PackageRelease, CancellationToken, Task<PackageOperationStatus>>? requestElevation = null,
+        IDiagnosticLog? diagnostics = null) =>
+        _installer = new WindowsChatGptPackageInstaller(_verifier, requestElevation, diagnostics);
 
     public UninstallChatGpt CreateUninstall() => new(_installer);
+
+    public Task<PackageOperationStatus> ReinstallAsync(CancellationToken cancellationToken) =>
+        _installer.ReinstallAsync(cancellationToken);
 
     public Task<Version?> ReadInstalledVersionAsync(CancellationToken cancellationToken) =>
         _installer.GetInstalledVersionAsync(cancellationToken);

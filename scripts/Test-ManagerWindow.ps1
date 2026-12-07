@@ -361,11 +361,9 @@ function Test-PackageActionLayout([string] $Step) {
     $keys = 'PackageCheck.Content', 'PackageInstall.Content'
     Set-CaptureWindowSize 560
     try {
-        foreach ($section in 'Install', 'Updates') {
-            Select-ManagerSection $section
-            Save-WindowScreenshot "$Step-narrow-$($section.ToLowerInvariant())-package-actions"
-            Assert-ActionLayout $keys
-        }
+        Select-ManagerSection 'Install'
+        Save-WindowScreenshot "$Step-narrow-install-package-actions"
+        Assert-ActionLayout $keys
     }
     finally { Set-CaptureWindowSize 1440 }
 }
@@ -602,16 +600,10 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
         Save-WindowScreenshot '13-install-result'
     }
 
-    Select-ManagerSection 'Updates'
-    try {
-        $updatesStorage = (Find-WindowControl 'PackageStorageDetails').Current.Name
-        if ($updatesStorage -cne $storageAfter) {
-            throw "Updates showed '$updatesStorage' instead of '$storageAfter'."
-        }
-    }
-    finally {
-        Save-WindowScreenshot '13a-updates-storage-after-install'
-    }
+    $reinstall = Find-WindowControl 'ReinstallPackage'
+    $reinstall.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition PackageReinstalled) 'a successful ChatGPT re-registration' 60
+    Save-WindowScreenshot '13a-chatgpt-reinstalled'
 
     Test-WallpaperPreview
     foreach ($hint in $window.FindAll($scope, (New-LocalizedNameCondition ThemeOfficialAppUnavailable))) {
@@ -829,11 +821,16 @@ try {
             if ($offersRemoval -ne [bool]$installedChatGptVersion) {
                 throw 'Install must expose removal only when ChatGPT is registered.'
             }
+            $reinstall = $window.FindFirst($scope, (New-LocalizedNameCondition 'PackageReinstall.Content'))
+            $offersReinstall = $null -ne $reinstall -and !$reinstall.Current.IsOffscreen
+            if ($offersReinstall -ne [bool]$installedChatGptVersion) {
+                throw 'Install must expose reinstall only when ChatGPT is registered.'
+            }
         }
         $step++
     }
     if ($ScreenshotDirectory) {
-        Select-ManagerSection 'Updates'
+        Select-ManagerSection 'Install'
         Set-CaptureWindowSize 560
         $scheduleMode = Find-WindowControl 'ScheduleMode'
         Save-WindowScreenshot '09-narrow-updates'
@@ -855,7 +852,7 @@ try {
     }
     if ($ExpectInactiveDailySchedule) {
         if ($ScreenshotDirectory) { Set-CaptureWindowSize 1440 }
-        Select-ManagerSection 'Updates'
+        Select-ManagerSection 'Install'
         $scheduleMode = Find-WindowControl 'ScheduleMode'
         $popup = Open-ScheduleMenu $scheduleMode
         $option = Find-ScheduleOption $scheduleMode 'ScheduleNotifyDaily'
@@ -872,7 +869,7 @@ try {
     }
     if ($VerifyUpdatePolicy) {
         Set-CaptureWindowSize 1440
-        Select-ManagerSection 'Updates'
+        Select-ManagerSection 'Install'
         Test-UpdatePolicy
     }
     if ($VerifyWallpaper) { Test-InAppWallpaper -VerifyMissingChatGpt:(!$installedChatGptVersion) }

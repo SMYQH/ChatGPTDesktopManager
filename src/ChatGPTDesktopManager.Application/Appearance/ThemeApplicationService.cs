@@ -23,7 +23,8 @@ public sealed class ThemeApplicationService
     public ThemeApplicationState State { get; private set; }
     public CdpPortStatus PortStatus { get; private set; }
 
-    public async Task<CdpCapability> StartAsync(bool consent, CancellationToken cancellationToken)
+    public async Task<CdpCapability> StartAsync(bool consent, CancellationToken cancellationToken,
+        bool useWallpaperProfile = false)
     {
         if (!consent)
             return CdpCapability.ConsentRequired;
@@ -36,7 +37,7 @@ public sealed class ThemeApplicationService
             if (PortStatus != CdpPortStatus.Closed)
                 return PortStatus == CdpPortStatus.Open ? CdpCapability.Started : CdpCapability.AppMustExit;
 
-            var result = await _renderer.StartAsync(cancellationToken).ConfigureAwait(false);
+            var result = await _renderer.StartAsync(cancellationToken, useWallpaperProfile).ConfigureAwait(false);
             if (result.Capability == CdpCapability.Started && _renderer.PortStatus != CdpPortStatus.Open)
             {
                 MarkConnectionLost();

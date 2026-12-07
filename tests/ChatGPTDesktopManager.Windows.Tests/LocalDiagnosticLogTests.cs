@@ -92,4 +92,31 @@ public sealed class LocalDiagnosticLogTests
                 Directory.Delete(directory, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task Exports_only_numeric_native_errors_for_deployment_events()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            var timestamp = DateTimeOffset.UtcNow;
+            await log.WriteAsync(new DiagnosticEvent(timestamp, "install", "reinstall-native-error",
+                SafeSummary: "private path", NativeError: unchecked((int)0x80073D02)), token);
+            var path = Path.Combine(directory.FullName, "activity.log");
+            await File.AppendAllLinesAsync(path,
+                [$"{timestamp:O}\tinstall\treinstall-native-error\tprivate path",
+                 $"{timestamp:O}\tinstall\treinstall-native-error\t0x80073D02\tprivate path",
+                 $"{timestamp:O}\tinstall\tcheck-completed\t0x80073D02"], token);
+
+            Assert.Equal($"{timestamp:O}\tinstall\treinstall-native-error\t0x80073D02{Environment.NewLine}",
+                await log.ExportSanitizedAsync(token));
+            Assert.DoesNotContain("private path", (await File.ReadAllLinesAsync(path, token))[0]);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 }

@@ -76,9 +76,10 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             SessionStatusKey = null;
     }
 
-    public Task StartSessionAsync(bool consent) =>
-        RunSessionAsync("start", async (active, token) => (await active.StartAsync(consent, token)) switch
+    public Task StartSessionAsync(bool consent, bool useWallpaperProfile = false) =>
+        RunSessionAsync("start", async (active, token) => (await active.StartAsync(consent, token, useWallpaperProfile)) switch
         {
+            CdpCapability.Started when useWallpaperProfile => ("ThemeWallpaperProfileStarted", "completed"),
             CdpCapability.Started => ("ThemeStarted", "completed"),
             CdpCapability.AppMustExit => ("ThemeAppMustExit", "app-must-exit"),
             CdpCapability.AccessDenied => ("ThemeAccessDenied", "access-denied"),
@@ -87,7 +88,8 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             CdpCapability.OfficialAppUnavailable => ("ThemeOfficialAppUnavailable", "app-unavailable"),
             CdpCapability.AppActivationFailed => ("ThemeActivationFailed", "activation-failed"),
             CdpCapability.ProcessUnverified => ("ThemeProcessUnverified", "process-unverified"),
-            CdpCapability.NoVerifiedListener => ("ThemeListenerUnverified", "listener-unverified"),
+            CdpCapability.NoVerifiedListener => (useWallpaperProfile ? "ThemeWallpaperProfileUnavailable" : "ThemeListenerUnverified",
+                "listener-unverified"),
             CdpCapability.RendererUnverified => ("ThemeUnavailable", "renderer-unverified"),
             CdpCapability.UnsupportedDefaultProfile => ("ThemeUnavailable", "profile-unsupported"),
             CdpCapability.ConsentRequired => ("ThemeUnavailable", "consent-required"),

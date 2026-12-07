@@ -13,7 +13,8 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
 
     public Task WriteAsync(DiagnosticEvent entry, CancellationToken cancellationToken)
     {
-        if (!IsAllowed(entry.Feature, entry.EventName))
+        if (!IsAllowed(entry.Feature, entry.EventName)
+            || IsNativeError(entry.Feature, entry.EventName) != (entry.NativeError is < 0))
             return Task.CompletedTask;
 
         return Task.Run(async () =>
@@ -24,7 +25,8 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 Directory.CreateDirectory(_directory);
                 using var access = await AcquireFileAccessAsync(cancellationToken).ConfigureAwait(false);
                 var current = Path.Combine(_directory, "activity.log");
-                var line = string.Create(CultureInfo.InvariantCulture, $"{entry.Timestamp:O}\t{entry.Feature}\t{entry.EventName}\n");
+                var detail = entry.NativeError is < 0 and { } error ? $"\t0x{error:X8}" : "";
+                var line = string.Create(CultureInfo.InvariantCulture, $"{entry.Timestamp:O}\t{entry.Feature}\t{entry.EventName}{detail}\n");
 
                 if (File.Exists(current) && new FileInfo(current).Length + Encoding.UTF8.GetByteCount(line) > MaxFileBytes)
                     File.Move(current, Path.Combine(_directory, "activity.previous.log"), overwrite: true);
@@ -63,19 +65,31 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                     using var reader = new StreamReader(stream);
                     while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
                     {
-                        var firstTab = line.IndexOf('\t');
-                        var lastTab = line.LastIndexOf('\t');
-                        if (firstTab < 0 || lastTab <= firstTab)
+                        var fields = line.Split('\t', 5);
+                        if (fields.Length is not (3 or 4))
                             continue;
 
-                        var feature = line.AsSpan(firstTab + 1, lastTab - firstTab - 1);
-                        var eventName = line.AsSpan(lastTab + 1);
-                        if (IsAllowed(feature, eventName)
-                            && DateTimeOffset.TryParseExact(line.AsSpan(0, firstTab), "O", CultureInfo.InvariantCulture,
+                        var feature = fields[1];
+                        var eventName = fields[2];
+                        if (!IsAllowed(feature, eventName)
+                            || !DateTimeOffset.TryParseExact(fields[0], "O", CultureInfo.InvariantCulture,
                                 DateTimeStyles.None, out var timestamp))
+                            continue;
+
+                        var hasNativeError = IsNativeError(feature, eventName);
+                        if (hasNativeError != (fields.Length == 4))
+                            continue;
+                        var detail = "";
+                        if (hasNativeError)
                         {
-                            export.Append(CultureInfo.InvariantCulture, $"{timestamp:O}\t{feature}\t{eventName}").AppendLine();
+                            var code = fields[3].AsSpan();
+                            if (code.Length != 10 || !code.StartsWith("0x", StringComparison.Ordinal)
+                                || !int.TryParse(code[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var error)
+                                || error >= 0)
+                                continue;
+                            detail = $"\t0x{error:X8}";
                         }
+                        export.Append(CultureInfo.InvariantCulture, $"{timestamp:O}\t{feature}\t{eventName}{detail}").AppendLine();
                     }
                 }
                 return export.ToString();
@@ -114,9 +128,7 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
         return feature switch
         {
             "app" => name is "started",
-            "install" => name is "check-completed" or "check-failed" or "check-cancelled"
-                or "deploy-completed" or "deploy-failed" or "deploy-cancelled" or "deploy-paused"
-                or "remove-completed" or "remove-failed" or "remove-cancelled",
+            "install" => IsInstallEvent(name),
             "policy" => name is "disable-completed" or "disable-failed" or "disable-cancelled"
                 or "restore-completed" or "restore-failed" or "restore-cancelled",
             "appearance" => name is "start-completed" or "start-failed" or "start-cancelled"
@@ -134,7 +146,43 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 or "restore-restart-failed" or "restore-cancelled",
             "updates" => name is "manager-check-completed" or "manager-check-failed"
                 or "schedule-save-completed" or "schedule-save-failed" or "notification-registration-failed"
-                or "scheduled-no-update" or "scheduled-deferred" or "scheduled-installed" or "scheduled-failed",
+                or "scheduled-no-update" or "scheduled-deferred" or "scheduled-installed" or "scheduled-failed"
+                or "scheduled-source-unavailable" or "scheduled-timeout" or "scheduled-invalid-metadata"
+                or "scheduled-access-denied" or "scheduled-source-changed" or "scheduled-insufficient-space"
+                or "scheduled-invalid-package",
+            _ => false
+        };
+    }
+
+    private static bool IsNativeError(ReadOnlySpan<char> feature, ReadOnlySpan<char> name) =>
+        feature is "install" && name is "deploy-native-error" or "reinstall-native-error" or "remove-native-error";
+
+    private static bool IsInstallEvent(ReadOnlySpan<char> name)
+    {
+        if (name is "local-query-failed")
+            return true;
+
+        var separator = name.IndexOf('-');
+        if (separator < 0)
+            return false;
+        var action = name[..separator];
+        var outcome = name[(separator + 1)..];
+        if (action is not ("check" or "deploy" or "remove" or "reinstall"))
+            return false;
+        if (outcome is "started" or "completed" or "cancelled" or "failed" or "timeout"
+            or "access-denied" or "invalid-data" or "source-unavailable" or "busy" or "insufficient-space")
+            return true;
+
+        return action switch
+        {
+            "check" => outcome is "invalid-metadata" or "architecture-unsupported" or "windows-unsupported",
+            "deploy" => outcome is "already-current" or "not-installed" or "deferred" or "paused"
+                or "invalid-package" or "source-changed" or "native-error"
+                or "verification-unverified" or "verification-none" or "verification-length" or "verification-hash"
+                or "verification-signature" or "verification-manifest" or "verification-identity" or "verification-publisher"
+                or "verification-architecture" or "verification-version" or "verification-inaccessible",
+            "remove" => outcome is "not-installed" or "preservation-unavailable" or "native-error",
+            "reinstall" => outcome is "not-installed" or "invalid-package" or "native-error",
             _ => false
         };
     }

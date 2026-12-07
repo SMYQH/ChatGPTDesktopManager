@@ -19,7 +19,6 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     private readonly Microsoft.UI.WindowId _windowId;
     private static string AppDataDirectory => UpdateSettings.DataDirectory;
     private readonly WindowsChatGptRendererSession _renderer = new(AppDataDirectory);
-    private InstallViewModel? _installViewModel;
     private readonly Dictionary<ShellSection, UIElement> _pages = new();
     public event Action<bool>? ThemeRiskChanged;
     public bool ThemeRisk => _renderer.PortStatus != CdpPortStatus.Closed;
@@ -120,28 +119,22 @@ public sealed partial class ShellPage : Page, IAppNavigationService
 
     private UIElement CreateSection(ShellSection section)
     {
-        if (section is ShellSection.Install or ShellSection.Updates)
+        if (section == ShellSection.Install)
         {
-            if (_installViewModel is null)
+            var services = new WindowsPackageServices(ElevatedChatGptInstall.RequestAsync, AppActivityLog.Log);
+            var store = UpdateSettings.Store;
+            var packages = new InstallViewModel(async token =>
             {
-                var services = new WindowsPackageServices(ElevatedChatGptInstall.RequestAsync);
-                var store = UpdateSettings.Store;
-                _installViewModel = new InstallViewModel(async token =>
-                {
-                    var settings = await store.ReadAsync(token).ConfigureAwait(false);
-                    return services.CreateCoordinator(settings.Downloads.CacheDirectory, settings.Downloads.ResumeAfterRestart);
-                }, store.AcquirePackageOperation, services.CreateUninstall(),
-                    token => WindowsPackageServices.ReadEnvironmentAsync(store, token), AppActivityLog.Log,
-                    services.CheckAsync, services.ReadInstalledVersionAsync);
-                _installViewModel.PropertyChanged += (sender, args) =>
-                {
-                    if (args.PropertyName == nameof(InstallViewModel.IsInstalled)
-                        && sender is InstallViewModel { IsInstalled: true })
-                        AppearanceModel?.ReportChatGptInstalled();
-                };
-            }
-            if (section == ShellSection.Install)
-                return new InstallPage(_installViewModel, showRemoval: true);
+                var settings = await store.ReadAsync(token).ConfigureAwait(false);
+                return services.CreateCoordinator(settings.Downloads.CacheDirectory, settings.Downloads.ResumeAfterRestart);
+            }, store.AcquirePackageOperation, services.CreateUninstall(),
+                token => WindowsPackageServices.ReadEnvironmentAsync(store, token), AppActivityLog.Log,
+                services.CheckAsync, services.ReadInstalledVersionAsync, services.ReinstallAsync);
+            packages.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(InstallViewModel.IsInstalled) && packages.IsInstalled)
+                    AppearanceModel?.ReportChatGptInstalled();
+            };
 
             var policy = new ManagedUpdatePolicyService(new ElevatedManagedPolicyCommands(), async (applied, token) =>
             {
@@ -149,7 +142,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                 return !running.HasUnknownProcess && running.StartTimes.Count > 0
                     && running.StartTimes.All(start => start > applied);
             }, TimeProvider.System);
-            return new UpdatesPage(_installViewModel, new ManagedUpdatePolicyViewModel(policy, AppActivityLog.Log),
+            return new UpdatesPage(packages, new ManagedUpdatePolicyViewModel(policy, AppActivityLog.Log),
                 ManagerDeployment.InstalledExecutable is not null);
         }
 
@@ -195,7 +188,6 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     private static Symbol GetSymbol(ShellSection section) => section switch
     {
         ShellSection.Install => Symbol.Download,
-        ShellSection.Updates => Symbol.Refresh,
         ShellSection.Appearance => Symbol.Pictures,
         ShellSection.Settings => Symbol.Setting,
         ShellSection.Diagnostics => Symbol.Document,

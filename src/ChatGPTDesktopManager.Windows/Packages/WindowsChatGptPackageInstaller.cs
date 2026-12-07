@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Core.Packages;
 using Windows.ApplicationModel;
@@ -7,7 +8,8 @@ using Windows.Management.Deployment;
 namespace ChatGPTDesktopManager.Windows.Packages;
 
 public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier,
-    Func<string, PackageRelease, CancellationToken, Task<PackageOperationStatus>>? requestElevation = null) :
+    Func<string, PackageRelease, CancellationToken, Task<PackageOperationStatus>>? requestElevation = null,
+    IDiagnosticLog? diagnostics = null) :
     IChatGptPackageInstaller, IChatGptInstallation
 {
     private const int ElevationRequired = unchecked((int)0x800702E4);
@@ -18,9 +20,11 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier,
             cancellationToken);
 
     public Task<PackageOperationStatus> InstallAsync(string verifiedPackagePath, PackageRelease release,
-        CancellationToken cancellationToken, Func<CancellationToken, Task<PackageOperationStatus?>>? checkDeployment = null) => RunAsync(async (manager, token) =>
+        CancellationToken cancellationToken, Func<CancellationToken, Task<PackageOperationStatus?>>? checkDeployment = null) =>
+        RunAsync("deploy", async (manager, token) =>
     {
-        if (FindInstalled(manager) is { } installed && GetVersion(installed) >= release.Version)
+        var installed = FindInstalled(manager);
+        if (installed is not null && GetVersion(installed) >= release.Version)
             return PackageOperationStatus.AlreadyCurrent;
 
         var path = Path.GetFullPath(verifiedPackagePath);
@@ -39,35 +43,53 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier,
         token.ThrowIfCancellationRequested();
 
         var packageUri = new UriBuilder { Scheme = Uri.UriSchemeFile, Host = "", Path = path }.Uri;
+        // Interactive updates can stage while ChatGPT is in use. Scheduled updates require it to be closed.
+        var deferRegistration = installed is not null && checkDeployment is null;
+        var registrationPending = false;
         var status = await DeployAsync(async deploymentToken =>
         {
-            var result = await manager.AddPackageAsync(packageUri, null, DeploymentOptions.None).AsTask(deploymentToken)
-                .ConfigureAwait(false);
-            return result.ExtendedErrorCode?.HResult ?? 0;
+            var deployment = deferRegistration
+                ? manager.AddPackageByUriAsync(packageUri, new AddPackageOptions { DeferRegistrationWhenPackagesAreInUse = true })
+                : manager.AddPackageAsync(packageUri, null, DeploymentOptions.None);
+            var result = await deployment.AsTask(deploymentToken).ConfigureAwait(false);
+            var error = result.ExtendedErrorCode?.HResult ?? 0;
+            registrationPending = error == 0 && deferRegistration && !result.IsRegistered;
+            return error;
         }, requestElevation is null ? null : retryToken => requestElevation(path, release, retryToken),
-            token).ConfigureAwait(false);
+            token, code => RecordNativeErrorAsync("deploy", code)).ConfigureAwait(false);
         if (status is not (PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent))
             return status;
 
         var installedVersion = FindInstalled(manager) is { } current ? GetVersion(current) : null;
-        if (installedVersion is null || installedVersion < release.Version)
-            return PackageOperationStatus.Failed;
-        return installedVersion > release.Version ? PackageOperationStatus.AlreadyCurrent : status;
+        return ConfirmRegistration(status, registrationPending, installedVersion, release.Version);
     }, cancellationToken);
 
+    internal static PackageOperationStatus ConfirmRegistration(PackageOperationStatus status, bool registrationPending,
+        Version? installed, Version requested) => installed switch
+    {
+        _ when installed > requested => PackageOperationStatus.AlreadyCurrent,
+        _ when installed == requested => status,
+        _ when registrationPending => PackageOperationStatus.RegistrationPending,
+        _ => PackageOperationStatus.Failed
+    };
+
     internal static async Task<PackageOperationStatus> DeployAsync(Func<CancellationToken, Task<int>> deploy,
-        Func<CancellationToken, Task<PackageOperationStatus>>? elevate, CancellationToken cancellationToken)
+        Func<CancellationToken, Task<PackageOperationStatus>>? elevate, CancellationToken cancellationToken,
+        Func<int, Task>? recordFailure = null)
     {
         int result;
         try
         {
             result = await deploy(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (error.HResult == ElevationRequired)
+        catch (Exception error) when (error is COMException or UnauthorizedAccessException
+            || ConvertDeploymentError(error.HResult) is not PackageOperationStatus.Failed)
         {
-            result = ElevationRequired;
+            result = error.HResult;
         }
 
+        if (result < 0 && recordFailure is not null)
+            await recordFailure(result).ConfigureAwait(false);
         if (result != ElevationRequired || elevate is null)
             return ConvertDeploymentError(result);
 
@@ -75,8 +97,31 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier,
         return await elevate(cancellationToken).ConfigureAwait(false);
     }
 
+    public Task<PackageOperationStatus> ReinstallAsync(CancellationToken cancellationToken) =>
+        RunAsync("reinstall", async (manager, token) =>
+        {
+            var installed = FindInstalled(manager);
+            if (installed is null)
+                return PackageOperationStatus.NotInstalled;
+            if (installed.IsDevelopmentMode)
+                return PackageOperationStatus.InvalidPackage;
+            if (!(await ChatGptProcesses.ReadAsync(token).ConfigureAwait(false)).HasExited)
+                return PackageOperationStatus.Busy;
+
+            var fullName = installed.Id.FullName;
+            token.ThrowIfCancellationRequested();
+            var status = await DeployAsync(async deploymentToken =>
+            {
+                var result = await manager.RegisterPackageByFullNameAsync(fullName, [], DeploymentOptions.None)
+                    .AsTask(deploymentToken).ConfigureAwait(false);
+                return result.ExtendedErrorCode?.HResult ?? 0;
+            }, null, token, code => RecordNativeErrorAsync("reinstall", code)).ConfigureAwait(false);
+            return status == PackageOperationStatus.Completed && FindInstalled(manager)?.Id.FullName != fullName
+                ? PackageOperationStatus.Failed : status;
+        }, cancellationToken);
+
     public Task<PackageOperationStatus> UninstallAsync(bool removeAppData, CancellationToken cancellationToken) =>
-        RunAsync(async (manager, token) =>
+        RunAsync("remove", async (manager, token) =>
         {
             var installed = FindInstalled(manager);
             if (installed is null)
@@ -89,12 +134,14 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier,
             var options = removeAppData ? RemovalOptions.None : RemovalOptions.PreserveApplicationData;
             token.ThrowIfCancellationRequested();
             var result = await manager.RemovePackageAsync(installed.Id.FullName, options).AsTask(token).ConfigureAwait(false);
-            var code = ConvertDeploymentError(result.ExtendedErrorCode?.HResult ?? 0);
-            return code == PackageOperationStatus.Completed && FindInstalled(manager) is not null
-                ? PackageOperationStatus.Failed : code;
+            var error = result.ExtendedErrorCode?.HResult ?? 0;
+            await RecordNativeErrorAsync("remove", error).ConfigureAwait(false);
+            var status = ConvertDeploymentError(error);
+            return status == PackageOperationStatus.Completed && FindInstalled(manager) is not null
+                ? PackageOperationStatus.Failed : status;
         }, cancellationToken);
 
-    private async Task<PackageOperationStatus> RunAsync(
+    private async Task<PackageOperationStatus> RunAsync(string operationName,
         Func<PackageManager, CancellationToken, Task<PackageOperationStatus>> operation, CancellationToken cancellationToken)
     {
         if (!await _deployment.WaitAsync(0, cancellationToken).ConfigureAwait(false))
@@ -112,6 +159,7 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier,
         catch (Exception exception) when (exception is (IOException or COMException or UnauthorizedAccessException)
             and not PackageVerificationException)
         {
+            await RecordNativeErrorAsync(operationName, exception.HResult).ConfigureAwait(false);
             return ConvertDeploymentError(exception.HResult);
         }
         finally
@@ -120,7 +168,23 @@ public sealed class WindowsChatGptPackageInstaller(IPackageVerifier verifier,
         }
     }
 
-    private static Package? FindInstalled(PackageManager manager) =>
+    private async Task RecordNativeErrorAsync(string operation, int code)
+    {
+        if (diagnostics is null || code >= 0)
+            return;
+
+        try
+        {
+            await diagnostics.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, "install",
+                operation + "-native-error", NativeError: code), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Deployment still reports its original result if the log is unavailable.
+        }
+    }
+
+    internal static Package? FindInstalled(PackageManager manager) =>
         manager.FindPackagesForUser("", PackageRelease.OfficialFamily)
             .Where(package => package.Id.Name == PackageRelease.OfficialIdentity
                 && string.Equals(package.Id.Publisher, PackageRelease.OfficialPublisher, StringComparison.OrdinalIgnoreCase)

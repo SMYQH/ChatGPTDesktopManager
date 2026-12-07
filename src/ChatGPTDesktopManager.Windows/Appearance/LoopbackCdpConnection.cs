@@ -14,7 +14,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
     private const int MaximumReplyBytes = 128 * 1024;
     private const string BundledOrigin = "app://-";
     private const string BundledRenderer = BundledOrigin + "/index.html";
-    internal const string MainSurfaceSelector = "[data-app-shell-main-surface]";
+    internal const string MainSurfaceSelector = """:is([data-app-shell-main-surface], main.main-surface, main[class*="MainContentSurface"])""";
 
     private readonly ClientWebSocket _socket;
     private readonly HttpMessageInvoker _transport;
@@ -167,9 +167,17 @@ internal sealed class LoopbackCdpConnection : IDisposable
         return endpoint;
     }
 
-    private static bool IsBundledRenderer(string? url) =>
-        url is not null && url.StartsWith(BundledRenderer, StringComparison.Ordinal)
-            && (url.Length == BundledRenderer.Length || url[BundledRenderer.Length] is '?' or '#');
+    private static bool IsBundledRenderer(string? url)
+    {
+        if (url is null || !url.StartsWith(BundledRenderer, StringComparison.Ordinal)
+            || (url.Length > BundledRenderer.Length && url[BundledRenderer.Length] is not ('?' or '#'))
+            || !Uri.TryCreate(url, UriKind.Absolute, out var page))
+            return false;
+
+        // The pet overlay loads the same entry document in its own transparent window.
+        return page.Query.Length == 0 || !page.Query[1..].Split('&').Any(parameter =>
+            Uri.UnescapeDataString(parameter) is "initialRoute=/avatar-overlay" or "appearance=avatarOverlay");
+    }
 
     internal async Task InitializeAsync(CancellationToken cancellationToken)
     {

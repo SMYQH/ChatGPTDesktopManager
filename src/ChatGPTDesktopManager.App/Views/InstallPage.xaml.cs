@@ -3,6 +3,7 @@ using ChatGPTDesktopManager.App.Services;
 using ChatGPTDesktopManager.App.ViewModels;
 using ChatGPTDesktopManager.Core.Packages;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace ChatGPTDesktopManager.App.Views;
@@ -10,15 +11,14 @@ namespace ChatGPTDesktopManager.App.Views;
 public sealed partial class InstallPage : Page
 {
     private const double BytesPerGibibyte = 1024d * 1024 * 1024;
-    private readonly bool _showRemoval;
-
-    public InstallPage(InstallViewModel viewModel, bool showRemoval)
+    public InstallPage(InstallViewModel viewModel)
     {
         ViewModel = viewModel;
-        _showRemoval = showRemoval;
         InitializeComponent();
+        var reinstallHelp = Strings.Get("PackageReinstallHelp");
+        AutomationProperties.SetHelpText(ReinstallButton, reinstallHelp);
+        ToolTipService.SetToolTip(ReinstallButton, reinstallHelp);
         LiveRegion.WatchText(OperationStatus);
-        PackageHeading.Visibility = showRemoval ? Visibility.Collapsed : Visibility.Visible;
         Loaded += async (_, _) => await ViewModel.LoadInitialInstallationAsync();
         ViewModel.PropertyChanged += (_, args) =>
         {
@@ -48,13 +48,14 @@ public sealed partial class InstallPage : Page
             ? Visibility.Visible : Visibility.Collapsed;
         InstallButton.Content = Strings.Get(ViewModel.IsDownloadPaused ? "PackageResume.Content" : "PackageInstall.Content");
         InstallButton.Visibility = ViewModel.HasInstallOffer ? Visibility.Visible : Visibility.Collapsed;
+        ReinstallButton.Visibility = ViewModel.IsInstalled ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Content = Strings.Get(ViewModel.CanPauseDownload ? "PackagePause.Content" : "PackageCancel.Content");
         StopButton.Visibility = ViewModel.IsBusy ? Visibility.Visible : Visibility.Collapsed;
-        var indeterminate = ViewModel.StatusKey is "InstallVerifying" or "InstallDeploying";
+        var indeterminate = ViewModel.StatusKey is "InstallVerifying" or "InstallDeploying" or "PackageReinstalling";
         PackageProgress.IsIndeterminate = indeterminate;
         PackageProgress.Visibility = indeterminate || ViewModel.StatusKey == "InstallWorking"
             ? Visibility.Visible : Visibility.Collapsed;
-        RemovalOptions.Visibility = _showRemoval && ViewModel.IsInstalled ? Visibility.Visible : Visibility.Collapsed;
+        RemovalOptions.Visibility = ViewModel.IsInstalled ? Visibility.Visible : Visibility.Collapsed;
         Cleanup.IsEnabled = UninstallButton.IsEnabled = ViewModel.IsInstalled && !ViewModel.IsBusy;
     }
 

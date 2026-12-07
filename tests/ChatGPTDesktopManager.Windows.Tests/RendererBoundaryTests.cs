@@ -102,9 +102,38 @@ public sealed class RendererBoundaryTests
             ChatGptDebugLauncher.DebugArguments(43210));
     }
 
+    [Fact]
+    public void WallpaperProfileLaunchPassesTheFullProfilePathAsOneArgument()
+    {
+        const string executable = @"C:\Program Files\WindowsApps\OpenAI.Codex\app\ChatGPT.exe";
+        const string profile = @"C:\Manager Data\WallpaperProfile";
+        var launch = ChatGptDebugLauncher.CreateWallpaperLaunch(executable, 43210, profile);
+
+        Assert.Equal(executable, launch.FileName);
+        Assert.Equal(["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=43210",
+            "--user-data-dir=" + profile], launch.ArgumentList);
+    }
+
+    [Fact]
+    public void PetOverlayDoesNotMakeTheOfficialRendererAmbiguous()
+    {
+        const string json = """
+            [
+              {"type":"page","id":"pet","url":"app://-/index.html?initialRoute=%2Favatar-overlay","webSocketDebuggerUrl":"ws://127.0.0.1:43210/devtools/page/pet"},
+              {"type":"page","id":"main","url":"app://-/index.html","webSocketDebuggerUrl":"ws://127.0.0.1:43210/devtools/page/main"}
+            ]
+            """;
+
+        var page = LoopbackCdpConnection.FindPageEndpoint(Encoding.UTF8.GetBytes(json), "127.0.0.1:43210");
+
+        Assert.Equal("ws://127.0.0.1:43210/devtools/page/main", page?.AbsoluteUri);
+    }
+
     [Theory]
     [InlineData("app://-/index.html", true)]
     [InlineData("app://-/index.html?initialRoute=%2Fhome", true)]
+    [InlineData("app://-/index.html?initialRoute=%2Favatar-overlay", false)]
+    [InlineData("app://-/index.html?appearance=avatarOverlay&initialRoute=/avatar-overlay", false)]
     [InlineData("https://chatgpt.com/", false)]
     [InlineData("app://-/application-network", false)]
     [InlineData("app://-/detached-window.html", false)]

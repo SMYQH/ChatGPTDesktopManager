@@ -24,11 +24,19 @@ internal static class ScheduledChatGptUpdate
                 return 0;
 
             activity = "scheduled-failed";
-            var coordinator = new WindowsPackageServices().CreateCoordinator(preferences.Downloads.CacheDirectory,
+            var coordinator = new WindowsPackageServices(diagnostics: AppActivityLog.Log).CreateCoordinator(preferences.Downloads.CacheDirectory,
                 preferences.Downloads.ResumeAfterRestart);
             var current = await coordinator.CheckForInstalledUpdateAsync(cancellationToken).ConfigureAwait(false);
             if (current.Failure != ChatGptReleaseCheckFailure.None)
+            {
+                activity = current.Failure switch
+                {
+                    ChatGptReleaseCheckFailure.SourceUnavailable => "scheduled-source-unavailable",
+                    ChatGptReleaseCheckFailure.TimedOut => "scheduled-timeout",
+                    _ => "scheduled-invalid-metadata"
+                };
                 return 1;
+            }
             if (current.Installed is null || !current.CanInstall || current.Available is not { } release)
             {
                 activity = "scheduled-no-update";
@@ -52,8 +60,16 @@ internal static class ScheduledChatGptUpdate
             }
 
             var installed = result.Status == PackageOperationStatus.Completed;
-            activity = installed ? "scheduled-installed" : result.Status == PackageOperationStatus.Busy
-                ? "scheduled-deferred" : "scheduled-failed";
+            activity = result.Status switch
+            {
+                PackageOperationStatus.Completed => "scheduled-installed",
+                PackageOperationStatus.Busy => "scheduled-deferred",
+                PackageOperationStatus.InvalidPackage => "scheduled-invalid-package",
+                PackageOperationStatus.AccessDenied => "scheduled-access-denied",
+                PackageOperationStatus.SourceChanged => "scheduled-source-changed",
+                PackageOperationStatus.InsufficientSpace => "scheduled-insufficient-space",
+                _ => "scheduled-failed"
+            };
             return Show(installed ? "ScheduledUpdateInstalled" : "ScheduledUpdateAvailable");
         }
         catch (Exception error) when (error is IOException or InvalidDataException or HttpRequestException or COMException

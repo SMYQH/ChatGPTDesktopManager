@@ -154,7 +154,7 @@ public sealed class AppearanceViewModelTests
         public event EventHandler? ConnectionLost { add { } remove { } }
         public CdpPortStatus PortStatus => portStatus;
 
-        public Task<RendererConnectionResult> StartAsync(CancellationToken token) =>
+        public Task<RendererConnectionResult> StartAsync(CancellationToken token, bool useWallpaperProfile = false) =>
             Task.FromResult(new RendererConnectionResult(failure, PortStatus));
 
         public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, CancellationToken token) =>

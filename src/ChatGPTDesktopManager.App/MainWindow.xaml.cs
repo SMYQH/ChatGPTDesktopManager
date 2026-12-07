@@ -92,7 +92,7 @@ public sealed partial class MainWindow : Window
 
     public void OpenUpdates()
     {
-        _shell.Select(ShellSection.Updates);
+        _shell.Select(ShellSection.Install);
         ShowWindow();
     }
 }

@@ -6,7 +6,7 @@ namespace ChatGPTDesktopManager.App.ViewModels;
 
 public sealed class ShellViewModel : ObservableObject
 {
-    private ShellSection _currentSection = ShellSection.Updates;
+    private ShellSection _currentSection = ShellSection.Install;
 
     public ShellViewModel(IAppNavigationService navigation)
     {

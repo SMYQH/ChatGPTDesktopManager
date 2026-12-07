@@ -2,8 +2,11 @@
 <root>
   <data name="AppTitle" xml:space="preserve"><value>ChatGPT Desktop Manager</value></data>
   <data name="ProtocolReceived" xml:space="preserve"><value>The community source is unavailable. Import a compatible ZIP or wallpaper from this device.</value></data>
-  <data name="Install" xml:space="preserve"><value>Installation</value></data>
-  <data name="Updates" xml:space="preserve"><value>Updates</value></data>
+  <data name="Install" xml:space="preserve"><value>Install and updates</value></data>
+  <data name="PackageReinstall.Content" xml:space="preserve"><value>Reinstall</value></data>
+  <data name="PackageReinstallHelp" xml:space="preserve"><value>Re-register the installed ChatGPT package and keep its data.</value></data>
+  <data name="PackageReinstalling" xml:space="preserve"><value>Re-registering the installed ChatGPT package…</value></data>
+  <data name="PackageReinstalled" xml:space="preserve"><value>ChatGPT was re-registered. Your app data was kept.</value></data>
   <data name="Appearance" xml:space="preserve"><value>Appearance</value></data>
   <data name="Settings" xml:space="preserve"><value>Settings</value></data>
   <data name="Diagnostics" xml:space="preserve"><value>Diagnostics</value></data>
@@ -31,9 +34,10 @@
   <data name="InstallSeparateStorageDetails" xml:space="preserve"><value>{0:N2} GiB free on the download drive · {1:N2} GiB free on the Windows drive</value></data>
   <data name="InstallStorageUnavailable" xml:space="preserve"><value>Could not read available disk space. Check the download location in Settings.</value></data>
   <data name="PackageCompleted" xml:space="preserve"><value>Operation completed.</value></data>
+  <data name="PackageRegistrationPending" xml:space="preserve"><value>Update staged. Fully quit ChatGPT, including its tray icon, then reopen it to finish the update.</value></data>
   <data name="PackageAlreadyCurrent" xml:space="preserve"><value>ChatGPT is up to date.</value></data>
   <data name="PackageNotInstalled" xml:space="preserve"><value>ChatGPT is not installed.</value></data>
-  <data name="PackageBusy" xml:space="preserve"><value>Close ChatGPT and try again.</value></data>
+  <data name="PackageBusy" xml:space="preserve"><value>Fully quit ChatGPT, including its tray icon. Wait for other package operations to finish, then retry.</value></data>
   <data name="PackageInsufficientSpace" xml:space="preserve"><value>Free up disk space for the download or installation and try again.</value></data>
   <data name="PackageAccessDenied" xml:space="preserve"><value>Windows blocked deployment for this account.</value></data>
   <data name="PackagePreservationUnavailable" xml:space="preserve"><value>Windows cannot remove this package while preserving its data. ChatGPT is still installed.</value></data>
@@ -111,7 +115,9 @@
   <data name="ThemeResume.Content" xml:space="preserve"><value>Resume theme</value></data>
   <data name="ThemeRestore.Content" xml:space="preserve"><value>Restore official appearance</value></data>
   <data name="ThemeConsentTitle" xml:space="preserve"><value>Enable the local debugger?</value></data>
-  <data name="ThemeConsentMessage" xml:space="preserve"><value>Other processes on this computer can connect to ChatGPT's unauthenticated debugger. Save your work and fully quit ChatGPT before continuing. To close the debugger, quit ChatGPT again and use Restore official appearance.</value></data>
+  <data name="ThemeConsentMessage" xml:space="preserve"><value>Save your work and fully quit ChatGPT before continuing. The separate wallpaper profile may require another sign-in. Other processes on this computer can connect to the unauthenticated debugger. To close it, quit ChatGPT again and use Restore official appearance.</value></data>
+  <data name="ThemeUseCurrentProfile" xml:space="preserve"><value>Use current profile</value></data>
+  <data name="ThemeUseWallpaperProfile" xml:space="preserve"><value>Use wallpaper profile</value></data>
   <data name="ThemePortWarning.Text" xml:space="preserve"><value>The debugger may still be open. Other local processes can connect while it is open.</value></data>
   <data name="ThemeRestoreTitle" xml:space="preserve"><value>Restore the official appearance?</value></data>
   <data name="ThemeRestoreMessage" xml:space="preserve"><value>Save your work and fully quit ChatGPT, then select Restore. The manager reopens ChatGPT normally after confirming the debug session has ended.</value></data>
@@ -121,7 +127,9 @@
   <data name="ThemeOfficialAppUnavailable" xml:space="preserve"><value>Install the official ChatGPT desktop app to enable in-app themes.</value></data>
   <data name="ThemeActivationFailed" xml:space="preserve"><value>The manager could not start ChatGPT for in-app themes.</value></data>
   <data name="ThemeProcessUnverified" xml:space="preserve"><value>The manager could not verify the ChatGPT process started for this session.</value></data>
-  <data name="ThemeListenerUnverified" xml:space="preserve"><value>The manager could not verify ChatGPT's local debugger with the current profile.</value></data>
+  <data name="ThemeListenerUnverified" xml:space="preserve"><value>ChatGPT did not open a verified debugger with the current profile. Restore the official appearance, then try the wallpaper profile.</value></data>
+  <data name="ThemeWallpaperProfileStarted" xml:space="preserve"><value>Wallpaper profile started. Sign in if prompted, then apply a theme.</value></data>
+  <data name="ThemeWallpaperProfileUnavailable" xml:space="preserve"><value>ChatGPT did not open a verified debugger with the wallpaper profile. Restore the official appearance to return to your usual profile.</value></data>
   <data name="ThemeUnavailable" xml:space="preserve"><value>A compatible ChatGPT renderer could not be verified with the current profile.</value></data>
   <data name="ThemeDreamSkinActive" xml:space="preserve"><value>Dream Skin is still running. Save your work, restore the official appearance in Dream Skin, then exit it and retry.</value></data>
   <data name="ThemeDreamSkinStateUnverified" xml:space="preserve"><value>The saved Dream Skin session could not be checked. Verify that it has restored the official appearance and exited, then retry.</value></data>

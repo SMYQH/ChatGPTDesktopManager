@@ -5,7 +5,7 @@ namespace ChatGPTDesktopManager.Application.Packages;
 public enum PackageOperationStatus
 {
     Completed, AlreadyCurrent, NotInstalled, Busy, AccessDenied, PreservationUnavailable, InvalidPackage,
-    Cancelled, Failed, InsufficientSpace, SourceChanged
+    Cancelled, Failed, InsufficientSpace, SourceChanged, RegistrationPending
 }
 
 public interface IChatGptPackageInstaller

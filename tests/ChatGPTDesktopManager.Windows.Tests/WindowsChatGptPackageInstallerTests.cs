@@ -35,6 +35,33 @@ public sealed class WindowsChatGptPackageInstallerTests
     }
 
     [Fact]
+    public async Task In_use_error_from_the_deployment_projection_is_reported_as_busy()
+    {
+        var status = await WindowsChatGptPackageInstaller.DeployAsync(_ => Task.FromException<int>(
+            new ProjectedDeploymentException(unchecked((int)0x80073D02))), null,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(PackageOperationStatus.Busy, status);
+    }
+
+    [Theory]
+    [InlineData(true, "26.1.1.0", PackageOperationStatus.RegistrationPending)]
+    [InlineData(false, "26.1.1.0", PackageOperationStatus.Failed)]
+    [InlineData(true, "26.1.2.0", PackageOperationStatus.Completed)]
+    [InlineData(true, "26.1.3.0", PackageOperationStatus.AlreadyCurrent)]
+    public void A_staged_update_is_reported_separately_from_the_registered_version(bool pending,
+        string installed, PackageOperationStatus expected)
+    {
+        Assert.Equal(expected, WindowsChatGptPackageInstaller.ConfirmRegistration(PackageOperationStatus.Completed,
+            pending, Version.Parse(installed), new Version(26, 1, 2, 0)));
+    }
+
+    private sealed class ProjectedDeploymentException : Exception
+    {
+        public ProjectedDeploymentException(int error) => HResult = error;
+    }
+
+    [Fact]
     public async Task Cancellation_after_the_standard_attempt_prevents_the_elevated_retry()
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);

@@ -18,6 +18,8 @@
                         Command="{x:Bind ViewModel.CheckCommand}" />
                 <Button x:Name="InstallButton" Command="{x:Bind ViewModel.InstallCommand}"
                         Style="{StaticResource AccentButtonStyle}" />
+                <Button x:Name="ReinstallButton" x:Uid="PackageReinstall" AutomationProperties.AutomationId="ReinstallPackage"
+                        Command="{x:Bind ViewModel.ReinstallCommand}" Visibility="Collapsed" />
                 <Button x:Name="StopButton" Command="{x:Bind ViewModel.StopCommand}" Visibility="Collapsed" />
             </controls:WrapPanel>
             <ProgressBar x:Uid="PackageProgress" x:Name="PackageProgress" Value="{x:Bind ViewModel.Percent, Mode=OneWay}"

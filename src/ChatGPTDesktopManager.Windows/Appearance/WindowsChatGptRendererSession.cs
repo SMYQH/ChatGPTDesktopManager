@@ -6,8 +6,8 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Core.Appearance;
-using ChatGPTDesktopManager.Core.Packages;
 using ChatGPTDesktopManager.Windows.Packages;
+using Windows.ApplicationModel;
 using Windows.Management.Deployment;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
@@ -15,6 +15,7 @@ namespace ChatGPTDesktopManager.Windows.Appearance;
 public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDisposable
 {
     private readonly string _pending;
+    private readonly string _wallpaperProfile;
     private readonly string _dreamSkinState;
     private readonly Func<CancellationToken, Task<ChatGptProcessState>> _readProcesses;
     private readonly Action _restart;
@@ -28,6 +29,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         Func<CancellationToken, Task<ChatGptProcessState>>? readProcesses = null, Action? restart = null)
     {
         _pending = Path.Combine(Path.GetFullPath(stateDirectory), "renderer-restart.pending");
+        _wallpaperProfile = Path.Combine(Path.GetFullPath(stateDirectory), "WallpaperProfile");
         _dreamSkinState = dreamSkinState;
         _readProcesses = readProcesses ?? ChatGptProcesses.ReadAsync;
         _restart = restart ?? (() => ChatGptDebugLauncher.Activate(null));
@@ -38,7 +40,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         ? CdpPortStatus.Open
         : _restartRequired || File.Exists(_pending) ? CdpPortStatus.ClosureUnconfirmed : CdpPortStatus.Closed;
 
-    public async Task<RendererConnectionResult> StartAsync(CancellationToken cancellationToken)
+    public async Task<RendererConnectionResult> StartAsync(CancellationToken cancellationToken, bool useWallpaperProfile = false)
     {
         if (PortStatus != CdpPortStatus.Closed)
             return new(CdpCapability.AppMustExit, PortStatus);
@@ -55,13 +57,15 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             if (!app.HasExited)
                 return new(CdpCapability.AppMustExit, CdpPortStatus.Closed);
 
-            var executable = await Task.Run(FindOfficialExecutable, cancellationToken).ConfigureAwait(false);
+            var executable = await Task.Run(() => FindOfficialExecutable(useWallpaperProfile), cancellationToken)
+                .ConfigureAwait(false);
             if (executable is null)
                 return new(CdpCapability.OfficialAppUnavailable, CdpPortStatus.Closed);
 
             failure = CdpCapability.AppActivationFailed;
             var port = ChatGptDebugLauncher.SelectLoopbackPort();
-            var activation = await Task.Run(() => ActivateDebugSession(port), cancellationToken).ConfigureAwait(false);
+            var activation = await Task.Run(() => ActivateDebugSession(port, useWallpaperProfile ? executable : null),
+                cancellationToken).ConfigureAwait(false);
 
             failure = CdpCapability.ProcessUnverified;
             using var process = Process.GetProcessById(activation.ProcessId);
@@ -74,7 +78,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
 
             failure = CdpCapability.NoVerifiedListener;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            timeout.CancelAfter(TimeSpan.FromSeconds(useWallpaperProfile ? 30 : 10));
             while (!OwnerMatches())
             {
                 if (process.HasExited)
@@ -94,7 +98,8 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             }
             return new(CdpCapability.Started, CdpPortStatus.Open);
         }
-        catch (Exception error) when (error is UnauthorizedAccessException || error.HResult == unchecked((int)0x80070005))
+        catch (Exception error) when (error is UnauthorizedAccessException or Win32Exception { NativeErrorCode: 5 }
+            || error.HResult == unchecked((int)0x80070005))
         {
             return new(CdpCapability.AccessDenied, PortStatus);
         }
@@ -109,8 +114,10 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         }
     }
 
-    private (int ProcessId, DateTime Before) ActivateDebugSession(int port)
+    private (int ProcessId, DateTime Before) ActivateDebugSession(int port, string? executable)
     {
+        if (executable is not null)
+            PrepareWallpaperProfile(_wallpaperProfile);
         Directory.CreateDirectory(Path.GetDirectoryName(_pending)!);
         using (var journal = new FileStream(_pending, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
         {
@@ -119,7 +126,22 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             journal.Flush(flushToDisk: true);
         }
         var before = DateTime.UtcNow;
-        return (ChatGptDebugLauncher.Activate(port), before);
+        if (executable is null)
+            return (ChatGptDebugLauncher.Activate(port), before);
+
+        // Owl activation can interpret Chromium arguments as a URL. Start the verified Store executable directly.
+        using var process = Process.Start(ChatGptDebugLauncher.CreateWallpaperLaunch(executable, port, _wallpaperProfile));
+        return (process?.Id ?? throw new InvalidOperationException("ChatGPT did not return a process ID."), before);
+    }
+
+    private static void PrepareWallpaperProfile(string path)
+    {
+        for (var directory = new DirectoryInfo(path); directory is not null; directory = directory.Parent)
+        {
+            if (directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new UnauthorizedAccessException("The wallpaper profile path contains a reparse point.");
+        }
+        Directory.CreateDirectory(path);
     }
 
     public async Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, CancellationToken cancellationToken)
@@ -230,8 +252,9 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 background-repeat: no-repeat;
                 background-size: cover;
             }
-            {{LoopbackCdpConnection.MainSurfaceSelector}} [data-app-shell-page-surface] {
-                background-color: transparent;
+            {{LoopbackCdpConnection.MainSurfaceSelector}}
+                :is([data-app-shell-page-surface], .thread-scroll-container):not([data-app-shell-active-page=false], [data-app-shell-active-page=false] *) {
+                background-color: transparent !important;
             }
             """;
 
@@ -252,12 +275,11 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         writer.WriteStringValueSegment(suffix.AsSpan(), isFinalSegment: true);
     }
 
-    private static string? FindOfficialExecutable()
+    private static string? FindOfficialExecutable(bool requireStoreSignature)
     {
-        var packages = new PackageManager().FindPackagesForUser("", PackageRelease.OfficialFamily);
-        var package = packages.SingleOrDefault(package => !package.IsResourcePackage && !package.IsFramework
-            && package.Id.Name == PackageRelease.OfficialIdentity
-            && string.Equals(package.Id.Publisher, PackageRelease.OfficialPublisher, StringComparison.OrdinalIgnoreCase));
+        var package = WindowsChatGptPackageInstaller.FindInstalled(new PackageManager());
+        if (requireStoreSignature && (package?.SignatureKind != PackageSignatureKind.Store || package.IsDevelopmentMode))
+            return null;
         return package is null ? null : Path.Combine(package.InstalledLocation.Path, "app", "ChatGPT.exe");
     }
 

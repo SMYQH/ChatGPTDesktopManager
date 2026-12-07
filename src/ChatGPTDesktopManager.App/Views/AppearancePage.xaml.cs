@@ -181,8 +181,10 @@ public sealed partial class AppearancePage : Page
 
     private async void OnStartSession(object sender, RoutedEventArgs e)
     {
-        if (await ConfirmAsync("ThemeConsentTitle", Strings.Get("ThemeConsentMessage"), "ThemeStart.Content"))
-            await ViewModel.StartSessionAsync(consent: true);
+        var choice = await ShowConfirmationAsync("ThemeConsentTitle", Strings.Get("ThemeConsentMessage"),
+            "ThemeUseCurrentProfile", secondary: "ThemeUseWallpaperProfile");
+        if (choice != ContentDialogResult.None)
+            await ViewModel.StartSessionAsync(consent: true, useWallpaperProfile: choice == ContentDialogResult.Secondary);
     }
 
     private async void OnApply(object sender, RoutedEventArgs e) => await ViewModel.ApplyAsync();
@@ -202,11 +204,15 @@ public sealed partial class AppearancePage : Page
         "CommunityConfirmTitle", string.Format(System.Globalization.CultureInfo.CurrentCulture,
             Strings.Get("CommunityConfirmMessage"), entry.Name, entry.VersionId), "CommunityImport.Content");
 
-    private async Task<bool> ConfirmAsync(string title, string content, string primary, XamlRoot? owner = null)
+    private async Task<bool> ConfirmAsync(string title, string content, string primary, XamlRoot? owner = null) =>
+        await ShowConfirmationAsync(title, content, primary, owner) == ContentDialogResult.Primary;
+
+    private async Task<ContentDialogResult> ShowConfirmationAsync(string title, string content, string primary,
+        XamlRoot? owner = null, string? secondary = null)
     {
         var root = owner ?? XamlRoot;
         if (root is null || _dialogOpen || _pickerOpen || ViewModel.IsBusy)
-            return false;
+            return ContentDialogResult.None;
 
         var dialog = new ContentDialog
         {
@@ -214,13 +220,14 @@ public sealed partial class AppearancePage : Page
             Title = Strings.Get(title),
             Content = new TextBlock { Text = content, TextWrapping = TextWrapping.Wrap },
             PrimaryButtonText = Strings.Get(primary),
+            SecondaryButtonText = secondary is null ? "" : Strings.Get(secondary),
             CloseButtonText = Strings.Get("ThemeCancel"),
             DefaultButton = ContentDialogButton.Close
         };
         _dialogOpen = true;
         try
         {
-            return await dialog.ShowAsync() == ContentDialogResult.Primary;
+            return await dialog.ShowAsync();
         }
         finally
         {

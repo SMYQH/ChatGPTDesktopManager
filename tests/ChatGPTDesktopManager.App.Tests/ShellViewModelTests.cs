@@ -10,13 +10,15 @@ public sealed class ShellViewModelTests
     {
         var navigation = new RecordingNavigation();
         var viewModel = new ShellViewModel(navigation);
-        Assert.Equal(ShellSection.Updates, viewModel.CurrentSection);
-
-        viewModel.NavigateCommand.Execute(ShellSection.Install);
-        viewModel.NavigateCommand.Execute(ShellSection.Install);
-
         Assert.Equal(ShellSection.Install, viewModel.CurrentSection);
-        Assert.Equal([ShellSection.Install], navigation.Visits);
+        Assert.Equal([ShellSection.Install, ShellSection.Appearance, ShellSection.Settings, ShellSection.Diagnostics],
+            viewModel.Sections);
+
+        viewModel.NavigateCommand.Execute(ShellSection.Appearance);
+        viewModel.NavigateCommand.Execute(ShellSection.Appearance);
+
+        Assert.Equal(ShellSection.Appearance, viewModel.CurrentSection);
+        Assert.Equal([ShellSection.Appearance], navigation.Visits);
     }
 
     private sealed class RecordingNavigation : IAppNavigationService

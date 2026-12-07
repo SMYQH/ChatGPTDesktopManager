@@ -77,12 +77,43 @@ public sealed class InstallViewModelTests
         await model.CheckCommand.ExecuteAsync(null);
         await model.UninstallAsync(removeData: true, confirmed: false);
 
-        Assert.Equal(["check-failed", "check-completed", "remove-cancelled"], log.Entries.Select(entry => entry.EventName));
+        Assert.Equal(["check-started", "check-source-unavailable", "check-started", "check-completed",
+            "remove-started", "remove-cancelled"], log.Entries.Select(entry => entry.EventName));
         Assert.All(log.Entries, entry =>
         {
             Assert.Equal("install", entry.Feature);
             Assert.Null(entry.SafeSummary);
         });
+    }
+
+    [Theory]
+    [InlineData(PackageOperationStatus.Completed, "PackageReinstalled", "reinstall-completed", true)]
+    [InlineData(PackageOperationStatus.Busy, "PackageBusy", "reinstall-busy", true)]
+    [InlineData(PackageOperationStatus.NotInstalled, "PackageNotInstalled", "reinstall-not-installed", false)]
+    public async Task Reinstall_uses_local_registration_without_download_or_removal(PackageOperationStatus status,
+        string statusKey, string outcome, bool installed)
+    {
+        var packages = new PackageWorkflow(false);
+        var log = new RecordingLog();
+        var acquired = 0;
+        var model = new InstallViewModel(_ => throw new InvalidOperationException("Reinstall must not access downloads."),
+            () =>
+            {
+                acquired++;
+                return new MemoryStream();
+            }, new UninstallChatGpt(packages), diagnostics: log,
+            readInstalledVersion: _ => Task.FromResult<Version?>(new Version(26, 12, 4, 0)),
+            reinstall: _ => Task.FromResult(status));
+
+        Assert.False(model.ReinstallCommand.CanExecute(null));
+        await model.LoadInitialInstallationAsync();
+        Assert.True(model.ReinstallCommand.CanExecute(null));
+        await model.ReinstallCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, acquired);
+        Assert.Equal(statusKey, model.StatusKey);
+        Assert.Equal(installed, model.IsInstalled);
+        Assert.Equal(["reinstall-started", outcome], log.Entries.Select(entry => entry.EventName));
     }
 
     [Theory]
