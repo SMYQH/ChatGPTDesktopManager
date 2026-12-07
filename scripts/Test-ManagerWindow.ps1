@@ -811,22 +811,18 @@ try {
         if ($scheduleMode.Current.IsEnabled) { throw 'Scheduled updates are enabled in the portable app.' }
     }
 
-    $step = 5
-    foreach ($page in 'Install', 'Appearance', 'Settings', 'Diagnostics') {
+    foreach ($action in 'PackageUninstall.Content', 'PackageReinstall.Content') {
+        $button = $window.FindFirst($scope, (New-LocalizedNameCondition $action))
+        $offersAction = $null -ne $button -and !$button.Current.IsOffscreen
+        if ($offersAction -ne [bool]$installedChatGptVersion) {
+            throw "Install and updates must expose $action only when ChatGPT is registered."
+        }
+    }
+
+    $step = 6
+    foreach ($page in 'Appearance', 'Settings', 'Diagnostics') {
         Select-ManagerSection $page
         Save-WindowScreenshot ('{0:00}-{1}' -f $step, $page.ToLowerInvariant())
-        if ($page -eq 'Install') {
-            $removal = $window.FindFirst($scope, (New-LocalizedNameCondition 'PackageUninstall.Content'))
-            $offersRemoval = $null -ne $removal -and !$removal.Current.IsOffscreen
-            if ($offersRemoval -ne [bool]$installedChatGptVersion) {
-                throw 'Install must expose removal only when ChatGPT is registered.'
-            }
-            $reinstall = $window.FindFirst($scope, (New-LocalizedNameCondition 'PackageReinstall.Content'))
-            $offersReinstall = $null -ne $reinstall -and !$reinstall.Current.IsOffscreen
-            if ($offersReinstall -ne [bool]$installedChatGptVersion) {
-                throw 'Install must expose reinstall only when ChatGPT is registered.'
-            }
-        }
         $step++
     }
     if ($ScreenshotDirectory) {
