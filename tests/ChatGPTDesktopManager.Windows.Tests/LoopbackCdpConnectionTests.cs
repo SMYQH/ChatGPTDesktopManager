@@ -25,8 +25,11 @@ public sealed class LoopbackCdpConnectionTests
         Assert.True(await connection.SetStyleAsync(static writer => writer.WriteStringValue("body { color: #123; }"),
             wallpaperBytes: 1, Token));
 
-        var surface = Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "DOM.querySelector");
-        Assert.Equal(LoopbackCdpConnection.MainSurfaceSelector, surface.GetProperty("params").GetProperty("selector").GetString());
+        var surface = Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "Runtime.evaluate")
+            .GetProperty("params");
+        Assert.Equal(WallpaperStyle.SurfaceReadyExpression, surface.GetProperty("expression").GetString());
+        Assert.Equal(7, surface.GetProperty("contextId").GetInt32());
+        Assert.False(surface.GetProperty("allowUnsafeEvalBlockedByCSP").GetBoolean());
         var style = Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
         Assert.Equal("body { color: #123; }", style.GetProperty("params").GetProperty("text").GetString());
     }
@@ -53,7 +56,7 @@ public sealed class LoopbackCdpConnectionTests
         Assert.True(theme.WallpaperBytes.Length > 3 * 1024);
         Assert.Contains('+', base64);
 
-        Assert.True(await connection.SetStyleAsync(writer => WindowsChatGptRendererSession.WriteCss(theme, writer, Token),
+        Assert.True(await connection.SetStyleAsync(writer => WallpaperStyle.WriteCss(theme, writer, Token),
             theme.WallpaperBytes.Length, Token));
         Assert.True(await connection.SetStyleAsync(writeStyle: null, wallpaperBytes: 0, Token));
 
@@ -144,12 +147,27 @@ public sealed class LoopbackCdpConnectionTests
 
         var applied = await connection.SetStyleAsync(writer =>
         {
-            Assert.Equal(2, renderer.Requests.Count(request => request.GetProperty("method").GetString() == "DOM.querySelector"));
+            Assert.Equal(2, renderer.Requests.Count(request => request.GetProperty("method").GetString() == "Runtime.evaluate"));
             writer.WriteStringValue("body { color: #123; }");
         }, wallpaperBytes: 1, Token);
 
         Assert.True(applied);
         Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
+    }
+
+    [Fact]
+    public async Task ReportsTheRendererVerificationAfterAnAcknowledgedWrite()
+    {
+        await using var renderer = new Renderer { WallpaperStatus = "background-covered" };
+        using var connection = await renderer.ConnectAsync(Token);
+
+        Assert.True(await connection.SetStyleAsync(static writer => writer.WriteStringValue("test"), wallpaperBytes: 1, Token));
+        Assert.Equal(WallpaperRenderStatus.BackgroundCovered, await connection.VerifyWallpaperAsync(Token));
+
+        Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "Page.createIsolatedWorld");
+        var probe = renderer.Requests.Last().GetProperty("params");
+        Assert.Equal(WallpaperStyle.VerifyExpression, probe.GetProperty("expression").GetString());
+        Assert.True(probe.GetProperty("awaitPromise").GetBoolean());
     }
 
     [Fact]
@@ -201,6 +219,7 @@ public sealed class LoopbackCdpConnectionTests
         await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
 
         Assert.False(connection.IsOpen);
+        Assert.Equal(newDocument ? "connection-document-changed" : "connection-socket-closed", connection.FailureActivity);
         await Assert.ThrowsAsync<InvalidDataException>(() => connection.SetStyleAsync(static writer => writer.WriteStringValue("test"),
             wallpaperBytes: 0, Token));
     }
@@ -267,6 +286,7 @@ public sealed class LoopbackCdpConnectionTests
         public bool DisplaceStyleReply { get; init; }
         public bool DropStyleReply { get; init; }
         public int SurfaceAppearsOnQuery { get; init; } = 1;
+        public string WallpaperStatus { get; init; } = "verified";
         public TaskCompletionSource SuppressedStyle { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Renderer(params string[] startupResponses) : this([], startupResponses) { }
@@ -375,8 +395,10 @@ public sealed class LoopbackCdpConnectionTests
                     var response = method switch
                     {
                         "Page.getFrameTree" => """{"frameTree":{"frame":{"url":"app://-/index.html","id":"main","loaderId":"original"}}}""",
-                        "DOM.getDocument" => """{"root":{"nodeId":12}}""",
-                        "DOM.querySelector" => ++surfaceQueries >= SurfaceAppearsOnQuery ? """{"nodeId":18}""" : """{"nodeId":0}""",
+                        "Page.createIsolatedWorld" => """{"executionContextId":7}""",
+                        "Runtime.evaluate" when request.GetProperty("params").GetProperty("awaitPromise").GetBoolean() =>
+                            JsonSerializer.Serialize(new { result = new { value = WallpaperStatus } }),
+                        "Runtime.evaluate" => JsonSerializer.Serialize(new { result = new { value = ++surfaceQueries >= SurfaceAppearsOnQuery } }),
                         "CSS.createStyleSheet" => """{"styleSheetId":"style"}""",
                         _ => "{}"
                     };

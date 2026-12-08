@@ -9,24 +9,27 @@ using System.Text.Json;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
 
+internal enum WallpaperRenderStatus { Verified, SurfaceMissing, BackgroundMissing, BackgroundCovered, ImageUnavailable }
+
 internal sealed class LoopbackCdpConnection : IDisposable
 {
     private const int MaximumReplyBytes = 128 * 1024;
     private const string BundledOrigin = "app://-";
     private const string BundledRenderer = BundledOrigin + "/index.html";
-    internal const string MainSurfaceSelector = """:is([data-app-shell-main-surface], main.main-surface, main[class*="MainContentSurface"])""";
 
     private readonly ClientWebSocket _socket;
     private readonly HttpMessageInvoker _transport;
     private readonly Func<bool> _ownerMatches;
     private DocumentFrame? _frame;
     private string? _styleSheet;
+    private int? _wallpaperContextId;
     private PendingCommand? _pending;
-    private Exception? _failure;
+    private ConnectionFailure? _failure;
     private int _id;
     private int _disposed;
 
     private sealed record DocumentFrame(string Id, string LoaderId);
+    private sealed record ConnectionFailure(Exception Error, string Activity);
     private sealed record PendingCommand(int Id)
     {
         public TaskCompletionSource<JsonElement> Reply { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -44,6 +47,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
 
     internal bool IsOpen => Volatile.Read(ref _disposed) == 0 && Volatile.Read(ref _failure) is null
         && _socket.State == WebSocketState.Open;
+    internal string? FailureActivity => Volatile.Read(ref _failure)?.Activity;
 
     public static async Task<LoopbackCdpConnection> ConnectAsync(int port, Func<bool> ownerMatches,
         CancellationToken cancellationToken)
@@ -197,13 +201,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
             return false;
 
         cancellationToken.ThrowIfCancellationRequested();
-        var frame = await ReadMainFrameAsync(cancellationToken).ConfigureAwait(false);
-        if (GetDocument(frame) != Volatile.Read(ref _frame) || !IsBundledOrigin(frame.GetProperty("url").GetString()))
-        {
-            var error = new InvalidDataException("The official renderer document changed.");
-            Fail(error);
-            throw error;
-        }
+        await VerifyDocumentAsync(cancellationToken).ConfigureAwait(false);
 
         if (Volatile.Read(ref _styleSheet) is not { } styleSheet)
         {
@@ -249,23 +247,69 @@ internal sealed class LoopbackCdpConnection : IDisposable
     private async Task<bool> WaitForMainSurfaceAsync(CancellationToken cancellationToken)
     {
         var elapsed = Stopwatch.StartNew();
-        while (!await HasMainSurfaceAsync(cancellationToken).ConfigureAwait(false))
+        while (true)
         {
+            var ready = await EvaluateWallpaperAsync(WallpaperStyle.SurfaceReadyExpression, false, cancellationToken)
+                .ConfigureAwait(false);
+            if (ready.GetBoolean())
+                return true;
             // The bundled document can still be showing its startup screen.
             if (elapsed.Elapsed >= TimeSpan.FromSeconds(8))
                 return false;
             await Task.Delay(250, cancellationToken).ConfigureAwait(false);
         }
-        return true;
     }
 
-    private async Task<bool> HasMainSurfaceAsync(CancellationToken cancellationToken)
+    internal async Task<WallpaperRenderStatus> VerifyWallpaperAsync(CancellationToken cancellationToken)
     {
-        var document = await SendAsync("DOM.getDocument", new { depth = 0 }, cancellationToken).ConfigureAwait(false);
-        var nodeId = document.GetProperty("root").GetProperty("nodeId").GetInt32();
-        var surface = await SendAsync("DOM.querySelector", new { nodeId, selector = MainSurfaceSelector }, cancellationToken)
+        await VerifyDocumentAsync(cancellationToken).ConfigureAwait(false);
+        var value = await EvaluateWallpaperAsync(WallpaperStyle.VerifyExpression, true, cancellationToken)
             .ConfigureAwait(false);
-        return surface.GetProperty("nodeId").GetInt32() > 0;
+        return value.GetString() switch
+        {
+            "verified" => WallpaperRenderStatus.Verified,
+            "surface-missing" => WallpaperRenderStatus.SurfaceMissing,
+            "background-missing" => WallpaperRenderStatus.BackgroundMissing,
+            "background-covered" => WallpaperRenderStatus.BackgroundCovered,
+            "image-unavailable" => WallpaperRenderStatus.ImageUnavailable,
+            _ => throw new InvalidDataException("The wallpaper verification result was invalid.")
+        };
+    }
+
+    private async Task<JsonElement> EvaluateWallpaperAsync(string expression, bool awaitPromise, CancellationToken cancellationToken)
+    {
+        if (_wallpaperContextId is null)
+        {
+            await VerifyDocumentAsync(cancellationToken).ConfigureAwait(false);
+            var world = await SendAsync("Page.createIsolatedWorld", new { frameId = _frame!.Id, worldName = "desktop-manager-wallpaper" },
+                cancellationToken).ConfigureAwait(false);
+            _wallpaperContextId = world.GetProperty("executionContextId").GetInt32();
+        }
+
+        // The fixed probes return only a boolean or render status from the verified document.
+        var result = await SendAsync("Runtime.evaluate", new
+        {
+            expression,
+            contextId = _wallpaperContextId.Value,
+            awaitPromise,
+            returnByValue = true,
+            allowUnsafeEvalBlockedByCSP = false,
+            silent = true
+        }, cancellationToken).ConfigureAwait(false);
+        if (result.TryGetProperty("exceptionDetails", out _))
+            throw new InvalidDataException("The wallpaper verification probe failed.");
+        return result.GetProperty("result").GetProperty("value");
+    }
+
+    private async Task VerifyDocumentAsync(CancellationToken cancellationToken)
+    {
+        var frame = await ReadMainFrameAsync(cancellationToken).ConfigureAwait(false);
+        if (GetDocument(frame) == Volatile.Read(ref _frame) && IsBundledOrigin(frame.GetProperty("url").GetString()))
+            return;
+
+        var error = new InvalidDataException("The official renderer document changed.");
+        Fail(error, "connection-document-changed");
+        throw error;
     }
 
     private async Task<JsonElement> ReadMainFrameAsync(CancellationToken cancellationToken)
@@ -287,7 +331,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
     private async Task<JsonElement> SendRequestAsync(Func<int, ReadOnlyMemory<byte>> buildRequest, CancellationToken cancellationToken)
     {
         if (!IsOpen)
-            throw new InvalidDataException("The renderer connection closed.", _failure);
+            throw new InvalidDataException("The renderer connection closed.", Volatile.Read(ref _failure)?.Error);
 
         var command = new PendingCommand(Interlocked.Increment(ref _id));
         if (Interlocked.CompareExchange(ref _pending, command, null) is not null)
@@ -300,7 +344,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
             var message = buildRequest(command.Id);
             RequireOwner(_ownerMatches);
             if (!IsOpen)
-                throw new InvalidDataException("The renderer connection closed.", _failure);
+                throw new InvalidDataException("The renderer connection closed.", Volatile.Read(ref _failure)?.Error);
             cancellationToken.ThrowIfCancellationRequested();
             // After a send begins, cancellation can leave the renderer's result unknown.
             sendStarted = true;
@@ -312,7 +356,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
         catch (Exception error) when (error is WebSocketException or IOException
             || (sendStarted && error is OperationCanceledException))
         {
-            Fail(error);
+            Fail(error, error is OperationCanceledException ? "connection-command-cancelled" : "connection-transport-failed");
             throw;
         }
         finally
@@ -334,8 +378,18 @@ internal sealed class LoopbackCdpConnection : IDisposable
                 do
                 {
                     part = await _socket.ReceiveAsync(buffer.AsMemory(), CancellationToken.None).ConfigureAwait(false);
-                    if (part.MessageType != WebSocketMessageType.Text || data.WrittenCount + part.Count > MaximumReplyBytes)
-                        throw new InvalidDataException("The renderer closed or sent an invalid response.");
+                    if (part.MessageType == WebSocketMessageType.Close)
+                    {
+                        Fail(new InvalidDataException("The renderer closed the connection."), "connection-socket-closed");
+                        return;
+                    }
+                    if (data.WrittenCount + part.Count > MaximumReplyBytes)
+                    {
+                        Fail(new InvalidDataException("The renderer message exceeded the size limit."), "connection-message-too-large");
+                        return;
+                    }
+                    if (part.MessageType != WebSocketMessageType.Text)
+                        throw new InvalidDataException("The renderer sent an invalid response.");
 
                     data.Write(buffer.AsSpan(0, part.Count));
                 }
@@ -348,7 +402,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
         catch (Exception error) when (error is IOException or InvalidDataException or WebSocketException or JsonException
             or InvalidOperationException or KeyNotFoundException or OperationCanceledException or FormatException)
         {
-            Fail(error);
+            Fail(error, error is IOException or WebSocketException ? "connection-transport-failed" : "connection-protocol-error");
         }
     }
 
@@ -370,7 +424,10 @@ internal sealed class LoopbackCdpConnection : IDisposable
         var method = message.GetProperty("method").GetString();
         var current = Volatile.Read(ref _frame);
         if (method is "Inspector.detached" or "Inspector.targetCrashed")
-            throw new InvalidDataException("The renderer target ended.");
+        {
+            Fail(new InvalidDataException("The renderer target ended."), "connection-target-ended");
+            return;
+        }
 
         if (current is null)
             return;
@@ -380,16 +437,16 @@ internal sealed class LoopbackCdpConnection : IDisposable
             var frame = message.GetProperty("params").GetProperty("frame");
             if (!frame.TryGetProperty("parentId", out _) && (GetDocument(frame) != current
                 || !IsBundledOrigin(frame.GetProperty("url").GetString())))
-                throw new InvalidDataException("The renderer opened a different document.");
+                Fail(new InvalidDataException("The renderer opened a different document."), "connection-document-changed");
         }
         else if (method == "Page.frameDetached" && message.GetProperty("params").GetProperty("frameId").GetString() == current.Id)
         {
-            throw new InvalidDataException("The renderer document detached.");
+            Fail(new InvalidDataException("The renderer document detached."), "connection-document-changed");
         }
         else if (method == "CSS.styleSheetRemoved" && Volatile.Read(ref _styleSheet) is { } ownedSheet
             && message.GetProperty("params").GetProperty("styleSheetId").GetString() == ownedSheet)
         {
-            throw new InvalidDataException("The renderer removed the theme stylesheet.");
+            Fail(new InvalidDataException("The renderer removed the theme stylesheet."), "connection-stylesheet-removed");
         }
     }
 
@@ -399,9 +456,10 @@ internal sealed class LoopbackCdpConnection : IDisposable
             throw new IOException("The renderer listener ownership changed.");
     }
 
-    private void Fail(Exception error)
+    private void Fail(Exception error, string activity)
     {
-        if (Volatile.Read(ref _disposed) != 0 || Interlocked.CompareExchange(ref _failure, error, null) is not null)
+        var failure = new ConnectionFailure(error, activity);
+        if (Volatile.Read(ref _disposed) != 0 || Interlocked.CompareExchange(ref _failure, failure, null) is not null)
             return;
 
         _socket.Abort();

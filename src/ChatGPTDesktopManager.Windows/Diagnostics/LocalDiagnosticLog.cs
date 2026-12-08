@@ -201,7 +201,13 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 or "start-started" or "apply-started" or "resume-started" or "pause-started" or "restore-started"
                 or "launch-current-profile" or "launch-wallpaper-profile" or "launch-package-fallback"
                 or "launch-process-verified" or "launch-listener-verified" or "connection-lost"
+                or "connection-socket-closed" or "connection-document-changed" or "connection-target-ended"
+                or "connection-stylesheet-removed" or "connection-transport-failed" or "connection-protocol-error"
+                or "connection-message-too-large" or "connection-command-cancelled"
                 or "stylesheet-wallpaper" or "stylesheet-acknowledged" or "stylesheet-surface-missing"
+                or "wallpaper-verified" or "wallpaper-surface-lost" or "wallpaper-background-missing"
+                or "wallpaper-background-covered" or "wallpaper-image-unavailable" or "wallpaper-probe-failed"
+                or "wallpaper-probe-timeout"
                 or "stylesheet-timeout" or "stylesheet-rejected" or "library-read" or "library-read-failed"
                 or "theme-import-started" or "theme-import-completed" or "theme-import-failed" or "theme-import-cancelled"
                 or "wallpaper-import-started" or "wallpaper-import-completed" or "wallpaper-import-failed" or "wallpaper-import-cancelled",

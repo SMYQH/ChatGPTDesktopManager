@@ -8,15 +8,51 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Verify Windows delivery
+  build:
     if: ${{ !github.event.deleted }}
-    uses: ./.github/workflows/ci.yml
-    with:
-      build_delivery: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x64
+            runner: windows-2025
+          - architecture: ARM64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+          architecture: ${{ matrix.architecture }}
+      - name: Build the native app
+        shell: pwsh
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: ./scripts/Build-WindowsDelivery.ps1 -Architecture $env:ARCHITECTURE -OutputDirectory artifacts/native-app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-native-payload-${{ matrix.architecture }}
+          path: artifacts/native-app
+          if-no-files-found: error
+          compression-level: 1
+          include-hidden-files: true
+          overwrite: true
+
+  delivery:
+    needs: build
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/package-windows
 
   publish:
-    needs: verify
+    needs: delivery
     runs-on: windows-2025
     permissions:
       contents: write
@@ -51,7 +87,7 @@ jobs:
 
           在 x64 或 ARM64 Windows 上运行未签名的 **Setup.exe**。用 **SHA256SUMS.txt** 核对下载内容。配套的源码 ZIP 包含 AGPL-3.0 许可证和构建说明。
 
-          便携测试包 **protable.zip** 和安装版界面截图随本次工作流提供。 [发布工作流产物](https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID)
+          便携测试包 **protable.zip** 可从本次工作流下载。 [发布工作流产物](https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID)
 
           在 ChatGPT 应用内使用壁纸，需要兼容的渲染器，并须明确同意启用本机调试端口。 [发布与验收指南](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/docs/RELEASING.md)
           "@

@@ -199,26 +199,45 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             await _diagnostics.RecordAsync("appearance", "stylesheet-wallpaper",
                 new(DiagnosticUnit.Bytes, wallpaperBytes)).ConfigureAwait(false);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(wallpaperBytes > 0 ? 12 : 5));
+        timeout.CancelAfter(TimeSpan.FromSeconds(wallpaperBytes > 0 ? 25 : 5));
+        var stylesheetWritten = false;
         try
         {
             Action<Utf8JsonWriter>? writeStyle = theme is not null && (wallpaperBytes > 0 || theme.Manifest.Css.Length > 0)
-                ? writer => WriteCss(theme, writer, timeout.Token) : null;
-            var applied = await Task.Run(() => connection.SetStyleAsync(writeStyle, wallpaperBytes, timeout.Token),
+                ? writer => WallpaperStyle.WriteCss(theme, writer, timeout.Token) : null;
+            stylesheetWritten = await Task.Run(() => connection.SetStyleAsync(writeStyle, wallpaperBytes, timeout.Token),
                 timeout.Token).ConfigureAwait(false);
-            await _diagnostics.RecordElapsedAsync("appearance", applied ? "stylesheet-acknowledged" : "stylesheet-surface-missing",
+            await _diagnostics.RecordElapsedAsync("appearance", stylesheetWritten ? "stylesheet-acknowledged" : "stylesheet-surface-missing",
                 elapsed).ConfigureAwait(false);
-            return applied ? ThemeChangeResult.Completed : ThemeChangeResult.WallpaperSurfaceUnavailable;
+            if (!stylesheetWritten)
+                return ThemeChangeResult.WallpaperSurfaceUnavailable;
+            if (wallpaperBytes == 0)
+                return ThemeChangeResult.Completed;
+
+            var verification = await connection.VerifyWallpaperAsync(timeout.Token).ConfigureAwait(false);
+            var activity = verification switch
+            {
+                WallpaperRenderStatus.Verified => "wallpaper-verified",
+                WallpaperRenderStatus.SurfaceMissing => "wallpaper-surface-lost",
+                WallpaperRenderStatus.BackgroundMissing => "wallpaper-background-missing",
+                WallpaperRenderStatus.BackgroundCovered => "wallpaper-background-covered",
+                WallpaperRenderStatus.ImageUnavailable => "wallpaper-image-unavailable",
+                _ => throw new InvalidOperationException("Unknown wallpaper verification result.")
+            };
+            await _diagnostics.RecordElapsedAsync("appearance", activity, elapsed).ConfigureAwait(false);
+            return verification == WallpaperRenderStatus.Verified ? ThemeChangeResult.Completed : ThemeChangeResult.Failed;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Dispose();
-            await _diagnostics.RecordElapsedAsync("appearance", "stylesheet-timeout", elapsed).ConfigureAwait(false);
+            await _diagnostics.RecordElapsedAsync("appearance", stylesheetWritten ? "wallpaper-probe-timeout" : "stylesheet-timeout",
+                elapsed).ConfigureAwait(false);
             return ThemeChangeResult.Failed;
         }
         catch (Exception error) when (IsRendererError(error))
         {
-            await _diagnostics.RecordElapsedAsync("appearance", "stylesheet-rejected", elapsed).ConfigureAwait(false);
+            await _diagnostics.RecordElapsedAsync("appearance", stylesheetWritten ? "wallpaper-probe-failed" : "stylesheet-rejected",
+                elapsed).ConfigureAwait(false);
             return ThemeChangeResult.Failed;
         }
     }
@@ -280,59 +299,6 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         _restartRequired = false;
     }
 
-    internal static void WriteCss(ValidatedTheme theme, Utf8JsonWriter writer, CancellationToken cancellationToken)
-    {
-        theme.Manifest.Validate();
-        var wallpaper = theme.Manifest.Wallpaper;
-        if (wallpaper is null || theme.WallpaperBytes.IsEmpty)
-        {
-            writer.WriteStringValue(theme.Manifest.Css);
-            return;
-        }
-
-        var mime = wallpaper.EndsWith(".png", StringComparison.Ordinal) ? "image/png" : "image/jpeg";
-        var prefix = $$"""
-            {{theme.Manifest.Css}}
-            {{LoopbackCdpConnection.MainSurfaceSelector}} {
-                --desktop-manager-wallpaper-tint: color-mix(in srgb, var(--color-token-main-surface-primary, Canvas) 78%, transparent);
-                background-image: linear-gradient(var(--desktop-manager-wallpaper-tint), var(--desktop-manager-wallpaper-tint)),
-                    url("data:{{mime}};base64,
-            """;
-        const string suffix = $$"""
-            ") !important;
-                background-position: center !important;
-                background-repeat: no-repeat !important;
-                background-size: cover !important;
-            }
-            /* Route wrappers and token-painted panes sit above the shell background. */
-            {{LoopbackCdpConnection.MainSurfaceSelector}}
-                :is([data-app-shell-page-surface], [role="main"], .thread-scroll-container,
-                    :is(div, section, aside).bg-token-main-surface-primary):not([data-app-shell-active-page=false], [data-app-shell-active-page=false] *) {
-                background: transparent !important;
-            }
-            {{LoopbackCdpConnection.MainSurfaceSelector}}
-                :is(.app-shell-main-content-top-fade, [class*="MainContentTopFade"], [data-app-shell-main-content-top-fade]):not(:has(*)) {
-                background: transparent !important;
-            }
-            """;
-
-        writer.WriteStringValueSegment(prefix.AsSpan(), isFinalSegment: false);
-        const int charactersPerBlock = 4 * 1024;
-        const int bytesPerBlock = charactersPerBlock / 4 * 3;
-        Span<char> encoded = stackalloc char[charactersPerBlock];
-        var remaining = theme.WallpaperBytes.Span;
-        while (!remaining.IsEmpty)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var length = Math.Min(remaining.Length, bytesPerBlock);
-            if (!Convert.TryToBase64Chars(remaining[..length], encoded, out var written))
-                throw new InvalidOperationException("Unable to encode the wallpaper.");
-            writer.WriteStringValueSegment(encoded[..written], isFinalSegment: false);
-            remaining = remaining[length..];
-        }
-        writer.WriteStringValueSegment(suffix.AsSpan(), isFinalSegment: true);
-    }
-
     private static string? FindOfficialExecutable(bool requireStoreSignature)
     {
         var package = WindowsChatGptPackageInstaller.FindInstalled(new PackageManager());
@@ -354,6 +320,8 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
 
         connection.ConnectionLost -= OnConnectionLost;
         connection.Dispose();
+        if (connection.FailureActivity is { } activity)
+            _ = _diagnostics.RecordAsync("appearance", activity);
         ConnectionLost?.Invoke(this, EventArgs.Empty);
     }
 

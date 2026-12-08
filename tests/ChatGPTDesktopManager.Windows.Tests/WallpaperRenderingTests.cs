@@ -27,16 +27,29 @@ public sealed class WallpaperRenderingTests
             display: grid;
             grid-template-rows: 48px 1fr;
           }
+          main[hidden] { display: none; }
           header { background: #25374a; color: white; padding: 12px 16px; }
           section { background-color: white; margin: 12px; border: 1px solid #c5ccd3; display: grid; }
+          [data-app-shell-main-content-layout], .messaging-embedded, .thread-pane {
+            background: white;
+            display: grid;
+          }
           [role="main"] { display: grid; grid-template-columns: 1fr 1fr; background: white; }
           .bg-token-main-surface-primary { background: linear-gradient(white, white); }
+          .composer { position: absolute; bottom: 20px; left: 45%; width: 10%; height: 30px; background: #dce8dc; }
         </style>
-        <style id="wallpaper"></style>
+        <main data-app-shell-main-surface data-app-shell-active-page="false" hidden></main>
         <main data-app-shell-main-surface>
           <header>Wallpaper render test</header>
           <section data-app-shell-page-surface>
-            <div role="main"><div></div><aside class="bg-token-main-surface-primary"></aside></div>
+            <div data-app-shell-main-content-layout="thread-edge-scroll">
+              <div class="messaging-root messaging-embedded">
+                <div class="thread-pane">
+                  <div role="main"><div></div><aside class="bg-token-main-surface-primary"></aside></div>
+                  <div class="composer"></div>
+                </div>
+              </div>
+            </div>
           </section>
         </main>
         </html>
@@ -121,7 +134,7 @@ public sealed class WallpaperRenderingTests
         var theme = await new SafeThemeArchiveImporter().ImportWallpaperAsync(png, "Test wallpaper", token);
         using var encoded = new MemoryStream();
         using (var writer = new Utf8JsonWriter(encoded))
-            WindowsChatGptRendererSession.WriteCss(theme, writer, token);
+            WallpaperStyle.WriteCss(theme, writer, token);
         encoded.Position = 0;
         return JsonSerializer.Deserialize<string>(encoded)
             ?? throw new InvalidDataException("The stylesheet was missing from the renderer payload.");
@@ -147,12 +160,45 @@ public sealed class WallpaperRenderingTests
             Assert.True(navigation.IsSuccess, $"Fixture navigation failed: {navigation.WebErrorStatus}");
 
             await CaptureAsync(browser, output, "01-before.png", Colors.White, Colors.White, token);
-            await browser.ExecuteScriptAsync("document.getElementById('wallpaper').textContent = " +
-                JsonSerializer.Serialize(css)).WaitAsync(token);
+            await browser.CallDevToolsProtocolMethodAsync("DOM.enable", "{}").WaitAsync(token);
+            await browser.CallDevToolsProtocolMethodAsync("CSS.enable", "{}").WaitAsync(token);
+            using var tree = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("Page.getFrameTree", "{}").WaitAsync(token));
+            var frameId = tree.RootElement.GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString();
+            using var world = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("Page.createIsolatedWorld",
+                JsonSerializer.Serialize(new { frameId, worldName = "wallpaper-test" })).WaitAsync(token));
+            var parameters = JsonSerializer.Serialize(new
+            {
+                contextId = world.RootElement.GetProperty("executionContextId").GetInt32(),
+                expression = WallpaperStyle.VerifyExpression,
+                awaitPromise = true,
+                returnByValue = true,
+                allowUnsafeEvalBlockedByCSP = false
+            });
+            async Task<string?> ReadWallpaperStatusAsync()
+            {
+                using var result = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("Runtime.evaluate", parameters)
+                    .WaitAsync(token));
+                Assert.False(result.RootElement.TryGetProperty("exceptionDetails", out _), result.RootElement.GetRawText());
+                return result.RootElement.GetProperty("result").GetProperty("value").GetString();
+            }
+
+            Assert.Equal("background-missing", await ReadWallpaperStatusAsync());
+            using var created = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("CSS.createStyleSheet",
+                JsonSerializer.Serialize(new { frameId })).WaitAsync(token));
+            var styleSheetId = created.RootElement.GetProperty("styleSheetId").GetString();
+            await browser.CallDevToolsProtocolMethodAsync("CSS.setStyleSheetText",
+                JsonSerializer.Serialize(new { styleSheetId, text = css })).WaitAsync(token);
+            Assert.Equal("verified", await ReadWallpaperStatusAsync());
             // A 78% white tint over the red and blue halves of the wallpaper.
             await CaptureAsync(browser, output, "02-applied.png",
                 Color.FromRgb(255, 199, 199), Color.FromRgb(199, 199, 255), token);
-            await browser.ExecuteScriptAsync("document.getElementById('wallpaper').textContent = ''").WaitAsync(token);
+            await browser.ExecuteScriptAsync("""
+                document.querySelector('.thread-pane').style.setProperty('background', 'white', 'important')
+                """).WaitAsync(token);
+            Assert.Equal("background-covered", await ReadWallpaperStatusAsync());
+            await browser.ExecuteScriptAsync("document.querySelector('.thread-pane').removeAttribute('style')").WaitAsync(token);
+            await browser.CallDevToolsProtocolMethodAsync("CSS.setStyleSheetText",
+                JsonSerializer.Serialize(new { styleSheetId, text = "" })).WaitAsync(token);
             await CaptureAsync(browser, output, "03-restored.png", Colors.White, Colors.White, token);
         }
         finally
@@ -179,12 +225,14 @@ public sealed class WallpaperRenderingTests
             var header = ReadPixel(screenshot, screenshot.PixelWidth / 2, screenshot.PixelHeight / 12);
             var left = ReadPixel(screenshot, screenshot.PixelWidth / 4, screenshot.PixelHeight * 3 / 4);
             var right = ReadPixel(screenshot, screenshot.PixelWidth * 3 / 4, screenshot.PixelHeight * 3 / 4);
+            var composer = ReadPixel(screenshot, screenshot.PixelWidth / 2, screenshot.PixelHeight * 9 / 10);
             var expectedPixels = Near(header, Color.FromRgb(0x25, 0x37, 0x4a))
-                && Near(left, expectedLeft) && Near(right, expectedRight);
+                && Near(left, expectedLeft) && Near(right, expectedRight)
+                && Near(composer, Color.FromRgb(0xdc, 0xe8, 0xdc));
             if (expectedPixels || elapsed.Elapsed >= TimeSpan.FromSeconds(4))
             {
                 await File.WriteAllBytesAsync(Path.Combine(output, name), png.ToArray(), token);
-                Assert.True(expectedPixels, $"Unexpected pixels in {name}: header {header}, left {left}, right {right}.");
+                Assert.True(expectedPixels, $"Unexpected pixels in {name}: header {header}, left {left}, right {right}, composer {composer}.");
                 return;
             }
 

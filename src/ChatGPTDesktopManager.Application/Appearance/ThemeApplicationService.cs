@@ -113,7 +113,8 @@ public sealed class ThemeApplicationService
 
             if (_renderer.PortStatus == CdpPortStatus.Open)
             {
-                using var rollback = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                // Restoring a wallpaper repeats the transfer and renderer verification.
+                using var rollback = new CancellationTokenSource(TimeSpan.FromSeconds(25));
                 try
                 {
                     var restored = await _renderer.SetThemeAsync(previousTheme, rollback.Token).ConfigureAwait(false);
