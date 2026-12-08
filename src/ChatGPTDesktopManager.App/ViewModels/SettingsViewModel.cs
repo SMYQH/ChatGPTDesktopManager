@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -47,28 +48,33 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
     public string? ManagerPackageSha256 { get => _managerPackageSha256; private set => SetProperty(ref _managerPackageSha256, value); }
     public bool IsBusy { get => _busy; private set => SetProperty(ref _busy, value); }
 
-    public Task LoadAsync() => RunAsync(async () =>
+    public Task LoadAsync() => RunAsync("settings", "cache-load", async () =>
     {
         var preferences = await UpdateSettings.Store.ReadAsync(CancellationToken.None);
         CacheDirectory = preferences.Downloads.CacheDirectory;
         Resume = preferences.Downloads.ResumeAfterRestart;
     }, () => CacheMessage = Strings.Get("SettingsCacheFailed"));
 
-    public Task ChooseCacheDirectoryAsync(Func<Task<string?>> chooseDirectory) => RunAsync(async () =>
+    public Task ChooseCacheDirectoryAsync(Func<Task<string?>> chooseDirectory)
     {
-        if (await chooseDirectory() is { } path)
+        var outcome = "cancelled";
+        return RunAsync("settings", "cache-browse", async () =>
         {
-            CacheDirectory = path;
-            CacheMessage = "";
-        }
-    }, () => CacheMessage = Strings.Get("SettingsBrowseCacheFailed"));
+            if (await chooseDirectory() is { } path)
+            {
+                CacheDirectory = path;
+                CacheMessage = "";
+                outcome = "completed";
+            }
+        }, () => CacheMessage = Strings.Get("SettingsBrowseCacheFailed"), () => outcome);
+    }
 
     public Task SaveAsync()
     {
         var draft = new DownloadPreferences(CacheDirectory, Resume);
         bool IsCurrent() => CacheDirectory == draft.CacheDirectory && Resume == draft.ResumeAfterRestart;
 
-        return RunAsync(async () =>
+        return RunAsync("settings", "cache-save", async () =>
         {
             var cache = new LocalDownloadCacheManager(UpdateSettings.Store);
             await cache.SavePreferencesAsync(draft, CancellationToken.None);
@@ -81,36 +87,50 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
         });
     }
 
-    public Task CheckManagerAsync() => RunAsync(async () =>
+    public Task CheckManagerAsync()
     {
-        Release = null;
-        ManagerPackageSha256 = null;
-        ManagerMessage = "";
-        var result = await manager.CheckAsync(CancellationToken.None);
-        if (result.Status == ManagerUpdateStatus.Available && result.Release is { } release)
+        var outcome = "unavailable";
+        return RunAsync("updates", "manager-check", async () =>
         {
-            ManagerMessage = string.Format(CultureInfo.CurrentCulture, Strings.Get("SettingsManagerAvailable"),
-                DisplayVersion(release.Version), release.PackageFileName);
-            Release = release.ReleasePage;
-            ManagerPackageSha256 = release.PackageSha256;
-        }
-        else
-            ManagerMessage = Strings.Get("SettingsManager" + result.Status);
-    }, () => ManagerMessage = Strings.Get("SettingsManagerFailed"), recordManagerCheck: true);
+            Release = null;
+            ManagerPackageSha256 = null;
+            ManagerMessage = "";
+            var result = await manager.CheckAsync(CancellationToken.None);
+            outcome = result.Status switch
+            {
+                ManagerUpdateStatus.Available => "available",
+                ManagerUpdateStatus.Current => "current",
+                _ => "unavailable"
+            };
+            if (result.Status == ManagerUpdateStatus.Available && result.Release is { } release)
+            {
+                ManagerMessage = string.Format(CultureInfo.CurrentCulture, Strings.Get("SettingsManagerAvailable"),
+                    DisplayVersion(release.Version), release.PackageFileName);
+                Release = release.ReleasePage;
+                ManagerPackageSha256 = release.PackageSha256;
+            }
+            else
+                ManagerMessage = Strings.Get("SettingsManager" + result.Status);
+        }, () => ManagerMessage = Strings.Get("SettingsManagerFailed"), () => outcome);
+    }
 
     private static string DisplayVersion(Version version) =>
         version.Revision == 0 ? version.ToString(3) : version.ToString();
 
-    private async Task RunAsync(Func<Task> operation, Action onFailure, bool recordManagerCheck = false)
+    private async Task RunAsync(string feature, string activity, Func<Task> operation, Action onFailure,
+        Func<string>? successOutcome = null)
     {
         if (IsBusy)
             return;
 
         IsBusy = true;
+        var elapsed = Stopwatch.StartNew();
         var outcome = "completed";
         try
         {
+            await diagnostics.RecordAsync(feature, activity + "-started");
             await operation();
+            outcome = successOutcome?.Invoke() ?? "completed";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
             or HttpRequestException or JsonException or COMException or OperationCanceledException
@@ -123,7 +143,6 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
         {
             IsBusy = false;
         }
-        if (recordManagerCheck)
-            await AppActivityLog.RecordAsync(diagnostics, "updates", "manager-check-" + outcome);
+        await diagnostics.RecordElapsedAsync(feature, activity + "-" + outcome, elapsed);
     }
 }

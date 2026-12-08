@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Application.Updates;
 using ChatGPTDesktopManager.Core.Packages;
@@ -16,12 +18,17 @@ internal static class ScheduledChatGptUpdate
             return 1;
 
         string? activity = null;
+        var elapsed = Stopwatch.StartNew();
         try
         {
+            await AppActivityLog.RecordAsync("updates", "scheduled-started").ConfigureAwait(false);
             using var operation = UpdateSettings.Store.AcquirePackageOperation();
             var preferences = await UpdateSettings.Store.ReadAsync(cancellationToken).ConfigureAwait(false);
             if (preferences.ChatGptMode == ChatGptUpdateMode.Manual)
+            {
+                activity = "scheduled-manual";
                 return 0;
+            }
 
             activity = "scheduled-failed";
             var coordinator = new WindowsPackageServices(diagnostics: AppActivityLog.Log).CreateCoordinator(preferences.Downloads.CacheDirectory,
@@ -47,7 +54,7 @@ internal static class ScheduledChatGptUpdate
                 || !(await ChatGptProcesses.ReadAsync(cancellationToken).ConfigureAwait(false)).HasExited)
             {
                 activity = "scheduled-deferred";
-                return Show("ScheduledUpdateAvailable");
+                return await ShowAsync("ScheduledUpdateAvailable").ConfigureAwait(false);
             }
 
             var result = await coordinator.UpdateInstalledAsync(release, NoProgress.Instance, cancellationToken,
@@ -70,7 +77,12 @@ internal static class ScheduledChatGptUpdate
                 PackageOperationStatus.InsufficientSpace => "scheduled-insufficient-space",
                 _ => "scheduled-failed"
             };
-            return Show(installed ? "ScheduledUpdateInstalled" : "ScheduledUpdateAvailable");
+            return await ShowAsync(installed ? "ScheduledUpdateInstalled" : "ScheduledUpdateAvailable").ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            activity = "scheduled-cancelled";
+            return 1;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or HttpRequestException or COMException
             or UnauthorizedAccessException or OperationCanceledException)
@@ -81,24 +93,34 @@ internal static class ScheduledChatGptUpdate
         finally
         {
             if (activity is not null)
-                await AppActivityLog.RecordAsync("updates", activity).ConfigureAwait(false);
+                await AppActivityLog.Log.RecordElapsedAsync("updates", activity, elapsed).ConfigureAwait(false);
         }
     }
 
-    private static int Show(string key)
+    private static async Task<int> ShowAsync(string key)
     {
         var toast = new AppNotificationBuilder().AddText(Strings.Get("AppTitle")).AddText(Strings.Get(key)).BuildNotification();
         var notifications = AppNotificationManager.Default;
-        notifications.Register();
         try
         {
-            notifications.Show(toast);
-            return toast.Id == 0 ? 1 : 0;
+            notifications.Register();
+            try
+            {
+                notifications.Show(toast);
+                if (toast.Id != 0)
+                    return 0;
+            }
+            finally
+            {
+                notifications.Unregister();
+            }
         }
-        finally
+        catch (Exception error) when (error is COMException or UnauthorizedAccessException)
         {
-            notifications.Unregister();
+            // Report notification failure separately from the deployment outcome.
         }
+        await AppActivityLog.RecordAsync("updates", "notification-delivery-failed").ConfigureAwait(false);
+        return 1;
     }
 
     private sealed class NoProgress : IProgress<DownloadProgress>

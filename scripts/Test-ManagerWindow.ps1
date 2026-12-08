@@ -381,7 +381,7 @@ function Wait-UpdatePolicySwitch([System.Windows.Automation.ToggleState] $State)
 }
 
 function Test-PolicyActionLayout([string] $Step) {
-    $keys = 'PolicyRefresh.Content', 'PolicyManagedPresent.Content', 'PolicyManagedAbsent.Content'
+    $keys = 'PolicyRefresh.Content'
     Assert-ActionLayout $keys
 
     Set-CaptureWindowSize 370
@@ -394,7 +394,7 @@ function Test-PolicyActionLayout([string] $Step) {
             $pattern.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 100)
             Save-WindowScreenshot "$Step-narrow-policy-actions"
         }
-        Assert-ActionLayout $keys -ExpectWrap
+        Assert-ActionLayout $keys
     }
     finally { Set-CaptureWindowSize 1440 }
 }
@@ -610,7 +610,7 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
         if (!$hint.Current.IsOffscreen) { throw 'The install hint remained visible after ChatGPT was installed.' }
     }
     Confirm-WallpaperDebuggerConsent '15-debugger-consent'
-    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeStarted) 'a verified ChatGPT renderer' 20
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeWallpaperSurfaceUnavailable) 'the initial wallpaper result on the sign-in screen' 30
     Save-WindowScreenshot '16-debugger-ready'
     $null = Wait-WindowElement $window $warning 'the debugger warning'
     Save-ChatGptScreenshot '16-chatgpt-startup'
@@ -636,17 +636,7 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     $debugPort = [regex]::Match($debugCommand, '--remote-debugging-port=(\d+)').Groups[1].Value
     if (!$debugPort) { throw 'The ChatGPT browser has no debug port in its launch arguments.' }
 
-    # The sign-in screen has no supported wallpaper surface. Exercise this boundary without signing in.
-    Invoke-LocalizedButton 'ThemeApply.Content'
-    try {
-        $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeWallpaperSurfaceUnavailable) 'wallpaper guidance on the sign-in screen' 20
-    }
-    catch {
-        Save-WindowScreenshot '18-unexpected-theme-result'
-        Save-ChatGptScreenshot '18-unexpected-chatgpt-result'
-        throw
-    }
-    Save-WindowScreenshot '18-wallpaper-unavailable'
+    # The automatic apply reached the sign-in screen without changing its appearance.
     Save-ChatGptScreenshot '18-chatgpt-sign-in-unchanged' -WaitForStableFrame
 
     $archive = Join-Path $app.DirectoryName 'test-data/Themes/wallpaper-smoke-test.zip'
@@ -907,6 +897,12 @@ try {
         if ($reportLines[0] -cne "exported-by`t$($app.VersionInfo.ProductVersion)") {
             throw 'The copied Diagnostics report must identify the running build.'
         }
+        if ($report -cnotmatch '(?m)^windows-version\t[0-9.]+\r?$' -or
+            $report -cnotmatch '(?m)^architecture\tOS=[A-Za-z0-9]+\tProcess=[A-Za-z0-9]+\r?$' -or
+            $report -cnotmatch '(?m)^manager-mode\tportable\r?$' -or
+            $report -cnotmatch '(?m)^chatgpt-version\t(?:[0-9.]+|unknown|not-installed)\r?$') {
+            throw 'The copied Diagnostics report omitted safe system context.'
+        }
         if ($reportLines -cnotcontains $allowedDiagnostic) {
             throw 'The copied Diagnostics report was unavailable after the manager closed.'
         }
@@ -916,7 +912,7 @@ try {
                 'restore-record-blocked', 'restore-completed')
             if ($expectMissingChatGpt) { $appearanceEvents += 'start-app-unavailable' }
             foreach ($eventName in $appearanceEvents) {
-                if ($report -cnotmatch "(?m)`tappearance`t$eventName\r?$") {
+                if ($report -cnotmatch "(?m)`tappearance`t$eventName`tduration-ms=\d+\r?$") {
                     throw "The copied Diagnostics report omitted $eventName."
                 }
             }

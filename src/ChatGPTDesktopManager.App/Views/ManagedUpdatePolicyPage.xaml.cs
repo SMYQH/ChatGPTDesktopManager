@@ -30,14 +30,12 @@ public sealed partial class ManagedUpdatePolicyPage : UserControl
 
     private void UpdateStatus()
     {
-        PolicyStatus.Visibility = ViewModel.StatusKey == "PolicyUnmanaged" ? Visibility.Collapsed : Visibility.Visible;
-        PolicyStatus.Text = Strings.Get(ViewModel.StatusKey);
+        var showStatus = ViewModel.StatusKey is not ("PolicyUnmanaged" or "PolicyLocallyDisabled");
+        PolicyStatus.Visibility = showStatus ? Visibility.Visible : Visibility.Collapsed;
+        PolicyStatus.Text = showStatus ? Strings.Get(ViewModel.StatusKey) : "";
         DisableUpdates.IsOn = ViewModel.IsLocallyDisabled is true;
         DisableUpdates.IsEnabled = _canChangePolicy && !ViewModel.IsBusy && ViewModel.IsLocallyDisabled is not null;
         RefreshButton.IsEnabled = !ViewModel.IsBusy;
-        var canConfirm = ViewModel.ConfirmManagedCommand.CanExecute(true);
-        ManagedPresent.Visibility = ManagedAbsent.Visibility = canConfirm ? Visibility.Visible : Visibility.Collapsed;
-        ManagedPresent.IsEnabled = ManagedAbsent.IsEnabled = !ViewModel.IsBusy && canConfirm;
     }
 
     private async void OnPolicyToggled(object sender, RoutedEventArgs args)
@@ -49,17 +47,5 @@ public sealed partial class ManagedUpdatePolicyPage : UserControl
         DisableUpdates.IsOn = current;
         if (command.CanExecute(null))
             await command.ExecuteAsync(null);
-    }
-
-    private async void OnManagedPresent(object sender, RoutedEventArgs args)
-    {
-        if (ViewModel.ConfirmManagedCommand.CanExecute(true))
-            await ViewModel.ConfirmManagedCommand.ExecuteAsync(true);
-    }
-
-    private async void OnManagedAbsent(object sender, RoutedEventArgs args)
-    {
-        if (ViewModel.ConfirmManagedCommand.CanExecute(false))
-            await ViewModel.ConfirmManagedCommand.ExecuteAsync(false);
     }
 }

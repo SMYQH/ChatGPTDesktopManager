@@ -17,12 +17,16 @@ public sealed class ManagedUpdatePolicyService(
     public async Task<UpdatePolicyStatus> ReadAsync(CancellationToken cancellationToken)
     {
         await ReadLocalPolicyAsync(cancellationToken).ConfigureAwait(false);
-        if (_restoredAt is { } restoredAt && await hasRestarted(restoredAt, cancellationToken).ConfigureAwait(false))
-        {
-            _restoredAt = null;
-            // The local policy may have changed during the process check.
-            await ReadLocalPolicyAsync(cancellationToken).ConfigureAwait(false);
-        }
+        var revision = _revision;
+        var restartAfter = Status == UpdatePolicyStatus.PendingRestart ? _restartRequiredAfter : _restoredAt;
+        if (restartAfter is not { } cutoff || !await hasRestarted(cutoff, cancellationToken).ConfigureAwait(false))
+            return Status;
+
+        _restoredAt = null;
+        // The local policy may have changed during the process check.
+        await ReadLocalPolicyAsync(cancellationToken).ConfigureAwait(false);
+        if (revision is not null && revision == _revision)
+            Status = UpdatePolicyStatus.LocallyDisabled;
         return Status;
     }
 
@@ -57,22 +61,6 @@ public sealed class ManagedUpdatePolicyService(
 
     public Task<UpdatePolicyStatus> RestoreAsync(CancellationToken cancellationToken) =>
         RunAsync(ManagedPolicyOperation.Restore, cancellationToken);
-
-    public async Task<UpdatePolicyStatus> ConfirmAsync(bool managedShown, CancellationToken cancellationToken)
-    {
-        var presentedRevision = _revision;
-        await ReadLocalPolicyAsync(cancellationToken).ConfigureAwait(false);
-        if (presentedRevision is null || presentedRevision != _revision)
-            return Status;
-        if (!await hasRestarted(_restartRequiredAfter, cancellationToken).ConfigureAwait(false))
-            return Status = UpdatePolicyStatus.PendingRestart;
-
-        await ReadLocalPolicyAsync(cancellationToken).ConfigureAwait(false);
-        if (presentedRevision != _revision)
-            return Status;
-
-        return Status = managedShown ? UpdatePolicyStatus.EffectiveConfirmed : UpdatePolicyStatus.Overridden;
-    }
 
     private async Task<UpdatePolicyStatus> RunAsync(ManagedPolicyOperation operation, CancellationToken cancellationToken)
     {

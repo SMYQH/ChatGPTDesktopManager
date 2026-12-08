@@ -14,7 +14,8 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
     public Task WriteAsync(DiagnosticEvent entry, CancellationToken cancellationToken)
     {
         if (!IsAllowed(entry.Feature, entry.EventName)
-            || IsNativeError(entry.Feature, entry.EventName) != (entry.NativeError is < 0))
+            || IsNativeError(entry.Feature, entry.EventName) != (entry.NativeError is < 0)
+            || (entry.Measurement is { } measurement && (entry.NativeError is not null || !IsValid(measurement))))
             return Task.CompletedTask;
 
         return Task.Run(async () =>
@@ -25,7 +26,8 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 Directory.CreateDirectory(_directory);
                 using var access = await AcquireFileAccessAsync(cancellationToken).ConfigureAwait(false);
                 var current = Path.Combine(_directory, "activity.log");
-                var detail = entry.NativeError is < 0 and { } error ? $"\t0x{error:X8}" : "";
+                var detail = entry.NativeError is < 0 and { } error ? $"\t0x{error:X8}"
+                    : entry.Measurement is { } metric ? "\t" + Format(metric) : "";
                 var line = string.Create(CultureInfo.InvariantCulture, $"{entry.Timestamp:O}\t{entry.Feature}\t{entry.EventName}{detail}\n");
 
                 if (File.Exists(current) && new FileInfo(current).Length + Encoding.UTF8.GetByteCount(line) > MaxFileBytes)
@@ -77,7 +79,7 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                             continue;
 
                         var hasNativeError = IsNativeError(feature, eventName);
-                        if (hasNativeError != (fields.Length == 4))
+                        if (hasNativeError && fields.Length != 4)
                             continue;
                         var detail = "";
                         if (hasNativeError)
@@ -88,6 +90,12 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                                 || error >= 0)
                                 continue;
                             detail = $"\t0x{error:X8}";
+                        }
+                        else if (fields.Length == 4)
+                        {
+                            if (ReadMeasurement(fields[3].AsSpan()) is not { } metric)
+                                continue;
+                            detail = "\t" + Format(metric);
                         }
                         export.Append(CultureInfo.InvariantCulture, $"{timestamp:O}\t{feature}\t{eventName}{detail}").AppendLine();
                     }
@@ -117,6 +125,43 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
         }
     }
 
+    private static DiagnosticMeasurement? ReadMeasurement(ReadOnlySpan<char> text)
+    {
+        var separator = text.IndexOf('=');
+        if (separator < 0 || !long.TryParse(text[(separator + 1)..], NumberStyles.None,
+            CultureInfo.InvariantCulture, out var value))
+            return null;
+
+        DiagnosticUnit? unit = text[..separator] switch
+        {
+            "duration-ms" => DiagnosticUnit.Milliseconds,
+            "bytes" => DiagnosticUnit.Bytes,
+            "count" => DiagnosticUnit.Count,
+            _ => null
+        };
+        return unit is { } known && IsValid(new(known, value)) ? new(known, value) : null;
+    }
+
+    private static bool IsValid(DiagnosticMeasurement measurement) => measurement.Unit switch
+    {
+        DiagnosticUnit.Milliseconds => measurement.Value is >= 0 and <= 86_400_000,
+        DiagnosticUnit.Bytes => measurement.Value is >= 0 and <= 1_099_511_627_776,
+        DiagnosticUnit.Count => measurement.Value is >= 0 and <= 1_000_000,
+        _ => false
+    };
+
+    private static string Format(DiagnosticMeasurement measurement)
+    {
+        var key = measurement.Unit switch
+        {
+            DiagnosticUnit.Milliseconds => "duration-ms",
+            DiagnosticUnit.Bytes => "bytes",
+            DiagnosticUnit.Count => "count",
+            _ => throw new ArgumentOutOfRangeException(nameof(measurement))
+        };
+        return string.Create(CultureInfo.InvariantCulture, $"{key}={measurement.Value}");
+    }
+
     private static bool IsAllowed(ReadOnlySpan<char> feature, ReadOnlySpan<char> name)
     {
         if (feature is "install" or "updates" or "policy" or "appearance" or "community"
@@ -127,10 +172,19 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
 
         return feature switch
         {
-            "app" => name is "started",
-            "install" => IsInstallEvent(name),
-            "policy" => name is "disable-completed" or "disable-failed" or "disable-cancelled"
-                or "restore-completed" or "restore-failed" or "restore-cancelled",
+            "app" => name is "started" or "launch-installed" or "launch-portable"
+                or "activation-notification" or "activation-theme-link" or "activation-link-rejected",
+            "install" => IsInstallEvent(name) || name is "download-size" or "download-cache-hit"
+                or "download-resume" or "download-retry" or "download-verified",
+            "policy" => name is "read-started" or "read-no-local-block" or "read-local-disabled" or "read-failed"
+                or "disable-started" or "disable-completed" or "disable-failed" or "disable-cancelled"
+                or "restore-started" or "restore-completed" or "restore-failed" or "restore-cancelled"
+                || IsPolicyFailure(name),
+            "settings" => name is "cache-load-started" or "cache-load-completed" or "cache-load-failed"
+                or "cache-save-started" or "cache-save-completed" or "cache-save-failed"
+                or "cache-browse-started" or "cache-browse-completed" or "cache-browse-cancelled" or "cache-browse-failed",
+            "community" => name is "catalog-started" or "catalog-completed" or "catalog-failed" or "catalog-cancelled" or "catalog-entry-count"
+                or "import-started" or "import-completed" or "import-failed" or "import-cancelled",
             "appearance" => name is "start-completed" or "start-failed" or "start-cancelled"
                 or "start-app-must-exit" or "start-access-denied" or "start-consent-required"
                 or "start-dream-skin-active" or "start-dream-skin-unverified"
@@ -143,15 +197,33 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 or "resume-completed" or "resume-failed" or "resume-cancelled"
                 or "resume-surface-unavailable"
                 or "restore-completed" or "restore-pending" or "restore-record-blocked"
-                or "restore-restart-failed" or "restore-cancelled",
+                or "restore-restart-failed" or "restore-cancelled"
+                or "start-started" or "apply-started" or "resume-started" or "pause-started" or "restore-started"
+                or "launch-current-profile" or "launch-wallpaper-profile" or "launch-package-fallback"
+                or "launch-process-verified" or "launch-listener-verified" or "connection-lost"
+                or "stylesheet-wallpaper" or "stylesheet-acknowledged" or "stylesheet-surface-missing"
+                or "stylesheet-timeout" or "stylesheet-rejected" or "library-read" or "library-read-failed"
+                or "theme-import-started" or "theme-import-completed" or "theme-import-failed" or "theme-import-cancelled"
+                or "wallpaper-import-started" or "wallpaper-import-completed" or "wallpaper-import-failed" or "wallpaper-import-cancelled",
             "updates" => name is "manager-check-completed" or "manager-check-failed"
+                or "manager-check-started" or "manager-check-current" or "manager-check-available" or "manager-check-unavailable"
                 or "schedule-save-completed" or "schedule-save-failed" or "notification-registration-failed"
+                or "schedule-save-started" or "schedule-save-conflict" or "schedule-save-access-denied"
+                or "schedule-state-inactive" or "schedule-state-conflict" or "schedule-state-failed"
+                or "scheduled-started" or "scheduled-manual" or "scheduled-cancelled" or "notification-delivery-failed"
                 or "scheduled-no-update" or "scheduled-deferred" or "scheduled-installed" or "scheduled-failed"
                 or "scheduled-source-unavailable" or "scheduled-timeout" or "scheduled-invalid-metadata"
                 or "scheduled-access-denied" or "scheduled-source-changed" or "scheduled-insufficient-space"
                 or "scheduled-invalid-package",
             _ => false
         };
+    }
+
+    private static bool IsPolicyFailure(ReadOnlySpan<char> name)
+    {
+        var separator = name.IndexOf('-');
+        return separator >= 0 && name[..separator] is "disable" or "restore"
+            && name[(separator + 1)..] is "access-denied" or "no-backup" or "conflict" or "invalid-backup" or "invalid-document";
     }
 
     private static bool IsNativeError(ReadOnlySpan<char> feature, ReadOnlySpan<char> name) =>

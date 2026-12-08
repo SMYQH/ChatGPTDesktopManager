@@ -53,8 +53,11 @@ public partial class App : Microsoft.UI.Xaml.Application
         HandleActivation(_instance.GetActivatedEventArgs());
         _activations.StartDispatching(activation => _dispatcher.TryEnqueue(() => HandleActivation(activation)));
 
-        _dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-            async () => await Services.AppActivityLog.RecordAsync("app", "started"));
+        _dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
+        {
+            await AppActivityLog.RecordAsync("app", "started");
+            await AppActivityLog.RecordAsync("app", ManagerDeployment.InstalledExecutable is null ? "launch-portable" : "launch-installed");
+        });
     }
 
     private async void HandleActivation(AppActivationArguments? activation)
@@ -62,17 +65,19 @@ public partial class App : Microsoft.UI.Xaml.Application
         if (activation?.Kind == ExtendedActivationKind.AppNotification)
         {
             _window?.OpenUpdates();
+            await AppActivityLog.RecordAsync("app", "activation-notification");
             return;
         }
 
         _window?.Activate();
-        if (_window is { } window
-            && activation?.Kind == ExtendedActivationKind.Protocol
-            && activation.Data is IProtocolActivatedEventArgs protocol
-            && ChatGPTDesktopManager.Windows.Community.CommunityUriActivationHandler.ReadVersionId(protocol.Uri.OriginalString)
-                is { } versionId)
+        if (_window is { } window && activation?.Kind == ExtendedActivationKind.Protocol)
         {
-            await window.OpenThemeLinkAsync(versionId);
+            var versionId = activation.Data is IProtocolActivatedEventArgs protocol
+                ? ChatGPTDesktopManager.Windows.Community.CommunityUriActivationHandler.ReadVersionId(protocol.Uri.OriginalString)
+                : null;
+            await AppActivityLog.RecordAsync("app", versionId is null ? "activation-link-rejected" : "activation-theme-link");
+            if (versionId is not null)
+                await window.OpenThemeLinkAsync(versionId);
         }
     }
 

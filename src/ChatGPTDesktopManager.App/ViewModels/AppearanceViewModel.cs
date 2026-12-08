@@ -1,4 +1,4 @@
-using ChatGPTDesktopManager.App.Services;
+using System.Diagnostics;
 using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Core.Appearance;
@@ -68,6 +68,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             SessionStatusKey = "ThemeConnectionLost";
         OnPropertyChanged(nameof(PortStatus));
         OnPropertyChanged(nameof(SessionState));
+        _ = diagnostics.RecordAsync("appearance", "connection-lost");
     }
 
     public void ReportChatGptInstalled()
@@ -76,8 +77,22 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             SessionStatusKey = null;
     }
 
-    public Task StartSessionAsync(bool consent, bool useWallpaperProfile = false) =>
-        RunSessionAsync("start", async (active, token) => (await active.StartAsync(consent, token, useWallpaperProfile)) switch
+    public async Task StartSessionAsync(bool consent, bool useWallpaperProfile = false)
+    {
+        var selected = Selected;
+        var connected = false;
+        await RunSessionAsync("start", async (active, token) =>
+        {
+            var capability = await active.StartAsync(consent, token, useWallpaperProfile);
+            connected = capability == CdpCapability.Started;
+            return StartStatus(capability, useWallpaperProfile);
+        });
+        if (connected && selected is not null && Selected == selected)
+            await ApplyAsync();
+    }
+
+    private static (string StatusKey, string Outcome) StartStatus(CdpCapability capability, bool useWallpaperProfile) =>
+        capability switch
         {
             CdpCapability.Started when useWallpaperProfile => ("ThemeWallpaperProfileStarted", "completed"),
             CdpCapability.Started => ("ThemeStarted", "completed"),
@@ -95,7 +110,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             CdpCapability.UnsupportedDefaultProfile => ("ThemeUnavailable", "profile-unsupported"),
             CdpCapability.ConsentRequired => ("ThemeUnavailable", "consent-required"),
             _ => ("ThemeUnavailable", "failed")
-        });
+        };
 
     public Task ApplyAsync() => RunSessionAsync("apply", async (active, token) =>
     {
@@ -146,11 +161,13 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         if (IsBusy || session is null)
             return;
 
+        var elapsed = Stopwatch.StartNew();
         var outcome = "cancelled";
         try
         {
             await RunOperationAsync(async token =>
             {
+                await diagnostics.RecordAsync("appearance", operation + "-started");
                 var result = await action(session, token);
                 outcome = result.Outcome;
                 SessionStatusKey = result.StatusKey;
@@ -161,7 +178,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             OnPropertyChanged(nameof(PortStatus));
             OnPropertyChanged(nameof(SessionState));
         }
-        await AppActivityLog.RecordAsync(diagnostics, "appearance", $"{operation}-{outcome}");
+        await diagnostics.RecordElapsedAsync("appearance", $"{operation}-{outcome}", elapsed);
     }
 
     private async Task RunOperationAsync(Func<CancellationToken, Task> action,
@@ -202,19 +219,26 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
 
     public Task RefreshAsync(CancellationToken cancellationToken) => RunOperationAsync(async token =>
     {
+        var elapsed = Stopwatch.StartNew();
         try
         {
             await LoadThemesAsync(Selected?.Id, token);
             LibraryStatusKey = Themes.Count == 0 ? "ThemeEmpty" : null;
+            await diagnostics.RecordAsync("appearance", "library-read",
+                new(DiagnosticUnit.Count, Themes.Count));
         }
         catch (Exception error) when (IsFileError(error))
         {
             LibraryStatusKey = "ThemeReadFailed";
+            await diagnostics.RecordElapsedAsync("appearance", "library-read-failed", elapsed);
         }
     }, cancellationToken);
 
     public Task ImportAsync(Stream content, string name, bool wallpaper, CancellationToken cancellationToken) => RunOperationAsync(async token =>
     {
+        var activity = wallpaper ? "wallpaper-import" : "theme-import";
+        var elapsed = Stopwatch.StartNew();
+        await diagnostics.RecordAsync("appearance", activity + "-started");
         try
         {
             var theme = wallpaper
@@ -224,10 +248,17 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             OnPropertyChanged(nameof(CanCancel));
             await LoadThemesAsync(theme.Id, CancellationToken.None);
             LibraryStatusKey = "ThemeImported";
+            await diagnostics.RecordElapsedAsync("appearance", activity + "-completed", elapsed);
         }
         catch (Exception error) when (IsFileError(error))
         {
             LibraryStatusKey = "ThemeInvalid";
+            await diagnostics.RecordElapsedAsync("appearance", activity + "-failed", elapsed);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            await diagnostics.RecordElapsedAsync("appearance", activity + "-cancelled", elapsed);
+            throw;
         }
     }, cancellationToken);
 

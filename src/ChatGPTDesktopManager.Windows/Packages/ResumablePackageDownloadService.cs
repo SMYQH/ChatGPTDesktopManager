@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Diagnostics;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Core.Packages;
 
@@ -16,13 +18,16 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
     private readonly bool _resumeAfterRestart;
     private readonly WindowsPackageDiskSpace _diskSpace;
     private readonly TimeProvider _timeProvider;
+    private readonly IDiagnosticLog? _diagnostics;
     private readonly SemaphoreSlim _downloadGate = new(1, 1);
 
-    public ResumablePackageDownloadService(string cacheDirectory, IPackageVerifier verifier, bool resumeAfterRestart = true)
-        : this(cacheDirectory, verifier, OfficialPackageHttpClient.Shared, resumeAfterRestart) { }
+    public ResumablePackageDownloadService(string cacheDirectory, IPackageVerifier verifier, bool resumeAfterRestart = true,
+        IDiagnosticLog? diagnostics = null)
+        : this(cacheDirectory, verifier, OfficialPackageHttpClient.Shared, resumeAfterRestart, diagnostics: diagnostics) { }
 
     internal ResumablePackageDownloadService(string cacheDirectory, IPackageVerifier verifier, HttpClient http,
-        bool resumeAfterRestart = true, WindowsPackageDiskSpace? diskSpace = null, TimeProvider? timeProvider = null)
+        bool resumeAfterRestart = true, WindowsPackageDiskSpace? diskSpace = null, TimeProvider? timeProvider = null,
+        IDiagnosticLog? diagnostics = null)
     {
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(cacheDirectory));
         _verifier = verifier;
@@ -30,6 +35,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         _resumeAfterRestart = resumeAfterRestart;
         _diskSpace = diskSpace ?? WindowsPackageDiskSpace.Current;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _diagnostics = diagnostics;
     }
 
     public Task DownloadAsync(PackageRelease release, string destinationPath, IProgress<DownloadProgress> progress,
@@ -70,6 +76,9 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         var prefix = $"ChatGPT-{PackageRelease.GetArchitectureLabel(release.Architecture)}-";
         var packageName = $"{prefix}{release.Version}.msix";
         var isManagedName = Path.GetFileName(target).Equals(packageName, StringComparison.Ordinal);
+        var elapsed = Stopwatch.StartNew();
+        await _diagnostics.RecordAsync("install", "download-size", new(DiagnosticUnit.Bytes, release.Size))
+            .ConfigureAwait(false);
 
         if (File.Exists(target))
         {
@@ -81,6 +90,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
             if (isManagedName)
                 PackageCacheRetention.ReuseVerifiedPackage(_root, target, prefix, release.Version);
             progress.Report(new DownloadProgress(release.Size, release.Size, false, PackageDownloadPhase.Verified));
+            await _diagnostics.RecordElapsedAsync("install", "download-cache-hit", elapsed).ConfigureAwait(false);
             return;
         }
 
@@ -108,6 +118,8 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
 
         if (!_diskSpace.CanPrepare(_root, release.Size, release.Size - offset))
             throw new InsufficientPackageSpaceException();
+        if (offset > 0)
+            await _diagnostics.RecordAsync("install", "download-resume", new(DiagnosticUnit.Bytes, offset)).ConfigureAwait(false);
 
         try
         {
@@ -145,6 +157,8 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                     && file.Position > offset && file.Position < release.Size)
                 {
                     var resumeOffset = file.Position;
+                    await _diagnostics.RecordAsync("install", "download-retry", new(DiagnosticUnit.Bytes, resumeOffset))
+                        .ConfigureAwait(false);
                     using var retry = CreateRequest(release, etag, resumeOffset);
                     using var continuation = await _http.SendAsync(retry, HttpCompletionOption.ResponseHeadersRead,
                         cancellationToken).ConfigureAwait(false);
@@ -181,6 +195,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         if (isManagedName)
             PackageCacheRetention.RememberVerifiedPackage(_root, target, prefix, release.Version);
         progress.Report(new DownloadProgress(release.Size, release.Size, false, PackageDownloadPhase.Verified));
+        await _diagnostics.RecordElapsedAsync("install", "download-verified", elapsed).ConfigureAwait(false);
     }
 
     private static void TryDeleteCheckpointFile(string path)

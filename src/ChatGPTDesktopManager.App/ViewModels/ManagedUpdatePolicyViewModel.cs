@@ -1,4 +1,4 @@
-using ChatGPTDesktopManager.App.Services;
+using System.Diagnostics;
 using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Policy;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -18,33 +18,38 @@ public sealed class ManagedUpdatePolicyViewModel : ObservableObject
     {
         _service = service;
         _diagnostics = diagnostics;
-        RefreshCommand = new AsyncRelayCommand(() => RunAsync(() => service.ReadAsync(CancellationToken.None)));
+        RefreshCommand = new AsyncRelayCommand(() => RunAsync(() => service.ReadAsync(CancellationToken.None), "read"));
         DisableCommand = new AsyncRelayCommand(() => RunAsync(() => service.DisableAsync(CancellationToken.None), "disable"),
             () => !IsBusy && IsLocallyDisabled is false);
         RestoreCommand = new AsyncRelayCommand(() => RunAsync(() => service.RestoreAsync(CancellationToken.None), "restore"),
             () => !IsBusy && IsLocallyDisabled is true);
-        ConfirmManagedCommand = new AsyncRelayCommand<bool?>(managed =>
-            RunAsync(() => service.ConfirmAsync(managed is true, CancellationToken.None)),
-            _ => service.Status is UpdatePolicyStatus.PendingRestart or UpdatePolicyStatus.Overridden);
     }
 
-    private async Task RunAsync(Func<Task<UpdatePolicyStatus>> operation, string? action = null)
+    private async Task RunAsync(Func<Task<UpdatePolicyStatus>> operation, string action)
     {
         if (IsBusy)
             return;
         IsBusy = true;
+        var elapsed = Stopwatch.StartNew();
         string outcome = "failed";
         try
         {
+            await _diagnostics.RecordAsync("policy", action + "-started");
             var status = await operation();
             IsLocallyDisabled = _service.IsLocallyDisabled;
-            var result = action is null ? null : _service.LastOutcome;
+            var result = action == "read" ? null : _service.LastOutcome;
             StatusKey = result is { } detail && detail is not (ManagedPolicyOutcome.Changed or ManagedPolicyOutcome.Unchanged)
                 ? "PolicyOutcome" + detail : "Policy" + status;
             outcome = result switch
             {
                 ManagedPolicyOutcome.Changed or ManagedPolicyOutcome.Unchanged => "completed",
                 ManagedPolicyOutcome.Cancelled => "cancelled",
+                ManagedPolicyOutcome.AccessDenied => "access-denied",
+                ManagedPolicyOutcome.Conflict => "conflict",
+                ManagedPolicyOutcome.NoBackup => "no-backup",
+                ManagedPolicyOutcome.InvalidBackup => "invalid-backup",
+                ManagedPolicyOutcome.InvalidDocument => "invalid-document",
+                null when action == "read" => IsLocallyDisabled is true ? "local-disabled" : "no-local-block",
                 _ => "failed"
             };
         }
@@ -58,16 +63,13 @@ public sealed class ManagedUpdatePolicyViewModel : ObservableObject
             IsBusy = false;
             DisableCommand.NotifyCanExecuteChanged();
             RestoreCommand.NotifyCanExecuteChanged();
-            ConfirmManagedCommand.NotifyCanExecuteChanged();
         }
-        if (action is not null)
-            await AppActivityLog.RecordAsync(_diagnostics, "policy", action + "-" + outcome);
+        await _diagnostics.RecordElapsedAsync("policy", action + "-" + outcome, elapsed);
     }
 
     public IAsyncRelayCommand RefreshCommand { get; }
     public IAsyncRelayCommand DisableCommand { get; }
     public IAsyncRelayCommand RestoreCommand { get; }
-    public IAsyncRelayCommand<bool?> ConfirmManagedCommand { get; }
 
     public bool? IsLocallyDisabled
     {

@@ -12,10 +12,14 @@ public sealed class WindowsPackageServices
     private readonly WindowsPackageVerifier _verifier = new();
     private readonly WindowsChatGptPackageInstaller _installer;
     private readonly OpenAiReleaseCatalog _catalog = new();
+    private readonly IDiagnosticLog? _diagnostics;
 
     public WindowsPackageServices(Func<string, PackageRelease, CancellationToken, Task<PackageOperationStatus>>? requestElevation = null,
-        IDiagnosticLog? diagnostics = null) =>
+        IDiagnosticLog? diagnostics = null)
+    {
+        _diagnostics = diagnostics;
         _installer = new WindowsChatGptPackageInstaller(_verifier, requestElevation, diagnostics);
+    }
 
     public UninstallChatGpt CreateUninstall() => new(_installer);
 
@@ -49,7 +53,7 @@ public sealed class WindowsPackageServices
     public ChatGptUpdateCoordinator CreateCoordinator(string cacheDirectory, bool resumeAfterRestart = true)
     {
         var architecture = RequireArchitecture();
-        var downloader = new ResumablePackageDownloadService(cacheDirectory, _verifier, resumeAfterRestart);
+        var downloader = new ResumablePackageDownloadService(cacheDirectory, _verifier, resumeAfterRestart, _diagnostics);
         return new ChatGptUpdateCoordinator(architecture, _catalog, _installer, downloader, _installer, cacheDirectory);
     }
 

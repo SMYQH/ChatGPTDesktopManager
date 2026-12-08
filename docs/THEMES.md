@@ -2,7 +2,7 @@
 
 In **Appearance**, choose **Import wallpaper** to add a PNG or JPEG from your device. Select it in the library to preview it. Use **Import theme** for a ZIP that contains CSS and may also include wallpaper.
 
-To use a theme inside ChatGPT, fully quit ChatGPT and choose **Enable in-app themes**. Select **Use current profile** or **Use wallpaper profile** in the debugger prompt. The wallpaper profile has separate browser data and may require another sign-in. After the session starts, choose **Apply selected theme**. To close the session, save your work, fully quit ChatGPT, and choose **Restore official appearance** to return to your usual profile. [Debugger and recovery](SECURITY.md)
+To use a theme inside ChatGPT, fully quit ChatGPT and choose **Enable in-app themes**. Select **Use current profile** or **Use wallpaper profile** in the debugger prompt. The wallpaper profile has separate browser data and may require another sign-in. The manager applies the selected theme after connecting. Use **Apply selected theme** to retry after sign-in or apply another theme. To close the session, save your work, fully quit ChatGPT, and choose **Restore official appearance** to return to your usual profile. [Debugger and recovery](SECURITY.md)
 
 ## Create a theme ZIP
 

@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <UserControl x:Class="ChatGPTDesktopManager.App.Views.ManagedUpdatePolicyPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="using:ChatGPTDesktopManager.App.Controls">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Border Style="{StaticResource SettingsCardStyle}">
         <StackPanel Spacing="8">
             <TextBlock x:Uid="PolicyTitle" Style="{StaticResource SubtitleTextBlockStyle}"
@@ -11,11 +10,8 @@
             <ToggleSwitch x:Name="DisableUpdates" x:Uid="PolicyToggle" Toggled="OnPolicyToggled"
                           IsEnabled="False" />
             <TextBlock x:Name="PolicyStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-            <controls:WrapPanel>
-                <Button x:Name="RefreshButton" x:Uid="PolicyRefresh" Command="{x:Bind ViewModel.RefreshCommand}" />
-                <Button x:Name="ManagedPresent" x:Uid="PolicyManagedPresent" Click="OnManagedPresent" Visibility="Collapsed" />
-                <Button x:Name="ManagedAbsent" x:Uid="PolicyManagedAbsent" Click="OnManagedAbsent" Visibility="Collapsed" />
-            </controls:WrapPanel>
+            <Button x:Name="RefreshButton" x:Uid="PolicyRefresh" Command="{x:Bind ViewModel.RefreshCommand}"
+                    HorizontalAlignment="Left" />
         </StackPanel>
     </Border>
 </UserControl>

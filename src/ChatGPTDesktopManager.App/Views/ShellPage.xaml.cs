@@ -18,7 +18,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     private readonly ShellViewModel _viewModel;
     private readonly Microsoft.UI.WindowId _windowId;
     private static string AppDataDirectory => UpdateSettings.DataDirectory;
-    private readonly WindowsChatGptRendererSession _renderer = new(AppDataDirectory);
+    private readonly WindowsChatGptRendererSession _renderer = new(AppDataDirectory, AppActivityLog.Log);
     private readonly Dictionary<ShellSection, UIElement> _pages = new();
     public event Action<bool>? ThemeRiskChanged;
     public bool ThemeRisk => _renderer.PortStatus != CdpPortStatus.Closed;
@@ -167,7 +167,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                 ThemeRiskChanged?.Invoke(themeRisk);
             };
             var source = CommunityThemeSource.Approved?.CreateService(importer, store);
-            var community = source is null ? null : new CommunityThemesViewModel(source, model);
+            var community = source is null ? null : new CommunityThemesViewModel(source, model, AppActivityLog.Log);
             return new AppearancePage(model, new ThemeFilePicker(_windowId), store, community);
         }
 
@@ -179,7 +179,8 @@ public sealed partial class ShellPage : Page, IAppNavigationService
 
         if (section == ShellSection.Diagnostics)
         {
-            return new DiagnosticsPage(new DiagnosticsViewModel(AppActivityLog.Log, new WinUiClipboardService()));
+            return new DiagnosticsPage(new DiagnosticsViewModel(AppActivityLog.Log, new WinUiClipboardService(),
+                new WindowsPackageServices().ReadInstalledVersionAsync));
         }
 
         throw new ArgumentOutOfRangeException(nameof(section));

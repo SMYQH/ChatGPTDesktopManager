@@ -72,15 +72,34 @@ public sealed class AppearanceViewModelTests
             await log.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, "appearance", "failed"), token);
 
             var lines = (await log.ExportSanitizedAsync(token)).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-            Assert.Collection(lines,
-                line => Assert.EndsWith($"\tappearance\t{startEvent}", line),
-                line => Assert.EndsWith("\tappearance\tapply-failed", line),
-                line => Assert.EndsWith("\tappearance\tfailed", line));
+            Assert.Equal(["start-started", startEvent, "apply-started", "apply-failed", "failed"],
+                lines.Select(line => line.Split('\t')[2]));
+            Assert.Contains(lines, line => line.Contains("\t" + startEvent + "\tduration-ms=", StringComparison.Ordinal));
         }
         finally
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task StartingTheSessionAppliesTheSelectedWallpaper()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var store = new MemoryStore();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
+            new ThemeApplicationService(renderer));
+        await using var image = new MemoryStream(Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII="));
+
+        await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+        Assert.Null(renderer.Theme);
+        await viewModel.StartSessionAsync(consent: true, useWallpaperProfile: true);
+
+        Assert.Equal(viewModel.Selected?.Id, renderer.Theme?.Manifest.Id);
+        Assert.Equal("ThemeApplied", viewModel.SessionStatusKey);
+        Assert.Equal(ThemeApplicationState.Applied, viewModel.SessionState);
     }
 
     [Fact]
@@ -160,6 +179,27 @@ public sealed class AppearanceViewModelTests
 
         public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, CancellationToken token) =>
             throw new NotSupportedException();
+        public Task<RendererRestoreResult> RestoreAsync(CancellationToken token) => throw new NotSupportedException();
+    }
+
+    private sealed class ReadyRenderer : IChatGptRendererSession
+    {
+        public event EventHandler? ConnectionLost { add { } remove { } }
+        public CdpPortStatus PortStatus { get; private set; }
+        public ValidatedTheme? Theme { get; private set; }
+
+        public Task<RendererConnectionResult> StartAsync(CancellationToken token, bool useWallpaperProfile = false)
+        {
+            PortStatus = CdpPortStatus.Open;
+            return Task.FromResult(new RendererConnectionResult(CdpCapability.Started, PortStatus));
+        }
+
+        public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, CancellationToken token)
+        {
+            Theme = theme;
+            return Task.FromResult(ThemeChangeResult.Completed);
+        }
+
         public Task<RendererRestoreResult> RestoreAsync(CancellationToken token) => throw new NotSupportedException();
     }
 

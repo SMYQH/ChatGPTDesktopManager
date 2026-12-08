@@ -193,7 +193,7 @@ try {
         throw "Task Scheduler did not complete the repaired task successfully. State $state, result $($run.LastTaskResult)."
     }
     $events = Get-Content -LiteralPath (Join-Path $dataDirectory 'Diagnostics/activity.log')
-    if (!($events -cmatch '\tupdates\tscheduled-no-update$')) {
+    if (!($events -cmatch '\tupdates\tscheduled-no-update(?:\tduration-ms=\d+)?$')) {
         throw 'The scheduled update did not log a no-update result for the absent ChatGPT app.'
     }
     if (Test-Path -LiteralPath $saved.Downloads.CacheDirectory) {

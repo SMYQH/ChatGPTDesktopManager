@@ -5,7 +5,7 @@ namespace ChatGPTDesktopManager.Application.Tests;
 public sealed class ManagedUpdatePolicyTests
 {
     [Fact]
-    public async Task Requires_a_restart_and_the_user_observing_managed_state()
+    public async Task ReadingLocalPolicyClearsTheRestartNoticeAfterRestart()
     {
         var time = TimeProvider.System;
         var commands = new Commands();
@@ -15,10 +15,10 @@ public sealed class ManagedUpdatePolicyTests
         var token = TestContext.Current.CancellationToken;
 
         Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.DisableAsync(token));
-        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
+        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
         hasRestarted = true;
-        Assert.Equal(UpdatePolicyStatus.Overridden, await service.ConfirmAsync(false, token));
-        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
+        Assert.Equal(UpdatePolicyStatus.LocallyDisabled, await service.ReadAsync(token));
+        Assert.True(service.IsLocallyDisabled);
         Assert.Equal(UpdatePolicyStatus.RestoredPendingRestart, await service.RestoreAsync(token));
     }
 
@@ -34,6 +34,8 @@ public sealed class ManagedUpdatePolicyTests
         var commands = new Commands { Revision = new(originalWrite, "disabled") };
         var service = new ManagedUpdatePolicyService(commands, (cutoff, _) =>
         {
+            if (cutoff == originalWrite)
+                return Task.FromResult(false);
             Assert.Equal(restoredAt, cutoff);
             if (lastStart <= cutoff)
                 return Task.FromResult(false);
@@ -65,14 +67,11 @@ public sealed class ManagedUpdatePolicyTests
         var service = new ManagedUpdatePolicyService(commands,
             (cutoff, _) => Task.FromResult(cutoff == write), TimeProvider.System);
 
-        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
-        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
+        Assert.Equal(UpdatePolicyStatus.LocallyDisabled, await service.ReadAsync(token));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DisablingPolicyRewrittenExternallyRequiresAnotherRestart(bool refreshFirst)
+    [Fact]
+    public async Task DisablingPolicyRewrittenExternallyRequiresAnotherRestart()
     {
         var initialWrite = DateTimeOffset.UnixEpoch;
         var externalWrite = initialWrite.AddMinutes(2);
@@ -83,20 +82,17 @@ public sealed class ManagedUpdatePolicyTests
             (cutoff, _) => Task.FromResult(lastStart > cutoff), clock);
         var token = TestContext.Current.CancellationToken;
 
-        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
-        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
-        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ReadAsync(token));
+        Assert.Equal(UpdatePolicyStatus.LocallyDisabled, await service.ReadAsync(token));
+        Assert.Equal(UpdatePolicyStatus.LocallyDisabled, await service.ReadAsync(token));
 
         commands.Revision = new(externalWrite, "external");
         clock.UtcNow = externalWrite.AddSeconds(1);
-        if (refreshFirst)
-            Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
-        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
+        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
         Assert.True(service.IsLocallyDisabled);
 
         lastStart = externalWrite.AddMinutes(1);
         clock.UtcNow = lastStart.AddSeconds(1);
-        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
+        Assert.Equal(UpdatePolicyStatus.LocallyDisabled, await service.ReadAsync(token));
     }
 
     [Fact]
@@ -110,15 +106,13 @@ public sealed class ManagedUpdatePolicyTests
             (cutoff, _) => Task.FromResult(lastStart > cutoff), new TestClock(detected));
         var token = TestContext.Current.CancellationToken;
 
-        await service.ReadAsync(token);
-        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
+        Assert.Equal(UpdatePolicyStatus.LocallyDisabled, await service.ReadAsync(token));
         commands.Revision = new(initialWrite, "external");
 
         Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
-        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
 
         lastStart = detected.AddSeconds(1);
-        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
+        Assert.Equal(UpdatePolicyStatus.LocallyDisabled, await service.ReadAsync(token));
     }
 
     [Theory]
@@ -134,21 +128,20 @@ public sealed class ManagedUpdatePolicyTests
             (cutoff, _) => Task.FromResult(processStarted > cutoff), clock);
         var token = TestContext.Current.CancellationToken;
 
-        Assert.Equal(previouslyDisabled ? UpdatePolicyStatus.PendingRestart : UpdatePolicyStatus.Unmanaged,
+        Assert.Equal(previouslyDisabled ? UpdatePolicyStatus.LocallyDisabled : UpdatePolicyStatus.Unmanaged,
             await service.ReadAsync(token));
         commands.Revision = new(originalWrite.AddMinutes(1), "restored");
         clock.UtcNow = originalWrite.AddMinutes(4);
 
         Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
-        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
 
         processStarted = clock.UtcNow.AddSeconds(1);
         clock.UtcNow = processStarted.AddSeconds(1);
-        Assert.Equal(UpdatePolicyStatus.EffectiveConfirmed, await service.ConfirmAsync(true, token));
+        Assert.Equal(UpdatePolicyStatus.LocallyDisabled, await service.ReadAsync(token));
     }
 
     [Fact]
-    public async Task IgnoresConfirmationWhenPolicyChangesDuringProcessCheck()
+    public async Task KeepsRestartNoticeWhenPolicyChangesDuringProcessCheck()
     {
         var initialWrite = DateTimeOffset.UnixEpoch;
         var commands = new Commands { Revision = new(initialWrite, "initial") };
@@ -158,9 +151,8 @@ public sealed class ManagedUpdatePolicyTests
             return Task.FromResult(true);
         }, TimeProvider.System);
         var token = TestContext.Current.CancellationToken;
-        await service.ReadAsync(token);
 
-        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ConfirmAsync(true, token));
+        Assert.Equal(UpdatePolicyStatus.PendingRestart, await service.ReadAsync(token));
     }
 
     private sealed class TestClock(DateTimeOffset now) : TimeProvider

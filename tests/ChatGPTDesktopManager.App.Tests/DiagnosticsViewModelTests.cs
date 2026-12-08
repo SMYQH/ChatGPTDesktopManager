@@ -13,11 +13,16 @@ public sealed class DiagnosticsViewModelTests
         var build = typeof(DiagnosticsViewModel).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
             .InformationalVersion;
         var clipboard = new ClipboardProbe();
-        var model = new DiagnosticsViewModel(new LogStub("safe export"), clipboard);
+        var model = new DiagnosticsViewModel(new LogStub("safe export"), clipboard,
+            _ => Task.FromResult<Version?>(new Version(26, 1201, 5006, 0)));
 
         await model.CopyLogCommand.ExecuteAsync(null);
 
-        Assert.Equal($"exported-by\t{build}{Environment.NewLine}safe export", clipboard.Text);
+        Assert.StartsWith($"exported-by\t{build}{Environment.NewLine}", clipboard.Text);
+        Assert.Contains("windows-version\t", clipboard.Text);
+        Assert.Contains("architecture\tOS=", clipboard.Text);
+        Assert.Contains("manager-mode\t", clipboard.Text);
+        Assert.EndsWith($"chatgpt-version\t26.1201.5006.0{Environment.NewLine}safe export", clipboard.Text);
         Assert.Equal(DiagnosticCopyStatus.Copied, model.CopyStatus);
     }
 

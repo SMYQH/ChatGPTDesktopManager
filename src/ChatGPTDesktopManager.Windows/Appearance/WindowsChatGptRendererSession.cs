@@ -5,6 +5,7 @@ using System.Net.WebSockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using ChatGPTDesktopManager.Application.Appearance;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Core.Appearance;
 using ChatGPTDesktopManager.Windows.Packages;
 using Windows.ApplicationModel;
@@ -19,20 +20,24 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
     private readonly string _dreamSkinState;
     private readonly Func<CancellationToken, Task<ChatGptProcessState>> _readProcesses;
     private readonly Action _restart;
+    private readonly IDiagnosticLog? _diagnostics;
     private volatile bool _restartRequired;
     private LoopbackCdpConnection? _connection;
     public event EventHandler? ConnectionLost;
 
-    public WindowsChatGptRendererSession(string stateDirectory) : this(stateDirectory, DreamSkinSession.DefaultStateFile) { }
+    public WindowsChatGptRendererSession(string stateDirectory, IDiagnosticLog? diagnostics = null)
+        : this(stateDirectory, DreamSkinSession.DefaultStateFile, diagnostics: diagnostics) { }
 
     internal WindowsChatGptRendererSession(string stateDirectory, string dreamSkinState,
-        Func<CancellationToken, Task<ChatGptProcessState>>? readProcesses = null, Action? restart = null)
+        Func<CancellationToken, Task<ChatGptProcessState>>? readProcesses = null, Action? restart = null,
+        IDiagnosticLog? diagnostics = null)
     {
         _pending = Path.Combine(Path.GetFullPath(stateDirectory), "renderer-restart.pending");
         _wallpaperProfile = Path.Combine(Path.GetFullPath(stateDirectory), "WallpaperProfile");
         _dreamSkinState = dreamSkinState;
         _readProcesses = readProcesses ?? ChatGptProcesses.ReadAsync;
         _restart = restart ?? (() => ChatGptDebugLauncher.Activate(null));
+        _diagnostics = diagnostics;
         _restartRequired = File.Exists(_pending);
     }
 
@@ -42,6 +47,9 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
 
     public async Task<RendererConnectionResult> StartAsync(CancellationToken cancellationToken, bool useWallpaperProfile = false)
     {
+        var elapsed = Stopwatch.StartNew();
+        await _diagnostics.RecordAsync("appearance", useWallpaperProfile ? "launch-wallpaper-profile" : "launch-current-profile")
+            .ConfigureAwait(false);
         if (PortStatus != CdpPortStatus.Closed)
             return new(CdpCapability.AppMustExit, PortStatus);
 
@@ -67,7 +75,8 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             if (useWallpaperProfile)
                 await Task.Run(() => PrepareWallpaperProfile(_wallpaperProfile), cancellationToken).ConfigureAwait(false);
             var activation = await ActivateWithRecoveryAsync(
-                () => useWallpaperProfile ? ChatGptDebugLauncher.LaunchWallpaper(executable, _wallpaperProfile)
+                () => useWallpaperProfile ? ChatGptDebugLauncher.LaunchWallpaper(executable, _wallpaperProfile,
+                    () => _ = _diagnostics.RecordAsync("appearance", "launch-package-fallback"))
                     : ChatGptDebugLauncher.Activate(port), cancellationToken).ConfigureAwait(false);
             if (activation is not { } launched)
                 return new(CdpCapability.DebugLaunchDenied, PortStatus);
@@ -77,6 +86,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             var started = process.StartTime.ToUniversalTime();
             if (started < launched.Before || !ChatGptProcesses.IsSameOfficialProcess(launched.ProcessId, started, executable))
                 return new(failure, PortStatus);
+            await _diagnostics.RecordElapsedAsync("appearance", "launch-process-verified", elapsed).ConfigureAwait(false);
 
             bool OwnerMatches(int candidate) => ChatGptProcesses.IsSameOfficialProcess(launched.ProcessId, started, executable)
                 && VerifiedDebugListener.IsOwnedLoopbackListener(candidate, launched.ProcessId);
@@ -100,6 +110,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             }
 
             failure = CdpCapability.RendererUnverified;
+            await _diagnostics.RecordElapsedAsync("appearance", "launch-listener-verified", elapsed).ConfigureAwait(false);
             var connection = await LoopbackCdpConnection.ConnectAsync(verifiedPort, () => OwnerMatches(verifiedPort), timeout.Token)
                 .ConfigureAwait(false);
             _connection = connection;
@@ -182,8 +193,12 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         if (_connection is not { } connection)
             return ThemeChangeResult.Failed;
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var elapsed = Stopwatch.StartNew();
         var wallpaperBytes = theme?.Manifest.Wallpaper is null ? 0 : theme.WallpaperBytes.Length;
+        if (wallpaperBytes > 0)
+            await _diagnostics.RecordAsync("appearance", "stylesheet-wallpaper",
+                new(DiagnosticUnit.Bytes, wallpaperBytes)).ConfigureAwait(false);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(wallpaperBytes > 0 ? 12 : 5));
         try
         {
@@ -191,15 +206,19 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 ? writer => WriteCss(theme, writer, timeout.Token) : null;
             var applied = await Task.Run(() => connection.SetStyleAsync(writeStyle, wallpaperBytes, timeout.Token),
                 timeout.Token).ConfigureAwait(false);
+            await _diagnostics.RecordElapsedAsync("appearance", applied ? "stylesheet-acknowledged" : "stylesheet-surface-missing",
+                elapsed).ConfigureAwait(false);
             return applied ? ThemeChangeResult.Completed : ThemeChangeResult.WallpaperSurfaceUnavailable;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Dispose();
+            await _diagnostics.RecordElapsedAsync("appearance", "stylesheet-timeout", elapsed).ConfigureAwait(false);
             return ThemeChangeResult.Failed;
         }
         catch (Exception error) when (IsRendererError(error))
         {
+            await _diagnostics.RecordElapsedAsync("appearance", "stylesheet-rejected", elapsed).ConfigureAwait(false);
             return ThemeChangeResult.Failed;
         }
     }
@@ -281,13 +300,19 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             """;
         const string suffix = $$"""
             ") !important;
-                background-position: center;
-                background-repeat: no-repeat;
-                background-size: cover;
+                background-position: center !important;
+                background-repeat: no-repeat !important;
+                background-size: cover !important;
+            }
+            /* Route wrappers and token-painted panes sit above the shell background. */
+            {{LoopbackCdpConnection.MainSurfaceSelector}}
+                :is([data-app-shell-page-surface], [role="main"], .thread-scroll-container,
+                    :is(div, section, aside).bg-token-main-surface-primary):not([data-app-shell-active-page=false], [data-app-shell-active-page=false] *) {
+                background: transparent !important;
             }
             {{LoopbackCdpConnection.MainSurfaceSelector}}
-                :is([data-app-shell-page-surface], .thread-scroll-container):not([data-app-shell-active-page=false], [data-app-shell-active-page=false] *) {
-                background-color: transparent !important;
+                :is(.app-shell-main-content-top-fade, [class*="MainContentTopFade"], [data-app-shell-main-content-top-fade]):not(:has(*)) {
+                background: transparent !important;
             }
             """;
 

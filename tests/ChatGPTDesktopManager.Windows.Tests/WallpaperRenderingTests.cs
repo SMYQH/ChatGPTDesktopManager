@@ -28,12 +28,16 @@ public sealed class WallpaperRenderingTests
             grid-template-rows: 48px 1fr;
           }
           header { background: #25374a; color: white; padding: 12px 16px; }
-          section { background-color: white; margin: 12px; border: 1px solid #c5ccd3; }
+          section { background-color: white; margin: 12px; border: 1px solid #c5ccd3; display: grid; }
+          [role="main"] { display: grid; grid-template-columns: 1fr 1fr; background: white; }
+          .bg-token-main-surface-primary { background: linear-gradient(white, white); }
         </style>
         <style id="wallpaper"></style>
         <main data-app-shell-main-surface>
           <header>Wallpaper render test</header>
-          <section data-app-shell-page-surface></section>
+          <section data-app-shell-page-surface>
+            <div role="main"><div></div><aside class="bg-token-main-surface-primary"></aside></div>
+          </section>
         </main>
         </html>
         """;

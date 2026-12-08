@@ -119,4 +119,33 @@ public sealed class LocalDiagnosticLogTests
             directory.Delete(recursive: true);
         }
     }
+
+    [Fact]
+    public async Task Exports_bounded_measurements_and_discards_forged_details()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            var timestamp = DateTimeOffset.UtcNow;
+            await log.WriteAsync(new DiagnosticEvent(timestamp, "appearance", "apply-completed",
+                SafeSummary: "private detail", Measurement: new(DiagnosticUnit.Milliseconds, 42)), token);
+            await log.WriteAsync(new DiagnosticEvent(timestamp, "install", "download-size",
+                Measurement: new(DiagnosticUnit.Bytes, long.MaxValue)), token);
+            var path = Path.Combine(directory.FullName, "activity.log");
+            await File.AppendAllLinesAsync(path,
+                [$"{timestamp:O}\tappearance\tapply-completed\tduration-ms=private detail",
+                 $"{timestamp:O}\tappearance\tapply-completed\tduration-ms=86400001",
+                 $"{timestamp:O}\tappearance\tapply-completed\tname=42",
+                 $"{timestamp:O}\tinstall\tdownload-size\tbytes=70\tprivate detail"], token);
+
+            Assert.Equal($"{timestamp:O}\tappearance\tapply-completed\tduration-ms=42{Environment.NewLine}",
+                await log.ExportSanitizedAsync(token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 }

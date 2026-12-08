@@ -1,12 +1,15 @@
+using System.Diagnostics;
 using System.Net.Http;
 using System.Text.Json;
 using ChatGPTDesktopManager.Application.Community;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Core.Community;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace ChatGPTDesktopManager.App.ViewModels;
 
-public sealed class CommunityThemesViewModel(CommunityThemeDownloadService source, AppearanceViewModel appearance)
+public sealed class CommunityThemesViewModel(CommunityThemeDownloadService source, AppearanceViewModel appearance,
+    IDiagnosticLog? diagnostics = null)
     : ObservableObject
 {
     private IReadOnlyList<CommunityThemeEntry> _entries = [];
@@ -43,10 +46,13 @@ public sealed class CommunityThemesViewModel(CommunityThemeDownloadService sourc
             return;
 
         using var request = Begin("CommunityLoading");
+        var elapsed = Stopwatch.StartNew();
+        var outcome = "failed";
         Selected = null;
         Entries = [];
         try
         {
+            await diagnostics.RecordAsync("community", "catalog-started");
             var entries = await source.ListAsync(request.Token);
             request.Token.ThrowIfCancellationRequested();
             var linkedVersion = _linkedVersion;
@@ -55,9 +61,12 @@ public sealed class CommunityThemesViewModel(CommunityThemeDownloadService sourc
             Selected = entries.FirstOrDefault(entry => entry.VersionId == linkedVersion);
             StatusKey = linkedVersion is not null && Selected is null ? "CommunityVersionMissing"
                 : Entries.Count == 0 ? "CommunityEmpty" : "CommunityChoose";
+            outcome = "completed";
+            await diagnostics.RecordAsync("community", "catalog-entry-count", new(DiagnosticUnit.Count, Entries.Count));
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
+            outcome = "cancelled";
             Entries = [];
             StatusKey = "CommunityCanceled";
         }
@@ -68,6 +77,7 @@ public sealed class CommunityThemesViewModel(CommunityThemeDownloadService sourc
         finally
         {
             End();
+            await diagnostics.RecordElapsedAsync("community", "catalog-" + outcome, elapsed);
         }
     }
 
@@ -77,14 +87,19 @@ public sealed class CommunityThemesViewModel(CommunityThemeDownloadService sourc
             return;
 
         using var request = Begin("CommunityDownloading");
+        var elapsed = Stopwatch.StartNew();
+        var outcome = "failed";
         try
         {
+            await diagnostics.RecordAsync("community", "import-started");
             await appearance.ImportCommunityThemeAsync(token => source.DownloadAndValidateAsync(confirmed, true, token),
                 request.Token);
             StatusKey = "CommunityImported";
+            outcome = "completed";
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
+            outcome = "cancelled";
             StatusKey = "CommunityCanceled";
         }
         catch (Exception error) when (IsSourceError(error))
@@ -94,6 +109,7 @@ public sealed class CommunityThemesViewModel(CommunityThemeDownloadService sourc
         finally
         {
             End();
+            await diagnostics.RecordElapsedAsync("community", "import-" + outcome, elapsed);
         }
 
         if (_linkedVersion is not null)

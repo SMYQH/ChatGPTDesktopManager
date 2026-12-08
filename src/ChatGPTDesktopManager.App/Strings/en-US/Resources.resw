@@ -76,14 +76,10 @@
   <data name="PolicyToggle.Header" xml:space="preserve"><value>Disable in-app updates</value></data>
   <data name="PolicyToggle.OnContent" xml:space="preserve"><value>Local policy blocks updates</value></data>
   <data name="PolicyToggle.OffContent" xml:space="preserve"><value>No local block</value></data>
-  <data name="PolicyManagedPresent.Content" xml:space="preserve"><value>Managed appears</value></data>
-  <data name="PolicyManagedAbsent.Content" xml:space="preserve"><value>Managed does not appear</value></data>
   <data name="PolicyUnknown" xml:space="preserve"><value>Read the policy to see the local setting.</value></data>
   <data name="PolicyUnmanaged" xml:space="preserve"><value>The local policy does not disable in-app updates.</value></data>
-  <data name="PolicyPendingRestart" xml:space="preserve"><value>Save your work, fully quit ChatGPT, and reopen it. In Settings > General, check whether In-app updates shows Managed.</value></data>
+  <data name="PolicyPendingRestart" xml:space="preserve"><value>Save your work, fully quit ChatGPT, and reopen it.</value></data>
   <data name="PolicyRestoredPendingRestart" xml:space="preserve"><value>Local policy restored. Save your work, fully quit ChatGPT, and reopen it. Check In-app updates in Settings > General.</value></data>
-  <data name="PolicyEffectiveConfirmed" xml:space="preserve"><value>You confirmed that ChatGPT shows Managed after restart.</value></data>
-  <data name="PolicyOverridden" xml:space="preserve"><value>Managed did not appear after restart. Check organization policy, app version, and connectivity.</value></data>
   <data name="PolicyFailed" xml:space="preserve"><value>Could not read or change the local policy.</value></data>
   <data name="PolicyOutcomeNoBackup" xml:space="preserve"><value>No previous policy from this manager is available.</value></data>
   <data name="PolicyOutcomeConflict" xml:space="preserve"><value>The policy changed outside the manager. The manager kept the current file.</value></data>
@@ -115,7 +111,7 @@
   <data name="ThemeResume.Content" xml:space="preserve"><value>Resume theme</value></data>
   <data name="ThemeRestore.Content" xml:space="preserve"><value>Restore official appearance</value></data>
   <data name="ThemeConsentTitle" xml:space="preserve"><value>Enable the local debugger?</value></data>
-  <data name="ThemeConsentMessage" xml:space="preserve"><value>Save your work and fully quit ChatGPT before continuing. The separate wallpaper profile may require another sign-in. Other processes on this computer can connect to the unauthenticated debugger. To close it, quit ChatGPT again and use Restore official appearance.</value></data>
+  <data name="ThemeConsentMessage" xml:space="preserve"><value>Save your work and fully quit ChatGPT before continuing. The manager applies the selected theme after connecting. The separate wallpaper profile may require another sign-in. Other processes on this computer can connect to the unauthenticated debugger. To close it, quit ChatGPT again and use Restore official appearance.</value></data>
   <data name="ThemeUseCurrentProfile" xml:space="preserve"><value>Use current profile</value></data>
   <data name="ThemeUseWallpaperProfile" xml:space="preserve"><value>Use wallpaper profile</value></data>
   <data name="ThemePortWarning.Text" xml:space="preserve"><value>The debugger may still be open. Other local processes can connect while it is open.</value></data>

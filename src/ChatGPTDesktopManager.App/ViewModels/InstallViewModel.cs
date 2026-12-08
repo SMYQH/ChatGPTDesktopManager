@@ -1,5 +1,5 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
-using ChatGPTDesktopManager.App.Services;
 using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Application.Updates;
@@ -121,7 +121,7 @@ public sealed class InstallViewModel : ObservableObject
         catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException)
         {
             // A manual check can retry the local query and report an error if it still fails.
-            await AppActivityLog.RecordAsync(_diagnostics, "install", "local-query-failed");
+            await _diagnostics.RecordAsync("install", "local-query-failed");
         }
     }
 
@@ -288,10 +288,11 @@ public sealed class InstallViewModel : ObservableObject
         _activeOperation = cancellationToken;
         _pauseRequested = false;
         IsBusy = true;
+        var elapsed = Stopwatch.StartNew();
         string outcome;
         try
         {
-            await AppActivityLog.RecordAsync(_diagnostics, "install", action + "-started");
+            await _diagnostics.RecordAsync("install", action + "-started");
             outcome = await operation();
         }
         catch (OperationCanceledException)
@@ -343,7 +344,7 @@ public sealed class InstallViewModel : ObservableObject
                 IsBusy = false;
             }
         }
-        await AppActivityLog.RecordAsync(_diagnostics, "install", action + "-" + outcome);
+        await _diagnostics.RecordElapsedAsync("install", action + "-" + outcome, elapsed);
     }
 
     private static string GetOutcome(PackageOperationStatus result) => result switch

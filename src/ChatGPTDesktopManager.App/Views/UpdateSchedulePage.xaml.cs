@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using ChatGPTDesktopManager.App.Services;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Updates;
 using ChatGPTDesktopManager.Windows.Packages;
 using Microsoft.UI.Xaml;
@@ -58,10 +60,14 @@ public sealed partial class UpdateSchedulePage : Page
                 DailyScheduleState.Conflict => "ScheduleConflict",
                 _ => null
             });
+            if (state is DailyScheduleState.Inactive or DailyScheduleState.Conflict)
+                await AppActivityLog.RecordAsync("updates", state == DailyScheduleState.Inactive
+                    ? "schedule-state-inactive" : "schedule-state-conflict");
         }
         catch (Exception error) when (IsScheduleError(error))
         {
             ShowStatus("ScheduleStatusFailed");
+            await AppActivityLog.RecordAsync("updates", "schedule-state-failed");
         }
     }
 
@@ -72,9 +78,11 @@ public sealed partial class UpdateSchedulePage : Page
             return;
 
         SetEnabled(false);
+        var elapsed = Stopwatch.StartNew();
         var outcome = "completed";
         try
         {
+            await AppActivityLog.RecordAsync("updates", "schedule-save-started");
             await UpdateSettings.SaveModeAsync(_choices[selectedIndex], CancellationToken.None);
             _savedModeIndex = selectedIndex;
             ShowStatus("ScheduleSaved");
@@ -87,14 +95,19 @@ public sealed partial class UpdateSchedulePage : Page
                 DailyScheduleConflictException => "ScheduleConflict",
                 _ => "ScheduleFailed"
             });
-            outcome = "failed";
+            outcome = error switch
+            {
+                DailySchedulePermissionException => "access-denied",
+                DailyScheduleConflictException => "conflict",
+                _ => "failed"
+            };
         }
         finally
         {
             Mode.SelectedIndex = _savedModeIndex;
             SetEnabled(true);
         }
-        await AppActivityLog.RecordAsync("updates", "schedule-save-" + outcome);
+        await AppActivityLog.Log.RecordElapsedAsync("updates", "schedule-save-" + outcome, elapsed);
     }
 
     private static bool IsScheduleError(Exception error) => error is IOException or COMException or UnauthorizedAccessException
