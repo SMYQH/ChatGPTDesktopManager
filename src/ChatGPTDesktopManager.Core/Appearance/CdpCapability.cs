@@ -14,7 +14,8 @@ public enum CdpCapability
     OfficialAppUnavailable,
     AppActivationFailed,
     ProcessUnverified,
-    RendererUnverified
+    RendererUnverified,
+    DebugLaunchDenied
 }
 
 public enum CdpPortStatus { Closed, Open, ClosureUnconfirmed }

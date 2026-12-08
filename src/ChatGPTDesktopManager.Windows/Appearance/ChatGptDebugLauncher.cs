@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -10,6 +11,7 @@ namespace ChatGPTDesktopManager.Windows.Appearance;
 internal static class ChatGptDebugLauncher
 {
     private const string LoopbackArgument = "--remote-debugging-address=127.0.0.1";
+    private const string AutomaticPortArgument = "--remote-debugging-port=0";
     private static readonly Guid ClassId = new("45BA127D-10A8-46EA-8AB7-56EA9078943C");
 
     internal static int SelectLoopbackPort()
@@ -28,7 +30,10 @@ internal static class ChatGptDebugLauncher
         return "--remote-debugging-port=" + port.ToString(CultureInfo.InvariantCulture);
     }
 
-    internal static ProcessStartInfo CreateWallpaperLaunch(string executable, int port, string profile)
+    internal static string WallpaperActivationArguments(string profile) =>
+        LoopbackArgument + " " + AutomaticPortArgument + " \"--user-data-dir=" + profile + "\"";
+
+    internal static ProcessStartInfo CreateWallpaperLaunch(string executable, string profile)
     {
         var launch = new ProcessStartInfo(executable)
         {
@@ -36,19 +41,48 @@ internal static class ChatGptDebugLauncher
             WorkingDirectory = Path.GetDirectoryName(executable)!
         };
         launch.ArgumentList.Add(LoopbackArgument);
-        launch.ArgumentList.Add(DebugPortArgument(port));
+        launch.ArgumentList.Add(AutomaticPortArgument);
         launch.ArgumentList.Add("--user-data-dir=" + profile);
         return launch;
     }
 
-    internal static int Activate(int? port)
+    internal static int LaunchWallpaper(string executable, string profile) =>
+        LaunchWallpaper(executable, profile, StartProcess, ActivateWithArguments);
+
+    internal static int LaunchWallpaper(string executable, string profile, Func<ProcessStartInfo, int> start,
+        Func<string, int> activate)
+    {
+        try
+        {
+            return start(CreateWallpaperLaunch(executable, profile));
+        }
+        catch (Exception error) when (IsAccessDenied(error))
+        {
+            // Windows can launch the registered package even when its process image cannot be opened directly.
+            return activate(WallpaperActivationArguments(profile));
+        }
+    }
+
+    internal static bool IsAccessDenied(Exception error) => error is Win32Exception { NativeErrorCode: 5 }
+        || error.HResult == unchecked((int)0x80070005);
+
+    private static int StartProcess(ProcessStartInfo launch)
+    {
+        using var process = Process.Start(launch);
+        return process?.Id ?? throw new InvalidOperationException("ChatGPT did not return a process ID.");
+    }
+
+    internal static int Activate(int? port) =>
+        ActivateWithArguments(port is { } value ? DebugArguments(value) : null);
+
+    private static int ActivateWithArguments(string? arguments)
     {
         var type = Type.GetTypeFromCLSID(ClassId, throwOnError: true)!;
         var manager = (IApplicationActivationManager)Activator.CreateInstance(type)!;
         try
         {
             Marshal.ThrowExceptionForHR(manager.ActivateApplication(PackageRelease.OfficialFamily + "!App",
-                port is { } value ? DebugArguments(value) : null, 0, out var processId));
+                arguments, 0, out var processId));
             return checked((int)processId);
         }
         finally

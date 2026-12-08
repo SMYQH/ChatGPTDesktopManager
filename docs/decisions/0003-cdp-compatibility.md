@@ -1,6 +1,6 @@
 # ChatGPT renderer compatibility
 
-The current-profile mode requests a loopback debugger when Windows activates the official `OpenAI.Codex_2p2nqsd0c76g0!App` entry. The opt-in wallpaper profile uses a dedicated browser-data directory and launches the verified Store executable directly so the runtime receives the debugger and profile arguments. Either mode requires ChatGPT to be fully closed before launch. The manager leaves package files and WindowsApps permissions intact.
+The current-profile mode requests a loopback debugger when Windows activates the official `OpenAI.Codex_2p2nqsd0c76g0!App` entry. The opt-in wallpaper profile tries the verified installed executable first. If Windows denies direct launch, the manager uses the same registered package entry with the wallpaper profile arguments. The OpenAI download and the Microsoft Store install both use this registration. The manager requires a newly written `DevToolsActivePort` record in the wallpaper profile and verifies listener ownership before connecting. Either mode requires ChatGPT to be fully closed before launch.
 
 Read-only inspection of the installed x64 `26.1123.13983.0` package found the packaged Electron entry in `app/resources/app.asar` and `webview/index.html` in `app/resources/webview.asar`. The bootstrap builds the main page URL from `app://-` and `index.html`, with an optional internal route. The page CSP permits image data URIs. The renderer styles declare the app-shell main surface and its background token. The manager uses that surface for the image and a theme-aware tint. No installed app files or profile data were changed.
 
@@ -8,7 +8,7 @@ The connection requires the activated PID, process start time, official package 
 
 Chrome 136 limits debug flags with the default Chrome profile. Codex Dynamic Skin reports successful loopback debugging with a separate profile on Store build `26.803.10989.0`. Some builds deny direct launch through WindowsApps. A live, consented compatibility test must verify the endpoint, visible wallpaper, interaction and normal restart for the installed ChatGPT build. [Windows compatibility notes](https://github.com/CCDawn/Codex-Dynamic-Skin/blob/main/docs/platforms.md)
 
-The local debugger has no peer authentication. The manager records that a launch was attempted before asking Windows to activate the debugger. The warning persists across manager restarts. Restoring the official appearance requires ChatGPT to exit before the manager clears the warning and reopens ChatGPT without debug arguments.
+The local debugger has no peer authentication. The manager writes a recovery record before requesting launch. A rejected launch clears its record only after Windows confirms every ChatGPT process has exited. Otherwise the warning persists across manager restarts. Restoring the official appearance requires ChatGPT to exit before the manager clears the warning and reopens ChatGPT without debug arguments.
 
 Before opening a theme session, the manager checks `%LOCALAPPDATA%\CodexDreamSkin\state.json` after user consent and before creating its own restart marker. It compares the recorded injector PID and start time with Windows. A live match or an unverifiable record blocks activation. Missing processes and reused PIDs clear the check. The check is read-only and covers the default Dream Skin state location.
 

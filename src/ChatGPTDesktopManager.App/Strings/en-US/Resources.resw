@@ -126,14 +126,15 @@
   <data name="ThemeAppMustExit" xml:space="preserve"><value>Save your work and fully quit ChatGPT, including its tray icon. Then retry or restore the official appearance.</value></data>
   <data name="ThemeOfficialAppUnavailable" xml:space="preserve"><value>Install the official ChatGPT desktop app to enable in-app themes.</value></data>
   <data name="ThemeActivationFailed" xml:space="preserve"><value>The manager could not start ChatGPT for in-app themes.</value></data>
+  <data name="ThemeDebugLaunchDenied" xml:space="preserve"><value>Windows rejected the debug launch for this registered ChatGPT package.</value></data>
   <data name="ThemeProcessUnverified" xml:space="preserve"><value>The manager could not verify the ChatGPT process started for this session.</value></data>
   <data name="ThemeListenerUnverified" xml:space="preserve"><value>ChatGPT did not open a verified debugger with the current profile. Restore the official appearance, then try the wallpaper profile.</value></data>
   <data name="ThemeWallpaperProfileStarted" xml:space="preserve"><value>Wallpaper profile started. Sign in if prompted, then apply a theme.</value></data>
-  <data name="ThemeWallpaperProfileUnavailable" xml:space="preserve"><value>ChatGPT did not open a verified debugger with the wallpaper profile. Restore the official appearance to return to your usual profile.</value></data>
+  <data name="ThemeWallpaperProfileUnavailable" xml:space="preserve"><value>This ChatGPT build did not expose a verified debugger in the wallpaper profile. Restore the official appearance to return to your usual profile.</value></data>
   <data name="ThemeUnavailable" xml:space="preserve"><value>A compatible ChatGPT renderer could not be verified with the current profile.</value></data>
   <data name="ThemeDreamSkinActive" xml:space="preserve"><value>Dream Skin is still running. Save your work, restore the official appearance in Dream Skin, then exit it and retry.</value></data>
   <data name="ThemeDreamSkinStateUnverified" xml:space="preserve"><value>The saved Dream Skin session could not be checked. Verify that it has restored the official appearance and exited, then retry.</value></data>
-  <data name="ThemeAccessDenied" xml:space="preserve"><value>Windows denied access to the ChatGPT app.</value></data>
+  <data name="ThemeAccessDenied" xml:space="preserve"><value>Windows denied access while preparing or verifying the theme session.</value></data>
   <data name="ThemeApplied" xml:space="preserve"><value>Theme applied to the connected ChatGPT window.</value></data>
   <data name="ThemePaused" xml:space="preserve"><value>Theme paused. The debugger is still open.</value></data>
   <data name="ThemeChangeFailed" xml:space="preserve"><value>ChatGPT did not confirm the change. Restore the official appearance if the session ended.</value></data>

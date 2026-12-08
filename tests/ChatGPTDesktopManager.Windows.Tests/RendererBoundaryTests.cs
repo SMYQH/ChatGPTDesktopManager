@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text;
 using ChatGPTDesktopManager.Core.Appearance;
 using ChatGPTDesktopManager.Windows.Appearance;
@@ -107,11 +108,93 @@ public sealed class RendererBoundaryTests
     {
         const string executable = @"C:\Program Files\WindowsApps\OpenAI.Codex\app\ChatGPT.exe";
         const string profile = @"C:\Manager Data\WallpaperProfile";
-        var launch = ChatGptDebugLauncher.CreateWallpaperLaunch(executable, 43210, profile);
+        var launch = ChatGptDebugLauncher.CreateWallpaperLaunch(executable, profile);
 
         Assert.Equal(executable, launch.FileName);
-        Assert.Equal(["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=43210",
+        Assert.Equal(["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
             "--user-data-dir=" + profile], launch.ArgumentList);
+        Assert.Equal("""
+            --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 "--user-data-dir=C:\Manager Data\WallpaperProfile"
+            """, ChatGptDebugLauncher.WallpaperActivationArguments(profile));
+    }
+
+    [Fact]
+    public void DirectLaunchDenialRetriesThroughWindowsPackageActivation()
+    {
+        const string executable = @"C:\Program Files\WindowsApps\OpenAI.Codex\app\ChatGPT.exe";
+        const string profile = @"C:\Manager Data\WallpaperProfile";
+        var pid = ChatGptDebugLauncher.LaunchWallpaper(executable, profile,
+            _ => throw new Win32Exception(5), arguments =>
+            {
+                Assert.Equal(ChatGptDebugLauncher.WallpaperActivationArguments(profile), arguments);
+                return 101;
+            });
+
+        Assert.Equal(101, pid);
+    }
+
+    [Fact]
+    public void AmbiguousDirectLaunchFailureDoesNotStartASecondProcess()
+    {
+        Assert.Throws<InvalidOperationException>(() => ChatGptDebugLauncher.LaunchWallpaper(
+            @"C:\WindowsApps\app\ChatGPT.exe", @"C:\Manager Data\WallpaperProfile",
+            _ => throw new InvalidOperationException(),
+            _ => throw new Exception("Unexpected package activation.")));
+    }
+
+    [Fact]
+    public void WallpaperProfileRequiresAFreshAndValidDevToolsPortFile()
+    {
+        var profile = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(profile.FullName, "DevToolsActivePort");
+        const string endpoint = "/devtools/browser/5c0317b9-2ac6-4df1-b0ca-a34da0bf7d84";
+        try
+        {
+            File.WriteAllText(path, "43210\n" + endpoint);
+            var launchTime = DateTime.UtcNow;
+            File.SetLastWriteTimeUtc(path, launchTime.AddMinutes(-1));
+            Assert.Null(WallpaperDebugPort.Read(profile.FullName, launchTime));
+            File.SetLastWriteTimeUtc(path, launchTime.AddSeconds(1));
+            Assert.Equal(43210, WallpaperDebugPort.Read(profile.FullName, launchTime));
+
+            File.WriteAllText(path, "43210\n/devtools/page/unverified");
+            File.SetLastWriteTimeUtc(path, launchTime.AddSeconds(1));
+            Assert.Null(WallpaperDebugPort.Read(profile.FullName, launchTime));
+        }
+        finally
+        {
+            profile.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectedLaunchClearsItsMarkerOnlyWhenChatGptHasExited(bool chatGptRunning)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
+                _ => Task.FromResult(new ChatGptProcessState(chatGptRunning ? [DateTimeOffset.UtcNow] : [],
+                    HasUnknownProcess: false)),
+                () => throw new InvalidOperationException("A rejected launch must not reopen ChatGPT."));
+            var activation = await session.ActivateWithRecoveryAsync(() =>
+            {
+                Assert.True(File.Exists(marker));
+                throw new Win32Exception(5);
+            }, TestContext.Current.CancellationToken);
+
+            Assert.Null(activation);
+            Assert.Equal(chatGptRunning, File.Exists(marker));
+            Assert.Equal(chatGptRunning ? CdpPortStatus.ClosureUnconfirmed : CdpPortStatus.Closed, session.PortStatus);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]

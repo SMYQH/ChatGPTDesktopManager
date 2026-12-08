@@ -133,7 +133,8 @@
   <data name="ThemeUnavailable" xml:space="preserve"><value>无法在当前用户配置下验证兼容的 ChatGPT 渲染器。</value></data>
   <data name="ThemeDreamSkinActive" xml:space="preserve"><value>Dream Skin 仍在运行。请保存工作，在 Dream Skin 中恢复官方外观，退出后重试。</value></data>
   <data name="ThemeDreamSkinStateUnverified" xml:space="preserve"><value>无法核验 Dream Skin 保存的会话。请确认已通过 Dream Skin 恢复官方外观并退出，然后重试。</value></data>
-  <data name="ThemeAccessDenied" xml:space="preserve"><value>Windows 拒绝访问 ChatGPT 应用。</value></data>
+  <data name="ThemeAccessDenied" xml:space="preserve"><value>Windows 拒绝访问用于准备或验证主题会话的资源。</value></data>
+  <data name="ThemeDebugLaunchDenied" xml:space="preserve"><value>Windows 拒绝以调试模式启动已注册的 ChatGPT 程序包。</value></data>
   <data name="ThemeApplied" xml:space="preserve"><value>已将主题应用到连接的 ChatGPT 窗口。</value></data>
   <data name="ThemePaused" xml:space="preserve"><value>主题已暂停。调试端口仍然开放。</value></data>
   <data name="ThemeChangeFailed" xml:space="preserve"><value>ChatGPT 未确认更改。如果会话已结束，请恢复官方外观。</value></data>

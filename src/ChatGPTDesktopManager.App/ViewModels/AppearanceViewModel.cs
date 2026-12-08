@@ -87,6 +87,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             CdpCapability.DreamSkinStateUnverified => ("ThemeDreamSkinStateUnverified", "dream-skin-unverified"),
             CdpCapability.OfficialAppUnavailable => ("ThemeOfficialAppUnavailable", "app-unavailable"),
             CdpCapability.AppActivationFailed => ("ThemeActivationFailed", "activation-failed"),
+            CdpCapability.DebugLaunchDenied => ("ThemeDebugLaunchDenied", "debug-launch-denied"),
             CdpCapability.ProcessUnverified => ("ThemeProcessUnverified", "process-unverified"),
             CdpCapability.NoVerifiedListener => (useWallpaperProfile ? "ThemeWallpaperProfileUnavailable" : "ThemeListenerUnverified",
                 "listener-unverified"),

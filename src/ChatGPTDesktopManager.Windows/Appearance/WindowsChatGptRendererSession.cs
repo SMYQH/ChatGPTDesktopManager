@@ -63,31 +63,44 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 return new(CdpCapability.OfficialAppUnavailable, CdpPortStatus.Closed);
 
             failure = CdpCapability.AppActivationFailed;
-            var port = ChatGptDebugLauncher.SelectLoopbackPort();
-            var activation = await Task.Run(() => ActivateDebugSession(port, useWallpaperProfile ? executable : null),
-                cancellationToken).ConfigureAwait(false);
+            int? port = useWallpaperProfile ? null : ChatGptDebugLauncher.SelectLoopbackPort();
+            if (useWallpaperProfile)
+                await Task.Run(() => PrepareWallpaperProfile(_wallpaperProfile), cancellationToken).ConfigureAwait(false);
+            var activation = await ActivateWithRecoveryAsync(
+                () => useWallpaperProfile ? ChatGptDebugLauncher.LaunchWallpaper(executable, _wallpaperProfile)
+                    : ChatGptDebugLauncher.Activate(port), cancellationToken).ConfigureAwait(false);
+            if (activation is not { } launched)
+                return new(CdpCapability.DebugLaunchDenied, PortStatus);
 
             failure = CdpCapability.ProcessUnverified;
-            using var process = Process.GetProcessById(activation.ProcessId);
+            using var process = Process.GetProcessById(launched.ProcessId);
             var started = process.StartTime.ToUniversalTime();
-            if (started < activation.Before || !ChatGptProcesses.IsSameOfficialProcess(activation.ProcessId, started, executable))
+            if (started < launched.Before || !ChatGptProcesses.IsSameOfficialProcess(launched.ProcessId, started, executable))
                 return new(failure, PortStatus);
 
-            bool OwnerMatches() => ChatGptProcesses.IsSameOfficialProcess(activation.ProcessId, started, executable)
-                && VerifiedDebugListener.IsOwnedLoopbackListener(port, activation.ProcessId);
+            bool OwnerMatches(int candidate) => ChatGptProcesses.IsSameOfficialProcess(launched.ProcessId, started, executable)
+                && VerifiedDebugListener.IsOwnedLoopbackListener(candidate, launched.ProcessId);
 
             failure = CdpCapability.NoVerifiedListener;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(useWallpaperProfile ? 30 : 10));
-            while (!OwnerMatches())
+            // In wallpaper profile mode, a fresh port file proves Chromium opened the selected profile.
+            int verifiedPort;
+            while (true)
             {
+                if ((port ?? WallpaperDebugPort.Read(_wallpaperProfile, launched.Before)) is { } candidate
+                    && OwnerMatches(candidate))
+                {
+                    verifiedPort = candidate;
+                    break;
+                }
                 if (process.HasExited)
                     return new(CdpCapability.ProcessUnverified, PortStatus);
                 await Task.Delay(250, timeout.Token).ConfigureAwait(false);
             }
 
             failure = CdpCapability.RendererUnverified;
-            var connection = await LoopbackCdpConnection.ConnectAsync(port, OwnerMatches, timeout.Token)
+            var connection = await LoopbackCdpConnection.ConnectAsync(verifiedPort, () => OwnerMatches(verifiedPort), timeout.Token)
                 .ConfigureAwait(false);
             _connection = connection;
             connection.ConnectionLost += OnConnectionLost;
@@ -98,8 +111,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             }
             return new(CdpCapability.Started, CdpPortStatus.Open);
         }
-        catch (Exception error) when (error is UnauthorizedAccessException or Win32Exception { NativeErrorCode: 5 }
-            || error.HResult == unchecked((int)0x80070005))
+        catch (Exception error) when (ChatGptDebugLauncher.IsAccessDenied(error))
         {
             return new(CdpCapability.AccessDenied, PortStatus);
         }
@@ -114,24 +126,45 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         }
     }
 
-    private (int ProcessId, DateTime Before) ActivateDebugSession(int port, string? executable)
+    internal async Task<(int ProcessId, DateTime Before)?> ActivateWithRecoveryAsync(Func<int> launch,
+        CancellationToken cancellationToken)
     {
-        if (executable is not null)
-            PrepareWallpaperProfile(_wallpaperProfile);
-        Directory.CreateDirectory(Path.GetDirectoryName(_pending)!);
-        using (var journal = new FileStream(_pending, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+        var activation = await Task.Run<(int ProcessId, DateTime Before)?>(() =>
         {
-            _restartRequired = true;
-            journal.WriteByte(1);
-            journal.Flush(flushToDisk: true);
-        }
-        var before = DateTime.UtcNow;
-        if (executable is null)
-            return (ChatGptDebugLauncher.Activate(port), before);
+            WriteRestartMarker();
+            var before = DateTime.UtcNow;
+            try
+            {
+                return (launch(), before);
+            }
+            catch (Exception error) when (ChatGptDebugLauncher.IsAccessDenied(error))
+            {
+                return null;
+            }
+        }, cancellationToken).ConfigureAwait(false);
 
-        // Owl activation can interpret Chromium arguments as a URL. Start the verified Store executable directly.
-        using var process = Process.Start(ChatGptDebugLauncher.CreateWallpaperLaunch(executable, port, _wallpaperProfile));
-        return (process?.Id ?? throw new InvalidOperationException("ChatGPT did not return a process ID."), before);
+        if (activation is null)
+        {
+            try
+            {
+                if ((await _readProcesses(CancellationToken.None).ConfigureAwait(false)).HasExited)
+                    await Task.Run(ClearRestartMarker).ConfigureAwait(false);
+            }
+            catch (Exception error) when (IsRendererError(error))
+            {
+                // Keep the recovery warning if Windows cannot confirm closure or remove the record.
+            }
+        }
+        return activation;
+    }
+
+    private void WriteRestartMarker()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_pending)!);
+        using var journal = new FileStream(_pending, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+        _restartRequired = true;
+        journal.WriteByte(1);
+        journal.Flush(flushToDisk: true);
     }
 
     private static void PrepareWallpaperProfile(string path)

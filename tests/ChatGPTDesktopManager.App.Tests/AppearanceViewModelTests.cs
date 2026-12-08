@@ -51,6 +51,7 @@ public sealed class AppearanceViewModelTests
     [InlineData(CdpCapability.AppActivationFailed, "ThemeActivationFailed", "start-activation-failed")]
     [InlineData(CdpCapability.ProcessUnverified, "ThemeProcessUnverified", "start-process-unverified")]
     [InlineData(CdpCapability.NoVerifiedListener, "ThemeListenerUnverified", "start-listener-unverified")]
+    [InlineData(CdpCapability.DebugLaunchDenied, "ThemeDebugLaunchDenied", "start-debug-launch-denied")]
     [InlineData(CdpCapability.RendererUnverified, "ThemeUnavailable", "start-renderer-unverified")]
     [InlineData(CdpCapability.UnsupportedDefaultProfile, "ThemeUnavailable", "start-profile-unsupported")]
     public async Task ExportIdentifiesTheStartupFailureAndTheApplyFailure(CdpCapability failure, string status, string startEvent)
