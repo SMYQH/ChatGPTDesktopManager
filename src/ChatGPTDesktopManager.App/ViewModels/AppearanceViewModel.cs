@@ -25,8 +25,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     private readonly Dictionary<string, int> _pendingTransparencies = new(StringComparer.Ordinal);
     private string? _appliedThemeId;
     private string? _pausedThemeId;
-    private int _appliedTransparency = WallpaperTransparency.Default;
-    private int _pausedTransparency = WallpaperTransparency.Default;
+    private int _resumeTransparency = WallpaperTransparency.Default;
 
     public IReadOnlyList<ThemeManifest> Themes
     {
@@ -180,11 +179,12 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         await SettleTransparencyAsync();
         await RunSessionAsync("pause", async (active, token) =>
         {
-            var themeId = _appliedThemeId;
-            var transparency = _appliedTransparency;
             var result = await active.PauseAsync(token);
             if (result == ThemeChangeResult.Completed)
-                TrackPaused(themeId, transparency);
+            {
+                _pausedThemeId = _appliedThemeId;
+                _appliedThemeId = null;
+            }
             return result == ThemeChangeResult.Completed
                 ? ("ThemePaused", "completed") : ("ThemeChangeFailed", "failed");
         });
@@ -196,10 +196,10 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         await RunSessionAsync("resume", async (active, token) =>
         {
             var themeId = _pausedThemeId;
-            var transparency = themeId is null ? Transparency : _pausedTransparency;
+            var transparency = themeId is null ? Transparency : _resumeTransparency;
             var result = await active.ResumeAsync(transparency, token);
             if (result == ThemeChangeResult.Completed)
-                TrackResumed(themeId, transparency);
+                TrackApplied(themeId, transparency);
             return ApplyStatus(result);
         });
     }
@@ -354,10 +354,10 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         await RunSessionAsync("transparency", async (active, token) =>
         {
             var result = await active.SetTransparencyAsync(value, token);
-            if (result == ThemeChangeResult.Completed && _appliedThemeId == themeId)
-                _appliedTransparency = value;
-            if (result != ThemeChangeResult.Completed && active.PortStatus == CdpPortStatus.Open
-                && transparencyStore is not null && saved)
+            var persisted = transparencyStore is not null && saved;
+            if (_appliedThemeId == themeId && (result == ThemeChangeResult.Completed || persisted))
+                _resumeTransparency = value;
+            if (result != ThemeChangeResult.Completed && active.PortStatus == CdpPortStatus.Open && persisted)
                 return ("ThemeTransparencySavedNotApplied", "failed");
             return ApplyStatus(result);
         }, canCancel: false);
@@ -417,7 +417,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         if (changed && trackChange && themeId is not null)
             AdvanceTransparencyVersion(themeId);
         if (themeId is not null && themeId == _pausedThemeId)
-            _pausedTransparency = transparency;
+            _resumeTransparency = transparency;
         if (changed)
             SetProperty(ref _transparency, transparency);
     }
@@ -449,24 +449,10 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
 
     private bool IsCurrentTransparency(string themeId, int version) => GetTransparencyVersion(themeId) == version;
 
-    private void TrackApplied(string themeId, int transparency)
+    private void TrackApplied(string? themeId, int transparency)
     {
         _appliedThemeId = themeId;
-        _appliedTransparency = transparency;
-        _pausedThemeId = null;
-    }
-
-    private void TrackPaused(string? themeId, int transparency)
-    {
-        _pausedThemeId = themeId;
-        _pausedTransparency = transparency;
-        _appliedThemeId = null;
-    }
-
-    private void TrackResumed(string? themeId, int transparency)
-    {
-        _appliedThemeId = themeId;
-        _appliedTransparency = transparency;
+        _resumeTransparency = transparency;
         _pausedThemeId = null;
     }
 
@@ -474,8 +460,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     {
         _appliedThemeId = null;
         _pausedThemeId = null;
-        _appliedTransparency = WallpaperTransparency.Default;
-        _pausedTransparency = WallpaperTransparency.Default;
+        _resumeTransparency = WallpaperTransparency.Default;
     }
 
     private static (string StatusKey, string Outcome) ApplyStatus(ThemeChangeResult result) => result switch
@@ -492,8 +477,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         await RunSessionAsync("restore", async (active, token) =>
         {
             var result = await active.RestoreOfficialAsync(token);
-            if (result.AppearanceRestored)
-                ClearTrackedThemes();
+            ClearTrackedThemes();
             if (result.RecordCleanupFailed)
                 return ("ThemeRestoreRecordBlocked", "record-blocked");
             if (!result.AppearanceRestored && result.PortStatus == CdpPortStatus.Open)

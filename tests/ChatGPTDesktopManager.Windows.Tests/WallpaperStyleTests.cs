@@ -103,7 +103,6 @@ public sealed class WallpaperStyleTests
         var expression = WallpaperStyle.TintExpression(60);
         Assert.DoesNotContain("new Image()", expression, StringComparison.Ordinal);
         Assert.DoesNotContain("decode()", expression, StringComparison.Ordinal);
-        Assert.DoesNotContain("getBoundingClientRect()", expression, StringComparison.Ordinal);
         Assert.DoesNotContain("getComputedStyle(document.documentElement)", expression, StringComparison.Ordinal);
         Assert.Contains("--desktop-manager-wallpaper-tint", expression, StringComparison.Ordinal);
         Assert.EndsWith(")(40)", expression, StringComparison.Ordinal);

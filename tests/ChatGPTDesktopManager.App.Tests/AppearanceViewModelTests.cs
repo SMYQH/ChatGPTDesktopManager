@@ -452,6 +452,32 @@ public sealed class AppearanceViewModelTests
     }
 
     [Fact]
+    public async Task ResumeUsesSavedTransparencyAfterTheLiveTintIsUnconfirmed()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var transparency = new MemoryTransparencyStore();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), null, transparency);
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+        await viewModel.StartSessionAsync(consent: true);
+        renderer.RejectNextTint = true;
+        viewModel.ChooseTransparency(60);
+        await viewModel.CommitPendingTransparencyAsync();
+        Assert.Equal(WallpaperTransparency.Default, renderer.Transparency);
+        Assert.Equal(60, await transparency.ReadAsync(viewModel.Selected!.Id, token));
+
+        await viewModel.PauseAsync();
+        Assert.Equal(ThemeApplicationState.Paused, viewModel.SessionState);
+        await viewModel.ResumeAsync();
+
+        Assert.Equal(ThemeApplicationState.Applied, viewModel.SessionState);
+        Assert.Equal(60, renderer.Transparency);
+        Assert.Equal(1, renderer.StartCalls);
+    }
+
+    [Fact]
     public async Task FailedLiveRestoreCanBeRetriedInTheSameSession()
     {
         var token = TestContext.Current.CancellationToken;

@@ -619,6 +619,52 @@ public sealed class LoopbackCdpConnectionTests
         Assert.False(connection.IsOpen);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationEndsTheWaitForAStalledListenerCheck(bool afterWrite)
+    {
+        await using var renderer = new Renderer();
+        var checkEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCheck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checksBeforeStall = 0;
+        using var connection = await renderer.ConnectAsync(Token, () =>
+        {
+            if (Interlocked.Decrement(ref checksBeforeStall) == 0)
+            {
+                checkEntered.TrySetResult();
+                releaseCheck.Task.GetAwaiter().GetResult();
+            }
+            return true;
+        });
+        await connection.SetStyleAsync(static writer => writer.WriteStringValue("original"), 0, Token);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        // The frame check has two checks of its own before the stylesheet command starts.
+        Interlocked.Exchange(ref checksBeforeStall, afterWrite ? 4 : 3);
+        var write = Task.Run(() => connection.SetStyleAsync(static writer => writer.WriteStringValue("updated"),
+            0, cancellation.Token), Token);
+        try
+        {
+            await checkEntered.Task.WaitAsync(TimeSpan.FromSeconds(3), Token);
+            cancellation.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => write.WaitAsync(TimeSpan.FromSeconds(2), Token));
+            Assert.Equal(!afterWrite, connection.IsOpen);
+            Assert.Equal(afterWrite ? 2 : 1, renderer.Requests.Count(request =>
+                request.GetProperty("method").GetString() == "CSS.setStyleSheetText"));
+        }
+        finally
+        {
+            releaseCheck.TrySetResult();
+            try { await write.WaitAsync(TimeSpan.FromSeconds(3), Token); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        }
+
+        if (!afterWrite)
+            Assert.True(await connection.SetStyleAsync(static writer => writer.WriteStringValue("retried"), 0, Token));
+    }
+
     private sealed class Renderer : IAsyncDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);

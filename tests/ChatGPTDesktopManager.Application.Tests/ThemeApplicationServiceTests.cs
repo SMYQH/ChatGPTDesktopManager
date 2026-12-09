@@ -109,6 +109,28 @@ public sealed class ThemeApplicationServiceTests
         Assert.Equal(ThemeApplicationState.Applied, service.State);
     }
 
+    [Fact]
+    public async Task FailedApplyAfterUnconfirmedRestoreDoesNotReapplyOldWallpaper()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new Renderer { RestoreResult = new(false, CdpPortStatus.Open) };
+        var service = new ThemeApplicationService(renderer);
+        var previous = new ValidatedTheme(new(1, "one", "One", "", "assets/one.png"), new byte[] { 1 });
+        var next = new ValidatedTheme(new(1, "two", "Two", "", "assets/two.png"), new byte[] { 2 });
+        await service.StartAsync(true, token);
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(previous, 30, token));
+
+        var restored = await service.RestoreOfficialAsync(token);
+        Assert.False(restored.AppearanceRestored);
+        Assert.Equal(CdpPortStatus.Open, restored.PortStatus);
+        renderer.NotRenderedNextWrite = true;
+        Assert.Equal(ThemeChangeResult.WallpaperNotRendered, await service.ApplyAsync(next, 60, token));
+
+        Assert.Null(renderer.Theme);
+        Assert.Equal(1, renderer.Starts);
+        Assert.Equal(CdpPortStatus.Open, service.PortStatus);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

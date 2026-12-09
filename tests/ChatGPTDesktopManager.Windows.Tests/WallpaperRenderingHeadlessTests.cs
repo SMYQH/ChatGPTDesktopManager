@@ -72,6 +72,8 @@ public sealed partial class WallpaperRenderingTests
             Assert.Equal("verified", root.GetProperty("applied").GetString());
             Assert.Equal("surface-missing", root.GetProperty("tintBetweenRoutes").GetString());
             Assert.Equal("surface-missing", root.GetProperty("tintWithCssHiddenRoute").GetString());
+            Assert.Equal("surface-missing", root.GetProperty("tintWithCollapsedRoute").GetString());
+            Assert.Equal("surface-missing", root.GetProperty("tintWithOffscreenRoute").GetString());
             Assert.Equal("verified", root.GetProperty("tintAfterRouteReturns").GetString());
             Assert.Equal("color(srgb 1 1 1 / 0.7)", root.GetProperty("defaultBackground").GetString());
             Assert.Equal(new[] { "rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "none", "none",
@@ -83,6 +85,7 @@ public sealed partial class WallpaperRenderingTests
             foreach (var obstruction in root.GetProperty("menuStripObstructions").EnumerateObject())
                 Assert.True(obstruction.Value.GetString() == "background-covered",
                     $"The wallpaper probe missed {obstruction.Name} on the menu strip: {obstruction.Value}");
+            Assert.Equal(0, root.GetProperty("obstructedMenuDecodes").GetInt32());
             Assert.Equal("verified", root.GetProperty("clearedMenuStrip").GetString());
             Assert.Equal("background-missing", root.GetProperty("wallpaperRemovedDuringDecode").GetString());
             Assert.Equal("background-covered", root.GetProperty("opaqueTintDuringDecode").GetString());
@@ -91,6 +94,8 @@ public sealed partial class WallpaperRenderingTests
             Assert.Equal("background-covered", root.GetProperty("obstructed").GetString());
             Assert.Equal("verified", root.GetProperty("cleared").GetString());
             Assert.Equal("background-covered", root.GetProperty("obstructedComposer").GetString());
+            Assert.Equal("background-covered", root.GetProperty("obstructedComposerDisclaimer").GetString());
+            Assert.Equal("verified", root.GetProperty("clearedComposerDisclaimer").GetString());
             Assert.Equal("background-covered", root.GetProperty("obstructedFooter").GetString());
             Assert.Equal("verified", root.GetProperty("clearedFooter").GetString());
             Assert.Equal("background-covered", root.GetProperty("obstructedDiffRow").GetString());
@@ -213,6 +218,18 @@ public sealed partial class WallpaperRenderingTests
                     const surfaceReady = () => (__SURFACE_READY__);
                     const verify = (expectedPercent = defaultPercent) => (__VERIFY__)(expectedPercent);
                     const tint = (expectedPercent = defaultPercent) => (__TINT__)(expectedPercent);
+                    const verifyDuringDecode = async update => {
+                        const decode = Image.prototype.decode;
+                        Image.prototype.decode = function () {
+                            update();
+                            return decode.call(this);
+                        };
+                        try {
+                            return await verify();
+                        } finally {
+                            Image.prototype.decode = decode;
+                        }
+                    };
                     const readChrome = () => {
                         const bar = getComputedStyle(document.querySelector(".h-toolbar-sm"));
                         const header = getComputedStyle(document.querySelector("[data-app-shell-titlebar]"));
@@ -236,6 +253,7 @@ public sealed partial class WallpaperRenderingTests
                         composerBody: readPaint("[data-composer-body]"),
                         composerUtility: readPaint("[data-composer-utility-rail]"),
                         composerAttachment: readPaint("[data-composer-attachment-pill]"),
+                        composerDisclaimer: readPaint(".composer-disclaimer"),
                         footerBefore: readPaint(footerSelector, "::before"),
                         footerAfter: readPaint(footerSelector, "::after"),
                         taskDiff: readPaint("[data-transcript-spacing] > div"),
@@ -261,6 +279,7 @@ public sealed partial class WallpaperRenderingTests
                             .thread-scroll-container > div:has(> [data-thread-scroll-footer]) {
                                 inset: 112px 0 auto; height: 24px;
                             }
+                            .composer-disclaimer { inset: 188px 0 auto; height: 24px; z-index: 3; }
                         `;
                         const wallpaperStyle = document.createElement("style");
                         const tintStyle = document.createElement("style");
@@ -309,12 +328,13 @@ public sealed partial class WallpaperRenderingTests
                     const openedMenu = await verify();
                     const menuStrip = document.querySelector(".h-toolbar-sm");
                     const menuStripObstructions = {};
+                    let obstructedMenuDecodes = 0;
                     for (const [property, value] of Object.entries({
                         background: "white", "border-bottom-color": "white",
                         "box-shadow": "inset 0 -5px white", "backdrop-filter": "blur(8px)"
                     })) {
                         menuStrip.style.setProperty(property, value, "important");
-                        menuStripObstructions[property] = await verify();
+                        menuStripObstructions[property] = await verifyDuringDecode(() => obstructedMenuDecodes++);
                         menuStrip.style.removeProperty(property);
                     }
                     menuStrip.removeAttribute("style");
@@ -328,20 +348,14 @@ public sealed partial class WallpaperRenderingTests
                     activeSurface.style.visibility = "hidden";
                     const tintWithCssHiddenRoute = tint();
                     activeSurface.style.removeProperty("visibility");
+                    activeSurface.style.height = "0";
+                    const tintWithCollapsedRoute = tint();
+                    activeSurface.style.removeProperty("height");
+                    activeSurface.style.transform = "translateX(100vw)";
+                    const tintWithOffscreenRoute = tint();
+                    activeSurface.style.removeProperty("transform");
                     const tintAfterRouteReturns = tint();
 
-                    const verifyDuringDecode = async update => {
-                        const decode = Image.prototype.decode;
-                        Image.prototype.decode = function () {
-                            update();
-                            return decode.call(this);
-                        };
-                        try {
-                            return await verify();
-                        } finally {
-                            Image.prototype.decode = decode;
-                        }
-                    };
                     const rootStyle = document.documentElement.style;
                     const wallpaperRemovedDuringDecode = await verifyDuringDecode(() =>
                         rootStyle.setProperty("background-image", "none", "important"));
@@ -365,6 +379,11 @@ public sealed partial class WallpaperRenderingTests
                     composerBody.style.setProperty("background-color", "white", "important");
                     const obstructedComposer = await verify();
                     composerBody.removeAttribute("style");
+                    const composerDisclaimer = document.querySelector(".composer-disclaimer");
+                    composerDisclaimer.style.setProperty("background-color", "white", "important");
+                    const obstructedComposerDisclaimer = await verify();
+                    composerDisclaimer.removeAttribute("style");
+                    const clearedComposerDisclaimer = await verify();
                     const footerObstruction = document.createElement("style");
                     footerObstruction.textContent = "#obstructed-footer::before { background: white !important; }";
                     document.querySelector(footerSelector).id = "obstructed-footer";
@@ -423,11 +442,14 @@ public sealed partial class WallpaperRenderingTests
                     const restoredStructuralPaint = readStructuralPaint();
                     await report("complete", {
                         surfaceReady: surfaceReady(), before, beforeChrome, tintWithoutWallpaper,
-                        appliedTint, applied, tintBetweenRoutes, tintWithCssHiddenRoute, tintAfterRouteReturns,
+                        appliedTint, applied, tintBetweenRoutes, tintWithCssHiddenRoute, tintWithCollapsedRoute,
+                        tintWithOffscreenRoute, tintAfterRouteReturns,
                         defaultBackground, appliedChrome,
-                        openedMenuHidden, openedMenuBackground, openedMenu, menuStripObstructions, clearedMenuStrip,
+                        openedMenuHidden, openedMenuBackground, openedMenu, menuStripObstructions, obstructedMenuDecodes,
+                        clearedMenuStrip,
                         wallpaperRemovedDuringDecode, opaqueTintDuringDecode, settingsOpenedDuringDecode,
                         expanded, obstructed, cleared, obstructedComposer,
+                        obstructedComposerDisclaimer, clearedComposerDisclaimer,
                         obstructedFooter, clearedFooter,
                         obstructedDiffRow, clearedDiffRow, obstructedMainContentTopFade, clearedMainContentTopFade,
                         beforeStructuralPaint, appliedStructuralPaint, restoredStructuralPaint,
@@ -764,7 +786,7 @@ public sealed partial class WallpaperRenderingTests
         AssertPixel(464, 4, "title bar", expectedRight);
 
         foreach (var (surface, y) in new[] { ("Settings", 64), ("composer", 88), ("top fade", 108),
-                     ("task diff", 144), ("thread footer", 172) })
+                     ("task diff", 144), ("thread footer", 172), ("composer disclaimer", 200) })
         {
             AssertPixel(80, y, surface, expectedLeft);
             AssertPixel(464, y, surface, expectedRight);

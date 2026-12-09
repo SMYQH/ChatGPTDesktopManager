@@ -67,7 +67,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
             HashSet<Uri>? failedTargets = null;
             while (true)
             {
-                RequireOwner(ownerMatches);
+                await RequireOwnerAsync(ownerMatches, cancellationToken).ConfigureAwait(false);
                 try
                 {
                     await socket.ConnectAsync(endpoint, transport, cancellationToken).ConfigureAwait(false);
@@ -124,7 +124,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
         var targetList = new byte[MaximumReplyBytes + 1];
         while (true)
         {
-            RequireOwner(ownerMatches);
+            await RequireOwnerAsync(ownerMatches, cancellationToken).ConfigureAwait(false);
             try
             {
                 using var response = await http.GetAsync(discoveryUrl,
@@ -403,7 +403,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var message = buildRequest(command.Id);
-            RequireOwner(_ownerMatches);
+            await RequireOwnerAsync(_ownerMatches, cancellationToken).ConfigureAwait(false);
             if (!IsOpen)
                 throw new InvalidDataException("The renderer connection closed.", Volatile.Read(ref _failure)?.Error);
             cancellationToken.ThrowIfCancellationRequested();
@@ -411,7 +411,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
             sendStarted = true;
             await _socket.SendAsync(message, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
             var reply = await command.Reply.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-            RequireOwner(_ownerMatches);
+            await RequireOwnerAsync(_ownerMatches, cancellationToken).ConfigureAwait(false);
             return reply;
         }
         catch (Exception error) when (error is WebSocketException or IOException
@@ -515,9 +515,12 @@ internal sealed class LoopbackCdpConnection : IDisposable
         styleSheetId is not null
         && (styleSheetId == Volatile.Read(ref _styleSheet) || styleSheetId == Volatile.Read(ref _tintSheet));
 
-    private static void RequireOwner(Func<bool> ownerMatches)
+    private static async Task RequireOwnerAsync(Func<bool> ownerMatches, CancellationToken cancellationToken)
     {
-        if (!ownerMatches())
+        // The native check cannot be interrupted. Bound the wait and discard its result on cancellation.
+        var matches = await Task.Run(ownerMatches, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!matches)
             throw new IOException("The renderer listener ownership changed.");
     }
 

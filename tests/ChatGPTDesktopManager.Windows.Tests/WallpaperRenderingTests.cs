@@ -46,6 +46,7 @@ public sealed partial class WallpaperRenderingTests
           [role="main"] { display: grid; grid-template-columns: 1fr 1fr; background: white; }
           .bg-token-main-surface-primary { background: linear-gradient(white, white); }
           .composer { position: absolute; bottom: 20px; left: 45%; width: 10%; height: 30px; background: #dce8dc; }
+          .composer-disclaimer { position: absolute; inset: auto 0 0; height: 18px; background: white; }
           [data-app-shell-focus-area="main"] { position: absolute; inset: 48px 0 0; z-index: 2; }
           .settings-surface, [data-composer-layout], [data-composer-body], [data-composer-utility-rail],
           [data-composer-attachment-pill], .alert-surface,
@@ -79,6 +80,7 @@ public sealed partial class WallpaperRenderingTests
                 <div class="thread-pane">
                   <div role="main"><div></div><aside class="bg-token-main-surface-primary"></aside></div>
                   <div class="composer"></div>
+                  <div class="composer-disclaimer"></div>
                 </div>
               </div>
             </div>

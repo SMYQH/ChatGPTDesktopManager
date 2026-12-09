@@ -331,11 +331,16 @@ public sealed class ThemeApplicationService
 
     private void MarkConnectionLost()
     {
+        ClearTrackedThemes();
+        PortStatus = CdpPortStatus.ClosureUnconfirmed;
+        State = ThemeApplicationState.Failed;
+    }
+
+    private void ClearTrackedThemes()
+    {
         _applied = null;
         _paused = null;
         _appliedTransparency = 0;
-        PortStatus = CdpPortStatus.ClosureUnconfirmed;
-        State = ThemeApplicationState.Failed;
     }
 
     public async Task<RendererRestoreResult> RestoreOfficialAsync(CancellationToken cancellationToken)
@@ -347,12 +352,8 @@ public sealed class ThemeApplicationService
             State = ThemeApplicationState.Restoring;
             var result = await _renderer.RestoreAsync(cancellationToken).ConfigureAwait(false);
             PortStatus = result.PortStatus;
-            if (result.AppearanceRestored)
-            {
-                _applied = null;
-                _paused = null;
-                _appliedTransparency = 0;
-            }
+            // An unconfirmed restore may have cleared one sheet. Roll back any subsequent failed Apply to empty sheets.
+            ClearTrackedThemes();
             State = result.AppearanceRestored ? ThemeApplicationState.NoTheme : ThemeApplicationState.Failed;
             return result;
         }

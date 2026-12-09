@@ -78,26 +78,26 @@ internal static class WallpaperStyle
 
     // Verify that the known visible structural layers have cleared after the full stylesheet write.
     private const string StructuralProbe = $$"""
-        const visible = {{IsVisible}};
-        for (const layer of document.querySelectorAll(`{{BackgroundLayers}}`)) {
-            if (!visible(layer)) continue;
-            if (!clear(getComputedStyle(layer)))
-                return "background-covered";
-        }
-        for (const bar of document.querySelectorAll(`{{ApplicationMenuBar}}`)) {
-            if (!visible(bar)) continue;
-            const paint = getComputedStyle(bar);
-            if (paint.boxShadow !== "none" || paint.backdropFilter !== "none" ||
-                (parseFloat(paint.borderBottomWidth) > 0 && paint.borderBottomColor !== "rgba(0, 0, 0, 0)"))
-                return "background-covered";
-        }
-        for (const footer of document.querySelectorAll(`{{MainSurface}} {{ThreadFooter}}{{ActivePage}}`)) {
-            if (visible(footer) && (!clear(getComputedStyle(footer, "::before")) || !clear(getComputedStyle(footer, "::after"))))
-                return "background-covered";
-        }
-        function clear(paint) {
-            return paint.backgroundImage === "none" && paint.backgroundColor === "rgba(0, 0, 0, 0)";
-        }
+        const structureClear = () => {
+            const visible = {{IsVisible}};
+            const clear = paint => paint.backgroundImage === "none" && paint.backgroundColor === "rgba(0, 0, 0, 0)";
+            for (const layer of document.querySelectorAll(`{{BackgroundLayers}}`)) {
+                if (visible(layer) && !clear(getComputedStyle(layer)))
+                    return false;
+            }
+            for (const bar of document.querySelectorAll(`{{ApplicationMenuBar}}`)) {
+                if (!visible(bar)) continue;
+                const paint = getComputedStyle(bar);
+                if (paint.boxShadow !== "none" || paint.backdropFilter !== "none" ||
+                    (parseFloat(paint.borderBottomWidth) > 0 && paint.borderBottomColor !== "rgba(0, 0, 0, 0)"))
+                    return false;
+            }
+            for (const footer of document.querySelectorAll(`{{MainSurface}} {{ThreadFooter}}{{ActivePage}}`)) {
+                if (visible(footer) && (!clear(getComputedStyle(footer, "::before")) || !clear(getComputedStyle(footer, "::after"))))
+                    return false;
+            }
+            return true;
+        };
         """;
 
     internal const string VerifyFunction = $$"""
@@ -105,8 +105,11 @@ internal static class WallpaperStyle
             const surfaceReady = () => {{SurfaceReadyExpression}};
             if (!surfaceReady()) return "surface-missing";
             {{TintProbe}}
+            {{StructuralProbe}}
             const initialTint = verifyTint();
             if (initialTint !== "verified") return initialTint;
+            // Route transitions can cover the wallpaper on several consecutive probes. Check paint before reading the image.
+            if (!structureClear()) return "background-covered";
             const art = getComputedStyle(document.documentElement).backgroundImage;
             if (!(art.startsWith('url("data:image/png;base64,') || art.startsWith('url("data:image/jpeg;base64,'))
                 || !art.endsWith('")'))
@@ -123,8 +126,7 @@ internal static class WallpaperStyle
             if (currentTint !== "verified") return currentTint;
             if (getComputedStyle(document.documentElement).backgroundImage !== art)
                 return "background-missing";
-            {{StructuralProbe}}
-            return "verified";
+            return structureClear() ? "verified" : "background-covered";
         })
         """;
 
@@ -132,8 +134,7 @@ internal static class WallpaperStyle
     // serializing or decoding it again. The full probe verifies the actual wallpaper when it is applied.
     internal const string TintFunction = $$"""
         ((expectedSurfacePercent) => {
-            if (![...document.querySelectorAll('{{MainSurface}}')].some(element => {{ElementVisibilityCheck}}))
-                return "surface-missing";
+            if (!({{SurfaceReadyExpression}})) return "surface-missing";
             {{TintProbe}}
             const tint = verifyTint();
             if (tint !== "verified") return tint;

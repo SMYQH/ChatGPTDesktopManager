@@ -37,4 +37,6 @@ For wallpaper work, read [CDP compatibility](../../../docs/decisions/0003-cdp-co
 
 Honor the requested test mode. Use the [headless wallpaper regression](../../../docs/RELEASING.md#headless-wallpaper-regression) to check compiled styles and probes without launching either app. Keep the multi-megabyte PNG fixture to catch Chromium dropping a long data URL declaration. Leave `DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS` unset in headless runs because it enables a WPF window. During authorized desktop testing, use the [signed-in wallpaper regression](../../../docs/RELEASING.md#signed-in-wallpaper-regression) to verify paint, tint-only updates, process continuity, and recovery.
 
+After a live tint failure with a successful save, keep the saved value for both explicit Apply and Pause followed by Resume. Regression tests should first confirm the previous tint was restored, then confirm Resume uses the saved value in the same session.
+
 Delegate clearly scoped, independent tasks to subagents when the current request calls for delegation. Keep the live desktop session with one agent and give parallel code changes disjoint file scopes.
