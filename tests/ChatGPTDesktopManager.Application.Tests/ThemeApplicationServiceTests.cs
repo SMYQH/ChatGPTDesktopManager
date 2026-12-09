@@ -143,6 +143,31 @@ public sealed class ThemeApplicationServiceTests
         Assert.Equal(CdpPortStatus.Open, service.PortStatus);
     }
 
+    [Fact]
+    public async Task CancellationAfterCompletedThemeWriteRollsBackPreviousThemeAndTransparency()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var renderer = new Renderer();
+        var service = new ThemeApplicationService(renderer);
+        await service.StartAsync(true, token);
+        var previous = new ValidatedTheme(new(1, "one", "One", "", null), ReadOnlyMemory<byte>.Empty);
+        var next = new ValidatedTheme(new(1, "two", "Two", "", null), ReadOnlyMemory<byte>.Empty);
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(previous, 20, token));
+        renderer.BeforeNextCompletedWrite = () => cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.ApplyAsync(next, 80, cancellation.Token));
+
+        Assert.Same(previous, renderer.Theme);
+        Assert.Equal(20, renderer.Transparency);
+        Assert.Equal(3, renderer.Writes);
+        Assert.Equal(ThemeApplicationState.Applied, service.State);
+        Assert.Equal(CdpPortStatus.Open, service.PortStatus);
+        Assert.Equal(CdpPortStatus.Open, renderer.PortStatus);
+        Assert.Equal(1, renderer.Starts);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -312,6 +337,32 @@ public sealed class ThemeApplicationServiceTests
     }
 
     [Fact]
+    public async Task CancellationAfterCompletedTintWriteRollsBackOnlyTransparency()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var renderer = new Renderer();
+        var service = new ThemeApplicationService(renderer);
+        await service.StartAsync(true, token);
+        var theme = new ValidatedTheme(new(1, "one", "One", "", "assets/one.png"), new byte[] { 1, 2, 3 });
+        await service.ApplyAsync(theme, 20, token);
+        var writes = renderer.Writes;
+        renderer.BeforeNextCompletedTint = () => cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.SetTransparencyAsync(80, cancellation.Token));
+
+        Assert.Same(theme, renderer.Theme);
+        Assert.Equal(writes, renderer.Writes);
+        Assert.Equal(2, renderer.TintWrites);
+        Assert.Equal(20, renderer.Transparency);
+        Assert.Equal(ThemeApplicationState.Applied, service.State);
+        Assert.Equal(CdpPortStatus.Open, service.PortStatus);
+        Assert.Equal(CdpPortStatus.Open, renderer.PortStatus);
+        Assert.Equal(1, renderer.Starts);
+    }
+
+    [Fact]
     public async Task CancelledSameThemeTintRollsBackWithoutTransferringTheWallpaper()
     {
         var token = TestContext.Current.CancellationToken;
@@ -407,6 +458,32 @@ public sealed class ThemeApplicationServiceTests
         Assert.Equal(60, renderer.Transparency);
         Assert.Equal(ThemeApplicationState.Applied, service.State);
         Assert.Equal(CdpPortStatus.Open, service.PortStatus);
+        Assert.Equal(1, renderer.Starts);
+    }
+
+    [Fact]
+    public async Task UnrenderedSameThemeTintUnavailableFullRetryRestoresPreviousTintWithoutRelaunch()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new Renderer();
+        var service = new ThemeApplicationService(renderer);
+        await service.StartAsync(true, token);
+        var theme = new ValidatedTheme(new(1, "one", "One", "", "assets/one.png"), new byte[] { 1, 2, 3 });
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(theme, 20, token));
+        var writes = renderer.Writes;
+        renderer.NotRenderedNextTint = true;
+        renderer.HasWallpaperSurface = false;
+
+        Assert.Equal(ThemeChangeResult.WallpaperSurfaceUnavailable,
+            await service.ApplyAsync(theme, 60, token));
+
+        Assert.Same(theme, renderer.Theme);
+        Assert.Equal(writes + 1, renderer.Writes);
+        Assert.Equal(2, renderer.TintWrites);
+        Assert.Equal(20, renderer.Transparency);
+        Assert.Equal(ThemeApplicationState.Applied, service.State);
+        Assert.Equal(CdpPortStatus.Open, service.PortStatus);
+        Assert.Equal(CdpPortStatus.Open, renderer.PortStatus);
         Assert.Equal(1, renderer.Starts);
     }
 
@@ -551,10 +628,22 @@ public sealed class ThemeApplicationServiceTests
         public TaskCompletionSource? WaitAfterActivation { get; init; }
         public TaskCompletionSource? WaitAfterNextWrite { get; set; }
         public TaskCompletionSource? WaitAfterNextTint { get; set; }
+        public Action? BeforeNextCompletedWrite
+        {
+            get => _beforeNextCompletedWrite;
+            set => _beforeNextCompletedWrite = value;
+        }
+        public Action? BeforeNextCompletedTint
+        {
+            get => _beforeNextCompletedTint;
+            set => _beforeNextCompletedTint = value;
+        }
         public TaskCompletionSource? WaitForPortStatus { get; set; }
         public TaskCompletionSource? ContinuePortStatus { get; set; }
         public RendererConnectionResult StartResult { get; init; } = new(CdpCapability.Started, CdpPortStatus.Open);
         public RendererRestoreResult RestoreResult { get; set; } = new(true, CdpPortStatus.Closed);
+        private Action? _beforeNextCompletedWrite;
+        private Action? _beforeNextCompletedTint;
         private CdpPortStatus _portStatus;
 
         public CdpPortStatus PortStatus
@@ -615,6 +704,7 @@ public sealed class ThemeApplicationServiceTests
             }
             if (DisconnectOnWrite)
                 LoseConnection();
+            Interlocked.Exchange(ref _beforeNextCompletedWrite, null)?.Invoke();
             return ThemeChangeResult.Completed;
         }
 
@@ -645,6 +735,7 @@ public sealed class ThemeApplicationServiceTests
             if (DisconnectOnTint)
                 LoseConnection();
 
+            Interlocked.Exchange(ref _beforeNextCompletedTint, null)?.Invoke();
             return ThemeChangeResult.Completed;
         }
 

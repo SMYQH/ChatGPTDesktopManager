@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using ChatGPTDesktopManager.Core.Appearance;
 using ChatGPTDesktopManager.Windows.Appearance;
 
@@ -108,6 +110,46 @@ public sealed partial class WallpaperRenderingTests
         }
     }
 
+    [Fact(Skip = "Set DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM to the Chromium executable to run the headless regression.",
+        SkipUnless = nameof(HeadlessChromiumRequested))]
+    public async Task Headless_chromium_screenshot_composites_wallpaper_under_the_windows_chrome()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        var executable = Path.GetFullPath(Environment.GetEnvironmentVariable(HeadlessBrowserSetting)
+            ?? throw new InvalidOperationException($"{HeadlessBrowserSetting} is not set."));
+        Assert.True(File.Exists(executable), $"Chromium executable does not exist: {executable}");
+
+        var styles = await ImportWallpaperStylesAsync(token);
+        var adjustedTint = RenderTint(60);
+        var profile = Directory.CreateTempSubdirectory("desktop-manager-wallpaper-headless-pixels-");
+        try
+        {
+            var fixturePath = Path.Combine(profile.FullName, "wallpaper-rendering.html");
+            await File.WriteAllTextAsync(fixturePath,
+                BuildHeadlessFixture(styles, adjustedTint, RenderTint(WallpaperTransparency.Maximum),
+                    RenderTint(WallpaperTransparency.Minimum)), token);
+
+            var applied = await CaptureHeadlessScreenshotAsync(executable, profile.FullName, fixturePath,
+                "applied", token);
+            AssertChromeStripPixels(applied, Color.FromRgb(255, 102, 102), Color.FromRgb(102, 102, 255),
+                "applied");
+
+            var baseline = await CaptureHeadlessScreenshotAsync(executable, profile.FullName, fixturePath,
+                "baseline", token);
+            AssertChromeStripPixels(baseline, Colors.White, Colors.White, "baseline");
+        }
+        catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Headless Chromium screenshots did not finish within 60 seconds: {executable}");
+        }
+        finally
+        {
+            await DeleteProfileAsync(profile.FullName);
+        }
+    }
+
     private static string BuildHeadlessFixture((string Wallpaper, string Tint) styles, string adjustedTint,
         string transparentTint, string opaqueTint)
     {
@@ -155,6 +197,31 @@ public sealed partial class WallpaperRenderingTests
                         taskDiff: readPaint("[data-transcript-spacing] > div"),
                         taskDiffRow: readPaint("[data-transcript-spacing] button")
                     });
+                    const pixelState = new URLSearchParams(location.search).get("pixel-state");
+                    const settle = () => new Promise(resolve =>
+                        requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+                    const makePixelFixtureTransparent = () => {
+                        const headerStyle = document.createElement("style");
+                        headerStyle.textContent = "main > header { background: transparent !important; }";
+                        document.head.append(headerStyle);
+                    };
+
+                    if (pixelState === "baseline") {
+                        makePixelFixtureTransparent();
+                        const wallpaperStyle = document.createElement("style");
+                        const tintStyle = document.createElement("style");
+                        document.head.append(wallpaperStyle, tintStyle);
+                        wallpaperStyle.textContent = __WALLPAPER__;
+                        tintStyle.textContent = __ADJUSTED_TINT__;
+                        wallpaperStyle.textContent = "";
+                        tintStyle.textContent = "";
+                        wallpaperStyle.remove();
+                        tintStyle.remove();
+                        await settle();
+                        publish("complete", { pixelState });
+                        return;
+                    }
 
                     const before = await verify();
                     const beforeChrome = readChrome();
@@ -174,6 +241,16 @@ public sealed partial class WallpaperRenderingTests
                     const applied = await verify();
                     const defaultBackground = getComputedStyle(document.body).backgroundColor;
                     const appliedChrome = readChrome();
+                    if (pixelState === "applied") {
+                        makePixelFixtureTransparent();
+                        tintStyle.textContent = __ADJUSTED_TINT__;
+                        const adjusted = await verify();
+                        if (adjusted !== "verified")
+                            throw new Error("The applied pixel fixture did not verify: " + adjusted);
+                        await settle();
+                        publish("complete", { pixelState, adjusted });
+                        return;
+                    }
                     const menu = document.querySelector("#application-menu-content");
                     menu.hidden = false;
                     const openedMenuHidden = menu.hidden;
@@ -275,7 +352,7 @@ public sealed partial class WallpaperRenderingTests
         JsonSerializer.Serialize(value).Replace("</", "<\\/", StringComparison.Ordinal);
 
     private static async Task<HeadlessProcessResult> RunHeadlessChromiumAsync(string executable, string profile,
-        string fixturePath, CancellationToken token)
+        string fixturePath, CancellationToken token, string? pixelState = null, string? screenshotPath = null)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -306,11 +383,12 @@ public sealed partial class WallpaperRenderingTests
                      "--run-all-compositor-stages-before-draw",
                      "--window-size=480,300",
                      $"--user-data-dir={profile}",
-                     "--virtual-time-budget=15000",
-                     "--dump-dom",
-                     new Uri(fixturePath).AbsoluteUri
+                     "--virtual-time-budget=15000"
                  })
             startInfo.ArgumentList.Add(argument);
+        startInfo.ArgumentList.Add(screenshotPath is null ? "--dump-dom" : $"--screenshot={screenshotPath}");
+        startInfo.ArgumentList.Add(new Uri(fixturePath).AbsoluteUri
+            + (pixelState is null ? string.Empty : $"?pixel-state={pixelState}"));
 
         using var process = new Process { StartInfo = startInfo };
         token.ThrowIfCancellationRequested();
@@ -340,6 +418,36 @@ public sealed partial class WallpaperRenderingTests
                     await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
             }
         }
+    }
+
+    private static async Task<BitmapSource> CaptureHeadlessScreenshotAsync(string executable, string profile,
+        string fixturePath, string pixelState, CancellationToken token)
+    {
+        var screenshotPath = Path.Combine(profile, $"wallpaper-{pixelState}.png");
+        var process = await RunHeadlessChromiumAsync(executable, profile, fixturePath, token, pixelState,
+            screenshotPath);
+        Assert.True(process.ExitCode == 0,
+            $"Headless Chromium screenshot failed.\n{process.StandardError}\n{process.StandardOutput}");
+        Assert.True(File.Exists(screenshotPath), $"Headless Chromium did not write {screenshotPath}.");
+
+        using var stream = File.OpenRead(screenshotPath);
+        var decoder = new PngBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        Assert.Single(decoder.Frames);
+        var screenshot = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
+        screenshot.Freeze();
+        return screenshot;
+    }
+
+    private static void AssertChromeStripPixels(BitmapSource screenshot, Color expectedMenuStrip,
+        Color expectedTitleBar, string state)
+    {
+        Assert.Equal(480, screenshot.PixelWidth);
+        Assert.Equal(300, screenshot.PixelHeight);
+        var menuStrip = ReadPixel(screenshot, 80, 4);
+        var titleBar = ReadPixel(screenshot, screenshot.PixelWidth - 16, 4);
+        Assert.True(Near(menuStrip, expectedMenuStrip) && Near(titleBar, expectedTitleBar),
+            $"Unexpected {state} Windows chrome pixels: menu strip {menuStrip} (expected {expectedMenuStrip}), " +
+            $"title bar {titleBar} (expected {expectedTitleBar}).");
     }
 
     private static JsonDocument ReadHeadlessResult(string output)

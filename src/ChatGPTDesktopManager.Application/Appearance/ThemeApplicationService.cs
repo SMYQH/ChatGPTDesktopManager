@@ -96,15 +96,19 @@ public sealed class ThemeApplicationService
                 return ThemeChangeResult.Failed;
             }
 
+            var tintNeedsRollback = false;
             if (next is not null && State == ThemeApplicationState.Applied && _paused is null
                 && _applied is { } current && IsSameTheme(current, next))
             {
                 // Re-applying the same theme would repeat a multi-megabyte transfer and image decode.
                 if (_appliedTransparency == transparency)
                     return ThemeChangeResult.Completed;
-                if (current.Manifest.Wallpaper is not null
-                    && await TryTransparencyAsync(transparency, cancellationToken).ConfigureAwait(false) is { } quick)
-                    return quick;
+                if (current.Manifest.Wallpaper is not null)
+                {
+                    if (await TryTransparencyAsync(transparency, cancellationToken).ConfigureAwait(false) is { } quick)
+                        return quick;
+                    tintNeedsRollback = true;
+                }
             }
 
             var previousState = State;
@@ -119,11 +123,20 @@ public sealed class ThemeApplicationService
                 {
                     if (reason == ThemeChangeResult.WallpaperSurfaceUnavailable)
                     {
-                        State = previousState;
+                        // The full write never reached the page, but the earlier tint command may have.
+                        State = tintNeedsRollback
+                            ? await RollbackTransparencyAsync(previousTransparency).ConfigureAwait(false)
+                            : previousState;
+                        if (_renderer.PortStatus != CdpPortStatus.Open)
+                        {
+                            MarkConnectionLost();
+                            return ThemeChangeResult.Failed;
+                        }
                         return reason;
                     }
                     if (reason == ThemeChangeResult.Completed)
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         _applied = next;
                         _appliedTransparency = transparency;
                         _paused = pause ? previousTheme : null;
@@ -190,6 +203,7 @@ public sealed class ThemeApplicationService
                 reason = await _renderer.SetTransparencyAsync(transparency, cancellationToken).ConfigureAwait(false);
                 if (reason == ThemeChangeResult.Completed && _renderer.PortStatus == CdpPortStatus.Open)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     _appliedTransparency = transparency;
                     State = ThemeApplicationState.Applied;
                     return reason;

@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
     private static readonly string IconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
     private readonly ShellPage _shell;
     private SystemTrayIconService? _tray;
+    private bool _waitingForTransparencySave;
 
     public MainWindow()
     {
@@ -38,11 +39,38 @@ public sealed partial class MainWindow : Window
 
         _shell = new ShellPage(AppWindow.Id);
         RootFrame.Content = _shell;
-        AppWindow.Closing += (_, args) => args.Cancel = !_shell.CanClose();
+        AppWindow.Closing += (_, args) => args.Cancel = !CanCloseAfterSaving();
         _shell.ThemeRiskChanged += ToggleTray;
         Closed += (_, _) => _tray?.Dispose();
         ToggleTray(_shell.ThemeRisk);
     }
+
+    private bool CanCloseAfterSaving()
+    {
+        if (_waitingForTransparencySave || !_shell.CanClose())
+            return false;
+
+        var saving = _shell.FlushWallpaperTransparencyAsync();
+        if (saving.IsCompletedSuccessfully)
+            return true;
+
+        _waitingForTransparencySave = DispatcherQueue.TryEnqueue(async () =>
+        {
+            try
+            {
+                await saving;
+            }
+            finally
+            {
+                _waitingForTransparencySave = false;
+            }
+
+            if (CanCloseAfterSaving())
+                Close();
+        });
+        return false;
+    }
+
     private void ToggleTray(bool show)
     {
         if (!show)
@@ -82,7 +110,7 @@ public sealed partial class MainWindow : Window
             new(Strings.Get("TrayExit"), true, () => DispatcherQueue.TryEnqueue(() =>
             {
                 ShowWindow();
-                if (_shell.CanClose())
+                if (CanCloseAfterSaving())
                     Close();
             }))
         ];

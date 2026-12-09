@@ -227,7 +227,7 @@ public sealed partial class AppearancePage : Page
         await FlushPendingTransparencyAsync();
     }
 
-    private async Task FlushPendingTransparencyAsync()
+    internal async Task FlushPendingTransparencyAsync()
     {
         _transparencyTimer.Stop();
         try

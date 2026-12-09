@@ -58,11 +58,20 @@ Dispatch Windows CI on a branch to build the delivery artifacts and run the inst
 
 Set `verify_wallpaper=true` to install native ChatGPT on both signed-out runners. The check captures the sign-in screen, the wallpaper and missing-file messages, and the recovery flow. It checks that the warning and Restore action stay visible while scrolling, then checks the original process ID, start time, and loopback listener across restore and reapply. After the test exits ChatGPT, it checks that restore clears the warning and recovery record without relaunching the app. Copied Diagnostics must identify both failure cases.
 
-The same run checks the pixels before applying a wallpaper, after applying it, and after restoring the background in an isolated WebView2 fixture. It loads the manager's stylesheet through CDP and exercises the shell, conversation layers, and renderer verification. Review `windows-wallpaper-rendering-x64` and `windows-wallpaper-rendering-ARM64` for the three captures. The signed-in ChatGPT check requires an interactive profile.
+The same run checks the pixels before applying a wallpaper, after applying it, and after restoring the background in an isolated WebView2 fixture. It loads the manager's stylesheet through CDP and exercises the shell, conversation layers, and renderer verification. Review `windows-wallpaper-rendering-x64` and `windows-wallpaper-rendering-ARM64` for the captures.
+
+## Signed-in wallpaper regression
+
+Run in an authorized desktop session using the current ChatGPT profile. Record the ChatGPT build and manager commit. Use a test conversation if capturing evidence.
+
+1. Fully quit ChatGPT. Select a wallpaper, enable in-app themes, and choose **Use current profile** after reading the debugger warning. Confirm the warning appears during startup and ChatGPT opens signed in to the existing account. Record the ChatGPT browser PID, start time, and IPv4 loopback listener owner.
+2. At 30% and 60%, check the Windows title bar, menu strip and open menu, home composer, task diff, thread footer, and Settings. Open and close Settings and return to the composer. Confirm controls respond and structural surfaces share the wallpaper tint in both light and dark themes.
+3. Test 0%, 100%, and **Reset to default**. Check Diagnostics for `transparency-verified` and confirm each slider-only update adds no `stylesheet-wallpaper` entry. Switch between two wallpapers to verify that each preserves its own slider value.
+4. Pause, resume, restore, and reapply. Check the recorded PID, start time, and listener owner after each action. Confirm Restore returns the official appearance while the warning stays visible. Fully quit ChatGPT and restore again. Confirm the warning and recovery record clear, the listener closes, and ChatGPT stays closed. Open ChatGPT manually and confirm the official appearance, sign-in, and test conversation are intact.
 
 ## Headless wallpaper regression
 
-Windows CI runs the headless regression on its x64 runner. It checks the compiled wallpaper and tint styles against a local shell fixture in an isolated Chromium profile. It checks paint on the Windows title bar, menu strip, open menu, settings, composer, task diff, and thread footer. It also checks transparency endpoints, obstruction detection, and restoration. ChatGPT and the manager can stay closed.
+Windows CI runs the headless regression on its x64 runner. It checks the compiled wallpaper and tint styles against a local shell fixture in an isolated Chromium profile. It checks paint on the Windows title bar, menu strip, open menu, settings, composer, task diff, and thread footer. Screenshot pixels confirm that the title bar and menu strip show the wallpaper at 60% transparency. The fixture also checks transparency endpoints, obstruction detection, and restoration. ChatGPT and the manager can stay closed.
 
 Set `DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM` to the browser executable. Leave `DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS` unset for headless runs because it enables the interactive WebView2 test.
 

@@ -68,6 +68,10 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     public AppearanceViewModel? AppearanceModel =>
         (_pages.GetValueOrDefault(ShellSection.Appearance) as AppearancePage)?.ViewModel;
 
+    internal Task FlushWallpaperTransparencyAsync() =>
+        (_pages.GetValueOrDefault(ShellSection.Appearance) as AppearancePage)?.FlushPendingTransparencyAsync()
+        ?? Task.CompletedTask;
+
     public void Select(ShellSection section) =>
         Navigation.SelectedItem = Navigation.MenuItems[(int)section];
 
