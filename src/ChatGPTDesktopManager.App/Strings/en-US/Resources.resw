@@ -111,12 +111,12 @@
   <data name="ThemeResume.Content" xml:space="preserve"><value>Resume theme</value></data>
   <data name="ThemeRestore.Content" xml:space="preserve"><value>Restore official appearance</value></data>
   <data name="ThemeConsentTitle" xml:space="preserve"><value>Enable the local debugger?</value></data>
-  <data name="ThemeConsentMessage" xml:space="preserve"><value>Save your work and fully quit ChatGPT before continuing. The manager applies the selected theme after connecting. The separate wallpaper profile may require another sign-in. Other processes on this computer can connect to the unauthenticated debugger. To close it, quit ChatGPT again and use Restore official appearance.</value></data>
+  <data name="ThemeConsentMessage" xml:space="preserve"><value>Save your work and fully quit ChatGPT before continuing. The manager applies the selected theme after connecting. The current profile is recommended and needs no new sign-in; the separate wallpaper profile is a fallback and may require another sign-in. Other processes on this computer can connect to the unauthenticated debugger. Restore official appearance removes the theme and never restarts ChatGPT; to close the debugger, fully quit ChatGPT and then select Restore official appearance.</value></data>
   <data name="ThemeUseCurrentProfile" xml:space="preserve"><value>Use current profile</value></data>
   <data name="ThemeUseWallpaperProfile" xml:space="preserve"><value>Use wallpaper profile</value></data>
-  <data name="ThemePortWarning.Text" xml:space="preserve"><value>The debugger may still be open. Other local processes can connect while it is open.</value></data>
+  <data name="ThemePortWarning.Text" xml:space="preserve"><value>The debugger may be open. Other processes on this computer can connect without authentication.</value></data>
   <data name="ThemeRestoreTitle" xml:space="preserve"><value>Restore the official appearance?</value></data>
-  <data name="ThemeRestoreMessage" xml:space="preserve"><value>Save your work and fully quit ChatGPT, then select Restore. The manager reopens ChatGPT normally after confirming the debug session has ended.</value></data>
+  <data name="ThemeRestoreMessage" xml:space="preserve"><value>Restore removes the theme and never restarts ChatGPT. The debugger remains open while ChatGPT runs; to close it, save your work, fully quit ChatGPT, then select Restore.</value></data>
   <data name="ThemeMustRestoreBeforeExit" xml:space="preserve"><value>Restore the official appearance and confirm the debugger is closed before exiting.</value></data>
   <data name="ThemeStarted" xml:space="preserve"><value>In-app themes are ready. Select a local theme and apply it.</value></data>
   <data name="ThemeAppMustExit" xml:space="preserve"><value>Save your work and fully quit ChatGPT, including its tray icon. Then retry or restore the official appearance.</value></data>
@@ -134,10 +134,18 @@
   <data name="ThemeApplied" xml:space="preserve"><value>Theme applied to the connected ChatGPT window.</value></data>
   <data name="ThemePaused" xml:space="preserve"><value>Theme paused. The debugger is still open.</value></data>
   <data name="ThemeChangeFailed" xml:space="preserve"><value>ChatGPT did not confirm the change. Restore the official appearance if the session ended.</value></data>
-  <data name="ThemeWallpaperSurfaceUnavailable" xml:space="preserve"><value>Wallpaper is unavailable on this screen. Open a conversation in ChatGPT or Codex, then try again.</value></data>
-  <data name="ThemeRestored" xml:space="preserve"><value>Official appearance restored. The managed debug session is closed.</value></data>
-  <data name="ThemeRestartFailed" xml:space="preserve"><value>Debug session closed. Open ChatGPT from Start to continue.</value></data>
-  <data name="ThemeRestorePending" xml:space="preserve"><value>Save your work and fully quit ChatGPT, including its tray icon. Then select Restore official appearance.</value></data>
+  <data name="ThemeWallpaperNotRendered" xml:space="preserve"><value>ChatGPT accepted the stylesheet but did not show the wallpaper. Confirm the current page is a conversation view, then try again.</value></data>
+  <data name="ThemeWallpaperSurfaceUnavailable" xml:space="preserve"><value>Wallpaper is unavailable on this screen. Bring the ChatGPT window to the front and open a conversation in ChatGPT or Codex, then try again.</value></data>
+  <data name="ThemeTransparencyLabel.Text" xml:space="preserve"><value>Wallpaper transparency</value></data>
+  <data name="ThemeTransparencyDescription.Text" xml:space="preserve"><value>A higher value shows more wallpaper; 0% keeps the surface opaque. Each theme keeps its own value.</value></data>
+  <data name="ThemeTransparencyValue" xml:space="preserve"><value>Transparency: {0}%</value></data>
+  <data name="ThemeTransparencyDefault" xml:space="preserve"><value>Transparency: {0}% · default</value></data>
+  <data name="ThemeTransparencyReset.Content" xml:space="preserve"><value>Reset to default</value></data>
+  <data name="ThemeTransparencySaveFailed" xml:space="preserve"><value>The transparency setting could not be saved.</value></data>
+  <data name="ThemeRestored" xml:space="preserve"><value>Official appearance restored. The managed debug session is closed. ChatGPT was not restarted; open it when ready.</value></data>
+  <data name="ThemeRestoredConnected" xml:space="preserve"><value>Official appearance restored. ChatGPT is still connected, so you can apply a theme again.</value></data>
+
+  <data name="ThemeRestorePending" xml:space="preserve"><value>The debugger is still open. Save your work and fully quit ChatGPT, including its tray icon, then select Restore official appearance. The manager will not restart ChatGPT.</value></data>
   <data name="ThemeRestoreRecordBlocked" xml:space="preserve"><value>ChatGPT has exited. The manager could not clear its recovery file. Check access to the manager’s data folder, then retry.</value></data>
   <data name="ThemeRestoreConfirm" xml:space="preserve"><value>Restore</value></data>
   <data name="ThemeCancel" xml:space="preserve"><value>Cancel</value></data>

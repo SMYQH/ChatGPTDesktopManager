@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using ChatGPTDesktopManager.Core.Appearance;
 
@@ -7,10 +8,19 @@ internal static class WallpaperStyle
 {
     private const string ActivePage = """:not([data-app-shell-active-page="false"], [data-app-shell-active-page="false"] *, [hidden], [hidden] *)""";
     internal const string MainSurface = """:is([data-app-shell-main-surface], main.main-surface, main[class*="MainContentSurface"])""" + ActivePage;
+    private const string ThreadFooter = """.thread-scroll-container > :has(> [data-thread-scroll-footer])""";
+    private const string TurnDiffCard = """[data-transcript-spacing] [class~="bg-surface-elevated-secondary/50"]:has(> [class~="group/turn-diff-header"])""";
+    private const string ApplicationMenuShell = """:root[data-codex-window-chrome="application-menu"] body:has(""" + MainSurface + ")";
+    private const string ApplicationMenuBar = $$"""
+        {{ApplicationMenuShell}} [data-app-shell-titlebar][data-app-shell-application-menu-bar="true"],
+        {{ApplicationMenuShell}} [data-app-shell-frame][data-app-shell-application-menu-bar="true"] [class~="h-toolbar-sm"]:has(> [role="menubar"])
+        """;
 
-    // Route wrappers and token-painted panes sit above the shell background.
+    // Route wrappers, the shell backing layer and token-painted panes sit above the shell background.
     private const string BackgroundLayers = $$"""
         body :has({{MainSurface}}),
+        body :has({{MainSurface}}) [data-app-shell-surface-backing],
+        {{ApplicationMenuBar}},
         {{MainSurface}},
         {{MainSurface}} :is(
             [data-app-shell-page-surface], [data-app-shell-main-content-layout], [role="main"], .thread-scroll-container,
@@ -18,6 +28,15 @@ internal static class WallpaperStyle
             .messaging-root.messaging-embedded:not([data-floating]) :is(.thread-pane, .composer-disclaimer),
             [data-app-shell-focus-area] > .bg-surface,
             [data-app-shell-focus-area="main"] > div > .h-full[class~="electron:bg-surface"],
+            [data-app-shell-focus-area="main"] [data-settings-panel] > [class~="electron:bg-surface"],
+            [class~="bg-surface"],
+            [class*="app-shell-content-fade"],
+            [data-composer-layout],
+            [data-composer-body],
+            [data-composer-utility-rail],
+            [data-composer-attachment-pill],
+            {{ThreadFooter}},
+            {{TurnDiffCard}},
             [data-app-shell-pane-frame], [data-app-shell-pane-frame] .bg-surface,
             :is(div, section, aside).bg-token-main-surface-primary
         ){{ActivePage}}
@@ -36,29 +55,72 @@ internal static class WallpaperStyle
         [...document.querySelectorAll('{{MainSurface}}')].some({{IsVisible}})
         """;
 
+    // Verify the computed body tint, including a fully transparent tint at 100%.
+    private const string TintProbe = """
+        const style = getComputedStyle(document.body);
+        const tint = style.getPropertyValue("--desktop-manager-wallpaper-tint").trim();
+        if (!/^\d{1,3}%$/.test(tint) || style.backgroundImage !== "none")
+            return "background-missing";
+        const expectedAlpha = Number.parseInt(tint, 10) / 100;
+        const background = style.backgroundColor;
+        const relativeColor = /^color\(srgb [^/]+?(?: \/ ([\d.]+))?\)$/.exec(background);
+        const alpha = background === "rgba(0, 0, 0, 0)" ? 0 : relativeColor ? Number(relativeColor[1] ?? 1) : NaN;
+        if (!(Math.abs(alpha - expectedAlpha) < 0.001))
+            return "background-covered";
+        """;
+
+    // Verify that the known visible structural layers have cleared after the full stylesheet write.
+    private const string StructuralProbe = $$"""
+        const visible = {{IsVisible}};
+        for (const layer of document.querySelectorAll(`{{BackgroundLayers}}`)) {
+            if (!visible(layer)) continue;
+            if (!clear(getComputedStyle(layer)))
+                return "background-covered";
+        }
+        for (const bar of document.querySelectorAll(`{{ApplicationMenuBar}}`)) {
+            if (!visible(bar)) continue;
+            const paint = getComputedStyle(bar);
+            if (paint.boxShadow !== "none" || paint.backdropFilter !== "none" ||
+                (parseFloat(paint.borderBottomWidth) > 0 && paint.borderBottomColor !== "rgba(0, 0, 0, 0)"))
+                return "background-covered";
+        }
+        for (const footer of document.querySelectorAll(`{{MainSurface}} {{ThreadFooter}}{{ActivePage}}`)) {
+            if (visible(footer) && (!clear(getComputedStyle(footer, "::before")) || !clear(getComputedStyle(footer, "::after"))))
+                return "background-covered";
+        }
+        function clear(paint) {
+            return paint.backgroundImage === "none" && paint.backgroundColor === "rgba(0, 0, 0, 0)";
+        }
+        """;
+
     internal const string VerifyExpression = $$"""
         (async () => {
             if (!({{SurfaceReadyExpression}})) return "surface-missing";
-            const style = getComputedStyle(document.body);
-            const art = /url\("(data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+)"\)$/.exec(style.backgroundImage);
-            if (!art || !style.getPropertyValue("--desktop-manager-wallpaper-tint")) return "background-missing";
-
-            const visible = {{IsVisible}};
-            for (const layer of document.querySelectorAll(`{{BackgroundLayers}}`)) {
-                if (!visible(layer)) continue;
-                const paint = getComputedStyle(layer);
-                if (paint.backgroundImage !== "none" || paint.backgroundColor !== "rgba(0, 0, 0, 0)")
-                    return "background-covered";
-            }
-
+            {{TintProbe}}
+            const art = getComputedStyle(document.documentElement).backgroundImage;
+            if (!(art.startsWith('url("data:image/png;base64,') || art.startsWith('url("data:image/jpeg;base64,'))
+                || !art.endsWith('")'))
+                return "background-missing";
+            {{StructuralProbe}}
             const image = new Image();
-            image.src = art[1];
+            image.src = art.slice(5, -2);
             try {
                 await image.decode();
                 return "verified";
             } catch {
                 return "image-unavailable";
             }
+        })()
+        """;
+
+    // A transparency change rewrites only the tint. Check that the root still has a URL image without
+    // serializing or decoding it again. The full probe verifies the actual wallpaper when it is applied.
+    internal const string TintExpression = $$"""
+        (() => {
+            {{TintProbe}}
+            const art = document.documentElement.computedStyleMap().get("background-image");
+            if (!(art instanceof CSSImageValue)) return "background-missing";
+            return "verified";
         })()
         """;
 
@@ -73,12 +135,13 @@ internal static class WallpaperStyle
         }
 
         var mime = wallpaper.EndsWith(".png", StringComparison.Ordinal) ? "image/png" : "image/jpeg";
+        // Chromium drops a declaration that mixes var() with a multi-megabyte data URL, so the
+        // wallpaper and its tint stay in separate rules on separate elements. The tint lives in its
+        // own stylesheet, so changing the transparency never repeats this transfer.
         var prefix = $$"""
             {{theme.Manifest.Css}}
-            body:has({{MainSurface}}) {
-                --desktop-manager-wallpaper-tint: color-mix(in srgb, var(--color-token-main-surface-primary, var(--color-surface, Canvas)) 78%, transparent);
-                background-image: linear-gradient(var(--desktop-manager-wallpaper-tint), var(--desktop-manager-wallpaper-tint)),
-                    url("data:{{mime}};base64,
+            html:has({{MainSurface}}) {
+                background-image: url("data:{{mime}};base64,
             """;
         const string suffix = $$"""
             ") !important;
@@ -88,6 +151,19 @@ internal static class WallpaperStyle
                 background-attachment: fixed !important;
             }
             {{BackgroundLayers}} {
+                background: transparent !important;
+            }
+            {{ApplicationMenuBar}} {
+                backdrop-filter: none !important;
+                border-bottom-color: transparent !important;
+                box-shadow: none !important;
+            }
+            {{ApplicationMenuShell}} :is(#application-menu-content[data-radix-menubar-content], [data-radix-menubar-sub-content]) {
+                background-color: rgb(from var(--color-codex-application-menu, Canvas) r g b / 80%) !important;
+            }
+            {{MainSurface}} {{ThreadFooter}}{{ActivePage}}::before,
+            {{MainSurface}} {{ThreadFooter}}{{ActivePage}}::after,
+            {{MainSurface}} {{TurnDiffCard}} button[class~="bg-surface/70"]:not(:hover, :focus-visible){{ActivePage}} {
                 background: transparent !important;
             }
             {{MainSurface}}
@@ -111,5 +187,26 @@ internal static class WallpaperStyle
             remaining = remaining[length..];
         }
         writer.WriteStringValueSegment(suffix.AsSpan(), isFinalSegment: true);
+    }
+
+    /// <summary>
+    /// Writes the single layer between the wallpaper and the interface. The surface colour keeps
+    /// (100 - transparency)% so the wallpaper stays visible at the chosen transparency, and every
+    /// other pane stays transparent so nothing stacks on top of this layer.
+    /// </summary>
+    internal static void WriteTint(int transparency, Utf8JsonWriter writer)
+    {
+        var percent = WallpaperTransparency.SurfacePercent(transparency).ToString(CultureInfo.InvariantCulture);
+        // Use the theme's RGB channels and replace its alpha with the slider's surface percentage.
+        var color = transparency == WallpaperTransparency.Maximum
+            ? "transparent"
+            : "rgb(from var(--color-token-main-surface-primary, var(--color-surface, Canvas)) r g b / var(--desktop-manager-wallpaper-tint))";
+        writer.WriteStringValue($$"""
+            body:has({{MainSurface}}) {
+                --desktop-manager-wallpaper-tint: {{percent}}%;
+                background-color: {{color}} !important;
+                background-image: none !important;
+            }
+            """);
     }
 }

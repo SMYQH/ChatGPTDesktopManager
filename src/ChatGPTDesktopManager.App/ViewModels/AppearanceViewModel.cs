@@ -7,7 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace ChatGPTDesktopManager.App.ViewModels;
 
 public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationService? session = null,
-    IDiagnosticLog? diagnostics = null) : ObservableObject
+    IDiagnosticLog? diagnostics = null, IWallpaperTransparencyStore? transparencyStore = null) : ObservableObject
 {
     private IReadOnlyList<ThemeManifest> _themes = [];
     private ThemeManifest? _selected;
@@ -16,6 +16,17 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         session?.PortStatus == CdpPortStatus.ClosureUnconfirmed ? "ThemeRestorePending" : null;
     private bool _busy;
     private CancellationTokenSource? _operation;
+    private int _transparency = WallpaperTransparency.Default;
+    private bool _followsDefault = true;
+    private int _transparencyLoad;
+    private readonly SemaphoreSlim _transparencyOperations = new(1, 1);
+    private readonly object _transparencyStateLock = new();
+    private readonly Dictionary<string, int> _transparencyVersions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _pendingTransparencies = new(StringComparer.Ordinal);
+    private string? _appliedThemeId;
+    private string? _pausedThemeId;
+    private int _appliedTransparency = WallpaperTransparency.Default;
+    private int _pausedTransparency = WallpaperTransparency.Default;
 
     public IReadOnlyList<ThemeManifest> Themes
     {
@@ -26,8 +37,31 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     public ThemeManifest? Selected
     {
         get => _selected;
-        set => SetProperty(ref _selected, value);
+        set
+        {
+            if (!SetProperty(ref _selected, value))
+                return;
+
+            OnPropertyChanged(nameof(CanAdjustTransparency));
+            _ = LoadTransparencyAsync(value?.Id);
+        }
     }
+
+    /// <summary>The share of the wallpaper that stays visible, from 0 to 100.</summary>
+    public int Transparency
+    {
+        get => _transparency;
+        set => SetTransparency(value, Selected?.Id, trackChange: true);
+    }
+
+    /// <summary>True while the selected theme has no stored transparency of its own.</summary>
+    public bool FollowsDefault
+    {
+        get => _followsDefault;
+        private set => SetProperty(ref _followsDefault, value);
+    }
+
+    public bool CanAdjustTransparency => Selected?.Wallpaper is not null;
 
     public string? LibraryStatusKey
     {
@@ -66,6 +100,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
 
         if (SessionStatusKey != "ThemeRestoreRecordBlocked")
             SessionStatusKey = "ThemeConnectionLost";
+        ClearTrackedThemes();
         OnPropertyChanged(nameof(PortStatus));
         OnPropertyChanged(nameof(SessionState));
         _ = diagnostics.RecordAsync("appearance", "connection-lost");
@@ -79,6 +114,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
 
     public async Task StartSessionAsync(bool consent, bool useWallpaperProfile = false)
     {
+        await SettleTransparencyAsync();
         var selected = Selected;
         var connected = false;
         await RunSessionAsync("start", async (active, token) =>
@@ -112,47 +148,353 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             _ => ("ThemeUnavailable", "failed")
         };
 
-    public Task ApplyAsync() => RunSessionAsync("apply", async (active, token) =>
+    public async Task ApplyAsync()
     {
-        if (Selected is not { } selected)
-            return ("ThemeChangeFailed", "failed");
+        await SettleTransparencyAsync();
+        await RunSessionAsync("apply", async (active, token) =>
+        {
+            if (Selected is not { } selected)
+                return ("ThemeChangeFailed", "failed");
 
-        ValidatedTheme theme;
+            var transparency = Transparency;
+            ValidatedTheme theme;
+            try
+            {
+                theme = await library.LoadAsync(selected.Id, token);
+            }
+            catch (Exception error) when (IsFileError(error))
+            {
+                token.ThrowIfCancellationRequested();
+                return ("ThemeReadFailed", "theme-unreadable");
+            }
+
+            var result = await active.ApplyAsync(theme, transparency, token);
+            if (result == ThemeChangeResult.Completed)
+                TrackApplied(selected.Id, transparency);
+            return ApplyStatus(result);
+        });
+    }
+
+    public async Task PauseAsync()
+    {
+        await SettleTransparencyAsync();
+        await RunSessionAsync("pause", async (active, token) =>
+        {
+            var themeId = _appliedThemeId;
+            var transparency = _appliedTransparency;
+            var result = await active.PauseAsync(token);
+            if (result == ThemeChangeResult.Completed)
+                TrackPaused(themeId, transparency);
+            return result == ThemeChangeResult.Completed
+                ? ("ThemePaused", "completed") : ("ThemeChangeFailed", "failed");
+        });
+    }
+
+    public async Task ResumeAsync()
+    {
+        await SettleTransparencyAsync();
+        await RunSessionAsync("resume", async (active, token) =>
+        {
+            var themeId = _pausedThemeId;
+            var transparency = themeId is null ? Transparency : _pausedTransparency;
+            var result = await active.ResumeAsync(transparency, token);
+            if (result == ThemeChangeResult.Completed)
+                TrackResumed(themeId, transparency);
+            return ApplyStatus(result);
+        });
+    }
+
+    /// <summary>Records a value the person chose, before it is stored.</summary>
+    public void ChooseTransparency(int value)
+    {
+        var selected = Selected;
+        var themeId = selected?.Id;
+        var transparency = Math.Clamp(value, WallpaperTransparency.Minimum, WallpaperTransparency.Maximum);
+        if (selected is { Wallpaper: not null })
+            DeferTransparency(selected.Id, transparency);
+        else if (themeId is not null)
+            AdvanceTransparencyVersion(themeId);
+        SetTransparency(transparency, themeId, trackChange: false);
+        FollowsDefault = false;
+    }
+
+    /// <summary>Stores the transparency for the selected theme and applies it when that theme is live.</summary>
+    public Task CommitTransparencyAsync()
+    {
+        if (Selected is not { Wallpaper: not null } selected)
+            return Task.CompletedTask;
+
+        RemovePendingTransparency(selected.Id);
+        return StoreTransparencyAsync(selected.Id, Transparency, Transparency);
+    }
+
+    /// <summary>Stores the latest deferred choice for every theme pending when the commit starts.</summary>
+    public async Task CommitPendingTransparencyAsync()
+    {
+        await _transparencyOperations.WaitAsync();
         try
         {
-            theme = await library.LoadAsync(selected.Id, token);
+            foreach (var themeId in GetPendingTransparencyThemeIds())
+            {
+                if (!TryTakePendingTransparency(themeId, out var transparency))
+                    continue;
+
+                var version = AdvanceTransparencyVersion(themeId);
+                await StoreTransparencyCoreAsync(themeId, transparency, transparency, version);
+            }
         }
-        catch (Exception error) when (IsFileError(error))
+        finally
         {
-            token.ThrowIfCancellationRequested();
-            return ("ThemeReadFailed", "theme-unreadable");
+            _transparencyOperations.Release();
+        }
+    }
+
+    /// <summary>Waits for loads and commits, including every choice made while they ran.</summary>
+    private async Task SettleTransparencyAsync()
+    {
+        do
+        {
+            await CommitPendingTransparencyAsync();
+        } while (HasPendingTransparency());
+    }
+
+    /// <summary>Removes the stored value so the selected theme follows the default again.</summary>
+    public Task ResetTransparencyAsync()
+    {
+        var selected = Selected;
+        if (selected is { Wallpaper: not null })
+            RemovePendingTransparency(selected.Id);
+        SetTransparency(WallpaperTransparency.Default, selected?.Id, trackChange: false);
+        return selected is { Wallpaper: not null }
+            ? StoreTransparencyAsync(selected.Id, Transparency, null)
+            : Task.CompletedTask;
+    }
+
+    private async Task StoreTransparencyAsync(string themeId, int value, int? stored)
+    {
+        var version = AdvanceTransparencyVersion(themeId);
+        await _transparencyOperations.WaitAsync();
+        try
+        {
+            await StoreTransparencyCoreAsync(themeId, value, stored, version);
+        }
+        finally
+        {
+            _transparencyOperations.Release();
+        }
+    }
+
+    private void DeferTransparency(string themeId, int transparency)
+    {
+        lock (_transparencyStateLock)
+        {
+            NextTransparencyVersion(themeId);
+            _pendingTransparencies[themeId] = transparency;
+        }
+    }
+
+    private string[] GetPendingTransparencyThemeIds()
+    {
+        lock (_transparencyStateLock)
+            return _pendingTransparencies.Keys.ToArray();
+    }
+
+    private bool TryTakePendingTransparency(string themeId, out int transparency)
+    {
+        lock (_transparencyStateLock)
+            return _pendingTransparencies.Remove(themeId, out transparency);
+    }
+
+    private void RemovePendingTransparency(string themeId)
+    {
+        lock (_transparencyStateLock)
+            _pendingTransparencies.Remove(themeId);
+    }
+
+    private bool HasPendingTransparency(string? themeId = null)
+    {
+        lock (_transparencyStateLock)
+            return themeId is null
+                ? _pendingTransparencies.Count != 0
+                : _pendingTransparencies.ContainsKey(themeId);
+    }
+
+    private async Task StoreTransparencyCoreAsync(string themeId, int value, int? stored, int version)
+    {
+        var saved = transparencyStore is null;
+        if (transparencyStore is not null)
+        {
+            try
+            {
+                await transparencyStore.WriteAsync(themeId, stored, CancellationToken.None);
+                saved = true;
+            }
+            catch (Exception error) when (IsFileError(error) || error is ArgumentException)
+            {
+                await diagnostics.RecordAsync("appearance", "transparency-save-failed");
+                if (Selected?.Id == themeId && IsCurrentTransparency(themeId, version))
+                    LibraryStatusKey = "ThemeTransparencySaveFailed";
+            }
         }
 
-        return ApplyStatus(await active.ApplyAsync(theme, token));
-    });
+        if (!IsCurrentTransparency(themeId, version))
+            return;
 
-    public Task PauseAsync() => RunSessionAsync("pause", async (active, token) =>
-        await active.PauseAsync(token) == ThemeChangeResult.Completed
-            ? ("ThemePaused", "completed") : ("ThemeChangeFailed", "failed"));
+        if (Selected?.Id == themeId)
+        {
+            SetTransparency(value, themeId, trackChange: false);
+            if (saved)
+                FollowsDefault = stored is null;
+        }
 
-    public Task ResumeAsync() => RunSessionAsync("resume", async (active, token) =>
-        ApplyStatus(await active.ResumeAsync(token)));
+        if (_appliedThemeId != themeId || IsBusy || PortStatus != CdpPortStatus.Open
+            || SessionState != ThemeApplicationState.Applied)
+            return;
+
+        await RunSessionAsync("transparency", async (active, token) =>
+        {
+            var result = await active.SetTransparencyAsync(value, token);
+            if (result == ThemeChangeResult.Completed && _appliedThemeId == themeId)
+                _appliedTransparency = value;
+            return ApplyStatus(result);
+        });
+    }
+
+    private async Task LoadTransparencyAsync(string? themeId)
+    {
+        var load = Interlocked.Increment(ref _transparencyLoad);
+        if (themeId is not null && GetPendingTransparency(themeId) is { } pending)
+        {
+            SetTransparency(pending, themeId, trackChange: false);
+            FollowsDefault = false;
+            return;
+        }
+        if (themeId is null || transparencyStore is null)
+        {
+            SetTransparency(WallpaperTransparency.Default, themeId, trackChange: false);
+            FollowsDefault = true;
+            return;
+        }
+
+        var version = GetTransparencyVersion(themeId);
+        await _transparencyOperations.WaitAsync();
+        try
+        {
+            try
+            {
+                var stored = await transparencyStore.ReadAsync(themeId, CancellationToken.None);
+                if (!IsCurrentTransparency(themeId, version) || load != Volatile.Read(ref _transparencyLoad)
+                    || HasPendingTransparency(themeId))
+                    return;
+
+                SetTransparency(stored ?? WallpaperTransparency.Default, themeId, trackChange: false);
+                FollowsDefault = stored is null;
+            }
+            catch (Exception error) when (IsFileError(error) || error is ArgumentException)
+            {
+                if (!IsCurrentTransparency(themeId, version) || load != Volatile.Read(ref _transparencyLoad)
+                    || HasPendingTransparency(themeId))
+                    return;
+
+                SetTransparency(WallpaperTransparency.Default, themeId, trackChange: false);
+                FollowsDefault = true;
+                await diagnostics.RecordAsync("appearance", "transparency-read-failed");
+            }
+        }
+        finally
+        {
+            _transparencyOperations.Release();
+        }
+    }
+
+    private void SetTransparency(int value, string? themeId, bool trackChange)
+    {
+        var transparency = Math.Clamp(value, WallpaperTransparency.Minimum, WallpaperTransparency.Maximum);
+        var changed = _transparency != transparency;
+        if (changed && trackChange && themeId is not null)
+            AdvanceTransparencyVersion(themeId);
+        if (themeId is not null && themeId == _pausedThemeId)
+            _pausedTransparency = transparency;
+        if (changed)
+            SetProperty(ref _transparency, transparency);
+    }
+
+    private int AdvanceTransparencyVersion(string themeId)
+    {
+        lock (_transparencyStateLock)
+            return NextTransparencyVersion(themeId);
+    }
+
+    private int NextTransparencyVersion(string themeId)
+    {
+        var version = _transparencyVersions.TryGetValue(themeId, out var current) ? current + 1 : 1;
+        _transparencyVersions[themeId] = version;
+        return version;
+    }
+
+    private int GetTransparencyVersion(string themeId)
+    {
+        lock (_transparencyStateLock)
+            return _transparencyVersions.TryGetValue(themeId, out var version) ? version : 0;
+    }
+
+    private int? GetPendingTransparency(string themeId)
+    {
+        lock (_transparencyStateLock)
+            return _pendingTransparencies.TryGetValue(themeId, out var value) ? value : null;
+    }
+
+    private bool IsCurrentTransparency(string themeId, int version) => GetTransparencyVersion(themeId) == version;
+
+    private void TrackApplied(string themeId, int transparency)
+    {
+        _appliedThemeId = themeId;
+        _appliedTransparency = transparency;
+        _pausedThemeId = null;
+    }
+
+    private void TrackPaused(string? themeId, int transparency)
+    {
+        _pausedThemeId = themeId;
+        _pausedTransparency = transparency;
+        _appliedThemeId = null;
+    }
+
+    private void TrackResumed(string? themeId, int transparency)
+    {
+        _appliedThemeId = themeId;
+        _appliedTransparency = transparency;
+        _pausedThemeId = null;
+    }
+
+    private void ClearTrackedThemes()
+    {
+        _appliedThemeId = null;
+        _pausedThemeId = null;
+        _appliedTransparency = WallpaperTransparency.Default;
+        _pausedTransparency = WallpaperTransparency.Default;
+    }
 
     private static (string StatusKey, string Outcome) ApplyStatus(ThemeChangeResult result) => result switch
     {
         ThemeChangeResult.Completed => ("ThemeApplied", "completed"),
         ThemeChangeResult.WallpaperSurfaceUnavailable => ("ThemeWallpaperSurfaceUnavailable", "surface-unavailable"),
+        ThemeChangeResult.WallpaperNotRendered => ("ThemeWallpaperNotRendered", "wallpaper-not-rendered"),
         _ => ("ThemeChangeFailed", "failed")
     };
 
     public Task RestoreAsync() => RunSessionAsync("restore", async (active, token) =>
     {
         var result = await active.RestoreOfficialAsync(token);
+        if (result.AppearanceRestored)
+            ClearTrackedThemes();
         if (result.RecordCleanupFailed)
             return ("ThemeRestoreRecordBlocked", "record-blocked");
+        if (result.AppearanceRestored && result.PortStatus == CdpPortStatus.Open)
+            return ("ThemeRestoredConnected", "pending");
         if (result.PortStatus != CdpPortStatus.Closed)
             return ("ThemeRestorePending", "pending");
-        return result.RestartFailed ? ("ThemeRestartFailed", "restart-failed") : ("ThemeRestored", "completed");
+        return ("ThemeRestored", "completed");
     });
 
     private async Task RunSessionAsync(string operation,
@@ -217,54 +559,63 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         }
     }
 
-    public Task RefreshAsync(CancellationToken cancellationToken) => RunOperationAsync(async token =>
+    public async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        var elapsed = Stopwatch.StartNew();
-        try
+        await SettleTransparencyAsync();
+        await RunOperationAsync(async token =>
         {
-            await LoadThemesAsync(Selected?.Id, token);
-            LibraryStatusKey = Themes.Count == 0 ? "ThemeEmpty" : null;
-            await diagnostics.RecordAsync("appearance", "library-read",
-                new(DiagnosticUnit.Count, Themes.Count));
-        }
-        catch (Exception error) when (IsFileError(error))
-        {
-            LibraryStatusKey = "ThemeReadFailed";
-            await diagnostics.RecordElapsedAsync("appearance", "library-read-failed", elapsed);
-        }
-    }, cancellationToken);
+            var elapsed = Stopwatch.StartNew();
+            try
+            {
+                await LoadThemesAsync(Selected?.Id, token);
+                LibraryStatusKey = Themes.Count == 0 ? "ThemeEmpty" : null;
+                await diagnostics.RecordAsync("appearance", "library-read",
+                    new(DiagnosticUnit.Count, Themes.Count));
+            }
+            catch (Exception error) when (IsFileError(error))
+            {
+                LibraryStatusKey = "ThemeReadFailed";
+                await diagnostics.RecordElapsedAsync("appearance", "library-read-failed", elapsed);
+            }
+        }, cancellationToken);
+    }
 
-    public Task ImportAsync(Stream content, string name, bool wallpaper, CancellationToken cancellationToken) => RunOperationAsync(async token =>
+    public async Task ImportAsync(Stream content, string name, bool wallpaper, CancellationToken cancellationToken)
     {
-        var activity = wallpaper ? "wallpaper-import" : "theme-import";
-        var elapsed = Stopwatch.StartNew();
-        await diagnostics.RecordAsync("appearance", activity + "-started");
-        try
+        await SettleTransparencyAsync();
+        await RunOperationAsync(async token =>
         {
-            var theme = wallpaper
-                ? await library.ImportWallpaperAsync(content, name, token)
-                : await library.ImportArchiveAsync(content, token);
-            _operation = null;
-            OnPropertyChanged(nameof(CanCancel));
-            await LoadThemesAsync(theme.Id, CancellationToken.None);
-            LibraryStatusKey = "ThemeImported";
-            await diagnostics.RecordElapsedAsync("appearance", activity + "-completed", elapsed);
-        }
-        catch (Exception error) when (IsFileError(error))
-        {
-            LibraryStatusKey = "ThemeInvalid";
-            await diagnostics.RecordElapsedAsync("appearance", activity + "-failed", elapsed);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            await diagnostics.RecordElapsedAsync("appearance", activity + "-cancelled", elapsed);
-            throw;
-        }
-    }, cancellationToken);
+            var activity = wallpaper ? "wallpaper-import" : "theme-import";
+            var elapsed = Stopwatch.StartNew();
+            await diagnostics.RecordAsync("appearance", activity + "-started");
+            try
+            {
+                var theme = wallpaper
+                    ? await library.ImportWallpaperAsync(content, name, token)
+                    : await library.ImportArchiveAsync(content, token);
+                _operation = null;
+                OnPropertyChanged(nameof(CanCancel));
+                await LoadThemesAsync(theme.Id, CancellationToken.None);
+                LibraryStatusKey = "ThemeImported";
+                await diagnostics.RecordElapsedAsync("appearance", activity + "-completed", elapsed);
+            }
+            catch (Exception error) when (IsFileError(error))
+            {
+                LibraryStatusKey = "ThemeInvalid";
+                await diagnostics.RecordElapsedAsync("appearance", activity + "-failed", elapsed);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                await diagnostics.RecordElapsedAsync("appearance", activity + "-cancelled", elapsed);
+                throw;
+            }
+        }, cancellationToken);
+    }
 
     internal async Task ImportCommunityThemeAsync(Func<CancellationToken, Task<ValidatedTheme>> import,
         CancellationToken cancellationToken)
     {
+        await SettleTransparencyAsync();
         IsBusy = true;
         try
         {

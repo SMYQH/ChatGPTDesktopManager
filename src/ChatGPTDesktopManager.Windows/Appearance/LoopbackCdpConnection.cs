@@ -14,6 +14,9 @@ internal enum WallpaperRenderStatus { Verified, SurfaceMissing, BackgroundMissin
 internal sealed class LoopbackCdpConnection : IDisposable
 {
     private const int MaximumReplyBytes = 128 * 1024;
+    internal static readonly TimeSpan WallpaperSurfaceTimeout = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan InitialSurfacePollInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan MaximumSurfacePollInterval = TimeSpan.FromSeconds(1);
     private const string BundledOrigin = "app://-";
     private const string BundledRenderer = BundledOrigin + "/index.html";
 
@@ -22,6 +25,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
     private readonly Func<bool> _ownerMatches;
     private DocumentFrame? _frame;
     private string? _styleSheet;
+    private string? _tintSheet;
     private int? _wallpaperContextId;
     private PendingCommand? _pending;
     private ConnectionFailure? _failure;
@@ -202,21 +206,45 @@ internal sealed class LoopbackCdpConnection : IDisposable
 
         cancellationToken.ThrowIfCancellationRequested();
         await VerifyDocumentAsync(cancellationToken).ConfigureAwait(false);
+        if (Volatile.Read(ref _styleSheet) is null && writeStyle is null)
+            return true;
 
-        if (Volatile.Read(ref _styleSheet) is not { } styleSheet)
-        {
-            if (writeStyle is null)
-                return true;
-
-            var result = await SendAsync("CSS.createStyleSheet", new { frameId = _frame!.Id }, cancellationToken).ConfigureAwait(false);
-            styleSheet = result.GetProperty("styleSheetId").GetString()
-                ?? throw new InvalidDataException("No stylesheet was created.");
-            Volatile.Write(ref _styleSheet, styleSheet);
-        }
-
+        var styleSheet = await EnsureStyleSheetAsync(Volatile.Read(ref _styleSheet), cancellationToken).ConfigureAwait(false);
+        Volatile.Write(ref _styleSheet, styleSheet);
         await SendRequestAsync(id => WriteStyleRequest(id, styleSheet, writeStyle, wallpaperBytes), cancellationToken)
             .ConfigureAwait(false);
         return true;
+    }
+
+    /// <summary>
+    /// Writes the small stylesheet that holds the transparency layer, so a transparency change never
+    /// repeats the wallpaper transfer.
+    /// </summary>
+    public async Task<bool> SetTintAsync(Action<Utf8JsonWriter>? writeTint, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await VerifyDocumentAsync(cancellationToken).ConfigureAwait(false);
+        if (Volatile.Read(ref _tintSheet) is null && writeTint is null)
+            return true;
+
+        var tintSheet = await EnsureStyleSheetAsync(Volatile.Read(ref _tintSheet), cancellationToken).ConfigureAwait(false);
+        Volatile.Write(ref _tintSheet, tintSheet);
+        await SendRequestAsync(id => WriteStyleRequest(id, tintSheet, writeTint, 0), cancellationToken)
+            .ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task<string> EnsureStyleSheetAsync(string? current, CancellationToken cancellationToken)
+    {
+        if (current is { } existing)
+            return existing;
+
+        // Chromium reuses the frame's inspector stylesheet unless creation is forced. The tint must not
+        // overwrite the wallpaper stylesheet that was written immediately before it.
+        var result = await SendAsync("CSS.createStyleSheet", new { frameId = _frame!.Id, force = true }, cancellationToken)
+            .ConfigureAwait(false);
+        return result.GetProperty("styleSheetId").GetString()
+            ?? throw new InvalidDataException("No stylesheet was created.");
     }
 
     private static ReadOnlyMemory<byte> WriteStyleRequest(int id, string styleSheetId,
@@ -247,6 +275,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
     private async Task<bool> WaitForMainSurfaceAsync(CancellationToken cancellationToken)
     {
         var elapsed = Stopwatch.StartNew();
+        var pollInterval = InitialSurfacePollInterval;
         while (true)
         {
             var ready = await EvaluateWallpaperAsync(WallpaperStyle.SurfaceReadyExpression, false, cancellationToken)
@@ -254,27 +283,55 @@ internal sealed class LoopbackCdpConnection : IDisposable
             if (ready.GetBoolean())
                 return true;
             // The bundled document can still be showing its startup screen.
-            if (elapsed.Elapsed >= TimeSpan.FromSeconds(8))
+            var remaining = WallpaperSurfaceTimeout - elapsed.Elapsed;
+            if (remaining <= TimeSpan.Zero)
                 return false;
-            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(GetSurfacePollDelay(remaining, pollInterval), cancellationToken).ConfigureAwait(false);
+            pollInterval = GetNextSurfacePollInterval(pollInterval);
         }
     }
 
+    internal static TimeSpan GetSurfacePollDelay(TimeSpan remaining, TimeSpan pollInterval) =>
+        remaining < pollInterval ? remaining : pollInterval;
+
+    internal static TimeSpan GetNextSurfacePollInterval(TimeSpan pollInterval) =>
+        TimeSpan.FromMilliseconds(Math.Min(2 * pollInterval.TotalMilliseconds,
+            MaximumSurfacePollInterval.TotalMilliseconds));
+
     internal async Task<WallpaperRenderStatus> VerifyWallpaperAsync(CancellationToken cancellationToken)
     {
-        await VerifyDocumentAsync(cancellationToken).ConfigureAwait(false);
-        var value = await EvaluateWallpaperAsync(WallpaperStyle.VerifyExpression, true, cancellationToken)
-            .ConfigureAwait(false);
-        return value.GetString() switch
+        var settling = Stopwatch.StartNew();
+        while (true)
         {
-            "verified" => WallpaperRenderStatus.Verified,
-            "surface-missing" => WallpaperRenderStatus.SurfaceMissing,
-            "background-missing" => WallpaperRenderStatus.BackgroundMissing,
-            "background-covered" => WallpaperRenderStatus.BackgroundCovered,
-            "image-unavailable" => WallpaperRenderStatus.ImageUnavailable,
-            _ => throw new InvalidDataException("The wallpaper verification result was invalid.")
-        };
+            await VerifyDocumentAsync(cancellationToken).ConfigureAwait(false);
+            var value = await EvaluateWallpaperAsync(WallpaperStyle.VerifyExpression, true, cancellationToken)
+                .ConfigureAwait(false);
+            var status = MapRenderStatus(value);
+            // A startup or route transition can still paint its old background after the stylesheet is acknowledged.
+            if (status != WallpaperRenderStatus.BackgroundCovered || settling.Elapsed >= TimeSpan.FromMilliseconds(750))
+                return status;
+            await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+        }
     }
+
+    /// <summary>Confirms the current tint without decoding the wallpaper or probing structural layers again.</summary>
+    internal async Task<WallpaperRenderStatus> VerifyTintAsync(CancellationToken cancellationToken)
+    {
+        await VerifyDocumentAsync(cancellationToken).ConfigureAwait(false);
+        var value = await EvaluateWallpaperAsync(WallpaperStyle.TintExpression, true, cancellationToken)
+            .ConfigureAwait(false);
+        return MapRenderStatus(value);
+    }
+
+    private static WallpaperRenderStatus MapRenderStatus(JsonElement value) => value.GetString() switch
+    {
+        "verified" => WallpaperRenderStatus.Verified,
+        "surface-missing" => WallpaperRenderStatus.SurfaceMissing,
+        "background-missing" => WallpaperRenderStatus.BackgroundMissing,
+        "background-covered" => WallpaperRenderStatus.BackgroundCovered,
+        "image-unavailable" => WallpaperRenderStatus.ImageUnavailable,
+        _ => throw new InvalidDataException("The wallpaper verification result was invalid.")
+    };
 
     private async Task<JsonElement> EvaluateWallpaperAsync(string expression, bool awaitPromise, CancellationToken cancellationToken)
     {
@@ -443,12 +500,16 @@ internal sealed class LoopbackCdpConnection : IDisposable
         {
             Fail(new InvalidDataException("The renderer document detached."), "connection-document-changed");
         }
-        else if (method == "CSS.styleSheetRemoved" && Volatile.Read(ref _styleSheet) is { } ownedSheet
-            && message.GetProperty("params").GetProperty("styleSheetId").GetString() == ownedSheet)
+        else if (method == "CSS.styleSheetRemoved"
+            && IsOwnedStyleSheet(message.GetProperty("params").GetProperty("styleSheetId").GetString()))
         {
             Fail(new InvalidDataException("The renderer removed the theme stylesheet."), "connection-stylesheet-removed");
         }
     }
+
+    private bool IsOwnedStyleSheet(string? styleSheetId) =>
+        styleSheetId is not null
+        && (styleSheetId == Volatile.Read(ref _styleSheet) || styleSheetId == Volatile.Read(ref _tintSheet));
 
     private static void RequireOwner(Func<bool> ownerMatches)
     {

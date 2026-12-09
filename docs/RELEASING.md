@@ -41,7 +41,7 @@ For installed acceptance, use a Windows account and ChatGPT profile reserved for
 | ChatGPT install, reinstall and removal | The manager verifies and installs or upgrades the official package for the test account. With ChatGPT closed, Reinstall re-registers the installed package and preserves the test profile. If elevation is required during installation, test cancellation, same-account consent and rejection of alternate credentials. A separate confirmation authorizes app data cleanup during removal. [Windows removal options](https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.removaloptions) |
 | Scheduled updates | Windows registers and runs the daily task for the signed-in user. The notification arrives and opens Install and updates when clicked. Disabling the schedule removes the task. |
 | In-app update policy | Declining UAC leaves the policy untouched. After consent, restart ChatGPT and confirm its Managed indicator. Restore the original policy, restart again and confirm the previous state. |
-| Wallpaper and recovery | In the existing test profile, verify the wallpaper and normal app interaction on a compatible renderer. Confirm the unavailable state on an incompatible renderer. Restore the official appearance and confirm normal launch and debugger closure. |
+| Wallpaper and recovery | In the existing test profile, verify the wallpaper and normal app interaction on a compatible renderer. Confirm the unavailable state on an incompatible renderer. Verify the original ChatGPT process and debugger listener across apply, pause, resume, restore, and reapply. After fully quitting ChatGPT, restore again and verify that the warning and recovery record clear while ChatGPT stays closed. |
 | Accessibility and clipboard | Narrator announces navigation, controls, progress and errors in English and Simplified Chinese. Keyboard navigation reaches the same controls. A copied Diagnostics report pastes into another app after the manager closes and contains sanitized information. |
 
 Windows CI runs on pull requests and pushes to `main`. It checks the source once and tests the portable app on both native architectures. A manual run on a branch also packages the tested payloads into `Setup.exe` and `protable.zip`. The installer jobs verify the installed executable's architecture, Start shortcut and protocol on disposable x64 and ARM64 runners. A second installation and uninstall must preserve manager preferences and a theme archive byte for byte.
@@ -56,9 +56,21 @@ On hosted Windows, `windows-portable-ui-x64` and `windows-portable-ui-ARM64` cap
 
 Dispatch Windows CI on a branch to build the delivery artifacts and run the installer checks. To test an upgrade on a disposable Windows session, pass a verified earlier `Setup.exe` to `scripts/Test-WindowsInstallation.ps1` with `-PreviousInstaller`. The candidate must have a higher version.
 
-Set `verify_wallpaper=true` to install native ChatGPT on both signed-out runners. The check captures the sign-in screen, the wallpaper and missing-file messages, and the recovery flow. It confirms that restoration closes the debugger and that copied Diagnostics identify both failure cases.
+Set `verify_wallpaper=true` to install native ChatGPT on both signed-out runners. The check captures the sign-in screen, the wallpaper and missing-file messages, and the recovery flow. It checks that the warning and Restore action stay visible while scrolling, then checks the original process ID, start time, and loopback listener across restore and reapply. After the test exits ChatGPT, it checks that restore clears the warning and recovery record without relaunching the app. Copied Diagnostics must identify both failure cases.
 
 The same run checks the pixels before applying a wallpaper, after applying it, and after restoring the background in an isolated WebView2 fixture. It loads the manager's stylesheet through CDP and exercises the shell, conversation layers, and renderer verification. Review `windows-wallpaper-rendering-x64` and `windows-wallpaper-rendering-ARM64` for the three captures. The signed-in ChatGPT check requires an interactive profile.
+
+## Headless wallpaper regression
+
+Windows CI runs the headless regression on its x64 runner. It checks the compiled wallpaper and tint styles against a local shell fixture in an isolated Chromium profile. It checks paint on the Windows title bar, menu strip, open menu, settings, composer, task diff, and thread footer. It also checks transparency endpoints, obstruction detection, and restoration. ChatGPT and the manager can stay closed.
+
+Set `DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM` to the browser executable. Leave `DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS` unset for headless runs because it enables the interactive WebView2 test.
+
+```powershell
+$env:DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS = $null
+$env:DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+dotnet test tests/ChatGPTDesktopManager.Windows.Tests/ChatGPTDesktopManager.Windows.Tests.csproj -p:Platform=x64 --filter 'FullyQualifiedName~Headless_chromium'
+```
 
 ## GitHub release assets
 

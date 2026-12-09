@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using ChatGPTDesktopManager.Core.Appearance;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -9,14 +10,14 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace ChatGPTDesktopManager.Windows.Tests;
 
-public sealed class WallpaperRenderingTests
+public sealed partial class WallpaperRenderingTests
 {
     private const string ScreenshotSetting = "DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS";
     private const string FixtureHtml = """
         <!doctype html>
-        <html lang="en">
+        <html lang="en" data-codex-window-chrome="application-menu">
         <meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'">
         <title>Wallpaper render test</title>
         <style>
           html, body { height: 100%; margin: 0; font: 16px system-ui; }
@@ -29,6 +30,14 @@ public sealed class WallpaperRenderingTests
           }
           main[hidden] { display: none; }
           header { background: #25374a; color: white; padding: 12px 16px; }
+          [data-app-shell-titlebar], .h-toolbar-sm { position: absolute; inset: 0 auto auto 0; z-index: 3; }
+          .h-toolbar-sm {
+            width: 90px; height: 24px; background: var(--codex-titlebar-tint, transparent); border-bottom: 1px solid white;
+            backdrop-filter: blur(8px); box-shadow: 0 1px 4px white;
+          }
+          [data-app-shell-titlebar] { width: 32px; height: 24px; inset-inline-start: auto; inset-inline-end: 0; background: white; }
+          [role="menu"] { --color-codex-application-menu: rgb(255 255 255 / 0.5); background: var(--color-codex-application-menu); }
+          [role="menuitem"][aria-expanded="true"] { background: rgb(200, 200, 200); }
           section { background-color: white; margin: 12px; border: 1px solid #c5ccd3; display: grid; }
           [data-app-shell-main-content-layout], .messaging-embedded, .thread-pane {
             background: white;
@@ -37,7 +46,29 @@ public sealed class WallpaperRenderingTests
           [role="main"] { display: grid; grid-template-columns: 1fr 1fr; background: white; }
           .bg-token-main-surface-primary { background: linear-gradient(white, white); }
           .composer { position: absolute; bottom: 20px; left: 45%; width: 10%; height: 30px; background: #dce8dc; }
+          [data-app-shell-focus-area="main"] { position: absolute; inset: 48px 0 0; z-index: 2; }
+          .settings-surface, [data-composer-layout], [data-composer-body], [data-composer-utility-rail],
+          [data-composer-attachment-pill], .alert-surface,
+          .app-shell-content-fade { position: absolute; inset: 0; background: white; }
+          .thread-scroll-container > div:has(> [data-thread-scroll-footer]) { position: absolute; inset: auto 0 0; height: 26%; }
+          .thread-scroll-container > div::before, .thread-scroll-container > div::after {
+            content: ""; position: absolute; inset: 0; pointer-events: none;
+          }
+          .thread-scroll-container > div::before { background-image: linear-gradient(transparent, white); }
+          .thread-scroll-container > div::after { background-color: white; }
+          [class~="bg-surface-elevated-secondary/50"], [class~="bg-surface/70"] { background-color: white; }
+          [data-transcript-spacing] { position: absolute; bottom: 20%; left: 20%; width: 12%; }
+          [data-transcript-spacing] button { border: 0; height: 24px; width: 100%; }
         </style>
+        <header data-app-shell-titlebar="true" data-app-shell-application-menu-bar="true"></header>
+        <div data-app-shell-frame="true" data-app-shell-application-menu-bar="true" style="--codex-titlebar-tint: white">
+          <div class="z-40 h-toolbar-sm">
+            <div role="menubar"><button role="menuitem" aria-expanded="true">File</button></div>
+          </div>
+        </div>
+        <div id="application-menu-content" data-radix-menubar-content role="menu" hidden>
+          <button role="menuitem">Close</button>
+        </div>
         <main data-app-shell-main-surface data-app-shell-active-page="false" hidden></main>
         <main data-app-shell-main-surface>
           <header>Wallpaper render test</header>
@@ -51,6 +82,22 @@ public sealed class WallpaperRenderingTests
               </div>
             </div>
           </section>
+          <div data-app-shell-focus-area="main" hidden>
+            <div data-settings-panel><div class="settings-surface electron:bg-surface"></div></div>
+            <div data-composer-layout></div>
+            <div data-composer-body></div>
+            <div data-composer-utility-rail></div>
+            <div data-composer-attachment-pill></div>
+            <div class="alert-surface bg-surface"></div>
+            <div class="app-shell-content-fade"></div>
+            <div class="thread-scroll-container"><div><div data-thread-scroll-footer></div></div></div>
+            <div data-transcript-spacing>
+              <div class="bg-surface-elevated-secondary/50">
+                <div class="group/turn-diff-header"></div>
+                <button class="bg-surface/70" aria-label="Diff row"></button>
+              </div>
+            </div>
+          </div>
         </main>
         </html>
         """;
@@ -63,7 +110,7 @@ public sealed class WallpaperRenderingTests
     public async Task Imported_wallpaper_appears_through_the_page_surface_and_can_be_removed()
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        timeout.CancelAfter(TimeSpan.FromSeconds(90));
         var token = timeout.Token;
         var screenshots = Directory.CreateDirectory(Environment.GetEnvironmentVariable(ScreenshotSetting)!);
 
@@ -89,8 +136,8 @@ public sealed class WallpaperRenderingTests
                 {
                     try
                     {
-                        var css = await ImportWallpaperCssAsync(token);
-                        await VerifySnapshotsAsync(view, screenshots.FullName, css, token);
+                        var styles = await ImportWallpaperStylesAsync(token);
+                        await VerifySnapshotsAsync(view, screenshots.FullName, styles, token);
                         finished.TrySetResult();
                     }
                     catch (Exception error)
@@ -115,7 +162,7 @@ public sealed class WallpaperRenderingTests
         await finished.Task.WaitAsync(token);
     }
 
-    private static async Task<string> ImportWallpaperCssAsync(CancellationToken token)
+    private static async Task<(string Wallpaper, string Tint)> ImportWallpaperStylesAsync(CancellationToken token)
     {
         var drawing = new DrawingVisual();
         using (var context = drawing.RenderOpen())
@@ -132,15 +179,24 @@ public sealed class WallpaperRenderingTests
         encoder.Save(png);
         png.Position = 0;
         var theme = await new SafeThemeArchiveImporter().ImportWallpaperAsync(png, "Test wallpaper", token);
+        return (Render(writer => WallpaperStyle.WriteCss(theme, writer, token)),
+            RenderTint(WallpaperTransparency.Default));
+    }
+
+    private static string RenderTint(int transparency) => Render(writer => WallpaperStyle.WriteTint(transparency, writer));
+
+    private static string Render(Action<Utf8JsonWriter> write)
+    {
         using var encoded = new MemoryStream();
         using (var writer = new Utf8JsonWriter(encoded))
-            WallpaperStyle.WriteCss(theme, writer, token);
+            write(writer);
         encoded.Position = 0;
         return JsonSerializer.Deserialize<string>(encoded)
             ?? throw new InvalidDataException("The stylesheet was missing from the renderer payload.");
     }
 
-    private static async Task VerifySnapshotsAsync(WebView2 view, string output, string css, CancellationToken token)
+    private static async Task VerifySnapshotsAsync(WebView2 view, string output, (string Wallpaper, string Tint) styles,
+        CancellationToken token)
     {
         var profile = Directory.CreateTempSubdirectory("desktop-manager-wallpaper-");
         var browserExited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -163,19 +219,20 @@ public sealed class WallpaperRenderingTests
             await browser.CallDevToolsProtocolMethodAsync("DOM.enable", "{}").WaitAsync(token);
             await browser.CallDevToolsProtocolMethodAsync("CSS.enable", "{}").WaitAsync(token);
             using var tree = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("Page.getFrameTree", "{}").WaitAsync(token));
-            var frameId = tree.RootElement.GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString();
+            var frameId = tree.RootElement.GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString()
+                ?? throw new InvalidDataException("The fixture did not expose a frame identifier.");
             using var world = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("Page.createIsolatedWorld",
                 JsonSerializer.Serialize(new { frameId, worldName = "wallpaper-test" })).WaitAsync(token));
-            var parameters = JsonSerializer.Serialize(new
+            async Task<string?> ReadWallpaperStatusAsync(string expression = WallpaperStyle.VerifyExpression)
             {
-                contextId = world.RootElement.GetProperty("executionContextId").GetInt32(),
-                expression = WallpaperStyle.VerifyExpression,
-                awaitPromise = true,
-                returnByValue = true,
-                allowUnsafeEvalBlockedByCSP = false
-            });
-            async Task<string?> ReadWallpaperStatusAsync()
-            {
+                var parameters = JsonSerializer.Serialize(new
+                {
+                    contextId = world.RootElement.GetProperty("executionContextId").GetInt32(),
+                    expression,
+                    awaitPromise = true,
+                    returnByValue = true,
+                    allowUnsafeEvalBlockedByCSP = false
+                });
                 using var result = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("Runtime.evaluate", parameters)
                     .WaitAsync(token));
                 Assert.False(result.RootElement.TryGetProperty("exceptionDetails", out _), result.RootElement.GetRawText());
@@ -183,22 +240,51 @@ public sealed class WallpaperRenderingTests
             }
 
             Assert.Equal("background-missing", await ReadWallpaperStatusAsync());
-            using var created = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("CSS.createStyleSheet",
-                JsonSerializer.Serialize(new { frameId })).WaitAsync(token));
-            var styleSheetId = created.RootElement.GetProperty("styleSheetId").GetString();
-            await browser.CallDevToolsProtocolMethodAsync("CSS.setStyleSheetText",
-                JsonSerializer.Serialize(new { styleSheetId, text = css })).WaitAsync(token);
+            var wallpaperSheet = await CreateStyleSheetAsync(browser, frameId, token);
+            var tintSheet = await CreateStyleSheetAsync(browser, frameId, token);
+            Assert.NotEqual(wallpaperSheet, tintSheet);
+            await WriteStyleSheetAsync(browser, wallpaperSheet, styles.Wallpaper, token);
+            await WriteStyleSheetAsync(browser, tintSheet, styles.Tint, token);
             Assert.Equal("verified", await ReadWallpaperStatusAsync());
-            // A 78% white tint over the red and blue halves of the wallpaper.
+            var chrome = await browser.ExecuteScriptAsync("""
+                (() => {
+                    const bar = getComputedStyle(document.querySelector('.h-toolbar-sm'));
+                    const header = getComputedStyle(document.querySelector('[data-app-shell-titlebar]'));
+                    const menu = document.querySelector('#application-menu-content');
+                    const trigger = getComputedStyle(document.querySelector('[role="menubar"] button'));
+                    menu.hidden = false;
+                    const menuColor = getComputedStyle(menu).backgroundColor;
+                    menu.hidden = true;
+                    return [bar.backgroundColor, bar.borderBottomColor, bar.backdropFilter, bar.boxShadow,
+                        header.backgroundColor, menuColor, trigger.backgroundColor];
+                })()
+                """).WaitAsync(token);
+            Assert.Equal(new[] { "rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "none", "none",
+                    "rgba(0, 0, 0, 0)", "color(srgb 1 1 1 / 0.8)", "rgb(200, 200, 200)" },
+                JsonSerializer.Deserialize<string[]>(chrome));
+            // Settings, alerts, content fades, composer, and thread footer use different wrappers.
+            await browser.ExecuteScriptAsync("document.querySelector('[data-app-shell-focus-area]').removeAttribute('hidden')")
+                .WaitAsync(token);
+            Assert.Equal("verified", await ReadWallpaperStatusAsync());
+            // The default transparency leaves 30% of the red and blue halves of the wallpaper visible.
             await CaptureAsync(browser, output, "02-applied.png",
-                Color.FromRgb(255, 199, 199), Color.FromRgb(199, 199, 255), token);
+                Color.FromRgb(255, 179, 179), Color.FromRgb(179, 179, 255), token);
             await browser.ExecuteScriptAsync("""
-                document.querySelector('.thread-pane').style.setProperty('background', 'white', 'important')
+                document.querySelector('.settings-surface').style.setProperty('background', 'white', 'important')
                 """).WaitAsync(token);
             Assert.Equal("background-covered", await ReadWallpaperStatusAsync());
-            await browser.ExecuteScriptAsync("document.querySelector('.thread-pane').removeAttribute('style')").WaitAsync(token);
-            await browser.CallDevToolsProtocolMethodAsync("CSS.setStyleSheetText",
-                JsonSerializer.Serialize(new { styleSheetId, text = "" })).WaitAsync(token);
+            await browser.ExecuteScriptAsync("document.querySelector('.settings-surface').removeAttribute('style')").WaitAsync(token);
+            await browser.ExecuteScriptAsync("document.querySelector('[data-app-shell-focus-area]').setAttribute('hidden', '')")
+                .WaitAsync(token);
+            await WriteStyleSheetAsync(browser, tintSheet, RenderTint(100), token);
+            Assert.Equal("verified", await ReadWallpaperStatusAsync(WallpaperStyle.TintExpression));
+            Assert.Equal("verified", await ReadWallpaperStatusAsync());
+            await CaptureAsync(browser, output, "04-fully-transparent.png", Colors.Red, Colors.Blue, token);
+            await WriteStyleSheetAsync(browser, tintSheet, RenderTint(0), token);
+            Assert.Equal("verified", await ReadWallpaperStatusAsync(WallpaperStyle.TintExpression));
+            await CaptureAsync(browser, output, "05-fully-opaque.png", Colors.White, Colors.White, token);
+            await WriteStyleSheetAsync(browser, wallpaperSheet, "", token);
+            await WriteStyleSheetAsync(browser, tintSheet, "", token);
             await CaptureAsync(browser, output, "03-restored.png", Colors.White, Colors.White, token);
         }
         finally
@@ -209,6 +295,20 @@ public sealed class WallpaperRenderingTests
             profile.Delete(recursive: true);
         }
     }
+
+    private static async Task<string> CreateStyleSheetAsync(CoreWebView2 browser, string frameId,
+        CancellationToken token)
+    {
+        using var created = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("CSS.createStyleSheet",
+            JsonSerializer.Serialize(new { frameId, force = true })).WaitAsync(token));
+        return created.RootElement.GetProperty("styleSheetId").GetString()
+            ?? throw new InvalidDataException("The renderer did not create a stylesheet.");
+    }
+
+    private static async Task WriteStyleSheetAsync(CoreWebView2 browser, string styleSheetId, string text,
+        CancellationToken token) =>
+        await browser.CallDevToolsProtocolMethodAsync("CSS.setStyleSheetText",
+            JsonSerializer.Serialize(new { styleSheetId, text })).WaitAsync(token);
 
     private static async Task CaptureAsync(CoreWebView2 browser, string output, string name,
         Color expectedLeft, Color expectedRight, CancellationToken token)
@@ -229,7 +329,7 @@ public sealed class WallpaperRenderingTests
             var expectedPixels = Near(header, Color.FromRgb(0x25, 0x37, 0x4a))
                 && Near(left, expectedLeft) && Near(right, expectedRight)
                 && Near(composer, Color.FromRgb(0xdc, 0xe8, 0xdc));
-            if (expectedPixels || elapsed.Elapsed >= TimeSpan.FromSeconds(4))
+            if (expectedPixels || elapsed.Elapsed >= TimeSpan.FromSeconds(10))
             {
                 await File.WriteAllBytesAsync(Path.Combine(output, name), png.ToArray(), token);
                 Assert.True(expectedPixels, $"Unexpected pixels in {name}: header {header}, left {left}, right {right}, composer {composer}.");

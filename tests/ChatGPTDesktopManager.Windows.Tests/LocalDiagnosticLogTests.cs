@@ -121,6 +121,37 @@ public sealed class LocalDiagnosticLogTests
     }
 
     [Fact]
+    public async Task Persists_transparency_events_and_drops_the_obsolete_restart_outcome()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            var timestamp = DateTimeOffset.UtcNow;
+            string[] events =
+            [
+                "transparency-started", "transparency-completed", "transparency-failed", "transparency-cancelled",
+                "transparency-acknowledged", "transparency-verified", "transparency-surface-lost",
+                "transparency-background-missing", "transparency-background-covered", "transparency-image-unavailable",
+                "transparency-timeout", "transparency-rejected", "transparency-save-failed", "transparency-read-failed"
+            ];
+            foreach (var eventName in events)
+                await log.WriteAsync(new DiagnosticEvent(timestamp, "appearance", eventName), token);
+            await log.WriteAsync(new DiagnosticEvent(timestamp, "appearance", "restore-restart-failed"), token);
+
+            var lines = (await log.ExportSanitizedAsync(token)).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(events.Length, lines.Length);
+            foreach (var eventName in events)
+                Assert.Contains(lines, line => line.EndsWith($"\tappearance\t{eventName}", StringComparison.Ordinal));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Exports_bounded_measurements_and_discards_forged_details()
     {
         var token = TestContext.Current.CancellationToken;

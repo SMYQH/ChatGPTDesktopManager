@@ -75,6 +75,38 @@ public sealed class LoopbackCdpConnectionTests
     }
 
     [Fact]
+    public async Task TheTransparencyLayerUsesItsOwnStylesheet()
+    {
+        await using var renderer = new Renderer();
+        using var connection = await renderer.ConnectAsync(Token);
+
+        Assert.True(await connection.SetStyleAsync(static writer => writer.WriteStringValue("body { color: #123; }"),
+            wallpaperBytes: 1, Token));
+        Assert.True(await connection.SetTintAsync(writer => WallpaperStyle.WriteTint(30, writer), Token));
+        Assert.Equal(WallpaperRenderStatus.Verified, await connection.VerifyTintAsync(Token));
+
+        var creates = renderer.Requests.Where(request => request.GetProperty("method").GetString() == "CSS.createStyleSheet").ToArray();
+        Assert.Equal(2, creates.Length);
+        Assert.All(creates, request => Assert.True(request.GetProperty("params").GetProperty("force").GetBoolean()));
+        var writes = renderer.Requests.Where(request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText")
+            .Select(request => request.GetProperty("params")).ToArray();
+        Assert.Equal(2, writes.Length);
+        Assert.NotEqual(writes[0].GetProperty("styleSheetId").GetString(), writes[1].GetProperty("styleSheetId").GetString());
+        Assert.Contains("--desktop-manager-wallpaper-tint: 70%;", writes[1].GetProperty("text").GetString(),
+            StringComparison.Ordinal);
+        var probe = renderer.Requests.Last().GetProperty("params");
+        Assert.Equal(WallpaperStyle.TintExpression, probe.GetProperty("expression").GetString());
+
+        // Restoring the appearance clears both stylesheets.
+        Assert.True(await connection.SetStyleAsync(writeStyle: null, wallpaperBytes: 0, Token));
+        Assert.True(await connection.SetTintAsync(writeTint: null, Token));
+        var cleared = renderer.Requests.Last(request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText")
+            .GetProperty("params");
+        Assert.Equal(writes[1].GetProperty("styleSheetId").GetString(), cleared.GetProperty("styleSheetId").GetString());
+        Assert.Equal("", cleared.GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task WaitsForTheBundledPageAfterTheDebugPortOpens()
     {
         await using var renderer = new Renderer(Renderer.DiscoveryResponse("[]"),
@@ -140,6 +172,24 @@ public sealed class LoopbackCdpConnectionTests
     }
 
     [Fact]
+    public void SurfaceReadinessBackoffDoublesCapsAndClampsToDeadline()
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(250), LoopbackCdpConnection.InitialSurfacePollInterval);
+        Assert.Equal(TimeSpan.FromMilliseconds(500),
+            LoopbackCdpConnection.GetNextSurfacePollInterval(LoopbackCdpConnection.InitialSurfacePollInterval));
+        Assert.Equal(TimeSpan.FromSeconds(1),
+            LoopbackCdpConnection.GetNextSurfacePollInterval(TimeSpan.FromMilliseconds(500)));
+        Assert.Equal(TimeSpan.FromSeconds(1),
+            LoopbackCdpConnection.GetNextSurfacePollInterval(TimeSpan.FromSeconds(1)));
+        Assert.Equal(TimeSpan.FromMilliseconds(75),
+            LoopbackCdpConnection.GetSurfacePollDelay(TimeSpan.FromMilliseconds(75),
+                LoopbackCdpConnection.InitialSurfacePollInterval));
+        Assert.Equal(LoopbackCdpConnection.InitialSurfacePollInterval,
+            LoopbackCdpConnection.GetSurfacePollDelay(TimeSpan.FromSeconds(1),
+                LoopbackCdpConnection.InitialSurfacePollInterval));
+    }
+
+    [Fact]
     public async Task WaitsForTheWallpaperSurfaceAfterThePageOpens()
     {
         await using var renderer = new Renderer { SurfaceAppearsOnQuery = 2 };
@@ -168,6 +218,16 @@ public sealed class LoopbackCdpConnectionTests
         var probe = renderer.Requests.Last().GetProperty("params");
         Assert.Equal(WallpaperStyle.VerifyExpression, probe.GetProperty("expression").GetString());
         Assert.True(probe.GetProperty("awaitPromise").GetBoolean());
+    }
+
+    [Fact]
+    public async Task RechecksAWallpaperBrieflyCoveredDuringStartup()
+    {
+        await using var renderer = new Renderer { CoveredWallpaperQueries = 1 };
+        using var connection = await renderer.ConnectAsync(Token);
+
+        Assert.Equal(WallpaperRenderStatus.Verified, await connection.VerifyWallpaperAsync(Token));
+        Assert.Equal(2, renderer.Requests.Count(request => request.GetProperty("method").GetString() == "Runtime.evaluate"));
     }
 
     [Fact]
@@ -287,6 +347,7 @@ public sealed class LoopbackCdpConnectionTests
         public bool DropStyleReply { get; init; }
         public int SurfaceAppearsOnQuery { get; init; } = 1;
         public string WallpaperStatus { get; init; } = "verified";
+        public int CoveredWallpaperQueries { get; init; }
         public TaskCompletionSource SuppressedStyle { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Renderer(params string[] startupResponses) : this([], startupResponses) { }
@@ -369,6 +430,8 @@ public sealed class LoopbackCdpConnectionTests
                 _socket.SetResult(ws);
                 var buffer = new ArrayBufferWriter<byte>(4096);
                 var surfaceQueries = 0;
+                var wallpaperQueries = 0;
+                var styleSheets = 0;
                 while (!cancellationToken.IsCancellationRequested)
                 {
                     buffer.Clear();
@@ -397,9 +460,10 @@ public sealed class LoopbackCdpConnectionTests
                         "Page.getFrameTree" => """{"frameTree":{"frame":{"url":"app://-/index.html","id":"main","loaderId":"original"}}}""",
                         "Page.createIsolatedWorld" => """{"executionContextId":7}""",
                         "Runtime.evaluate" when request.GetProperty("params").GetProperty("awaitPromise").GetBoolean() =>
-                            JsonSerializer.Serialize(new { result = new { value = WallpaperStatus } }),
+                            JsonSerializer.Serialize(new { result = new
+                                { value = ++wallpaperQueries <= CoveredWallpaperQueries ? "background-covered" : WallpaperStatus } }),
                         "Runtime.evaluate" => JsonSerializer.Serialize(new { result = new { value = ++surfaceQueries >= SurfaceAppearsOnQuery } }),
-                        "CSS.createStyleSheet" => """{"styleSheetId":"style"}""",
+                        "CSS.createStyleSheet" => JsonSerializer.Serialize(new { styleSheetId = CreateStyleSheet(request, ref styleSheets) }),
                         _ => "{}"
                     };
                     if (method == "CSS.setStyleSheetText" && DisplaceStyleReply)
@@ -412,6 +476,16 @@ public sealed class LoopbackCdpConnectionTests
             {
                 // The client may close without an orderly WebSocket handshake in failure tests.
             }
+        }
+
+        private static string CreateStyleSheet(JsonElement request, ref int styleSheets)
+        {
+            var parameters = request.GetProperty("params");
+            var force = parameters.TryGetProperty("force", out var value) && value.GetBoolean();
+            // Chromium returns its existing inspector stylesheet unless creation is forced.
+            if (styleSheets == 0 || force)
+                styleSheets++;
+            return "style" + styleSheets;
         }
 
         private string BundledDiscoveryResponse(string target) =>

@@ -53,6 +53,17 @@
                         <Image x:Name="WallpaperPreview" Stretch="Uniform" MaxWidth="600" MaxHeight="180" HorizontalAlignment="Left" />
                     </Border>
                 </Grid>
+                <StackPanel x:Name="TransparencyPanel" Spacing="4" Visibility="Collapsed">
+                    <TextBlock x:Uid="ThemeTransparencyLabel" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock x:Uid="ThemeTransparencyDescription" TextWrapping="Wrap" />
+                    <Slider x:Name="TransparencySlider" Minimum="0" Maximum="100" StepFrequency="1"
+                            TickFrequency="10" TickPlacement="Outside" ValueChanged="OnTransparencyChanged" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock x:Name="TransparencyValue" VerticalAlignment="Center" />
+                        <Button x:Name="TransparencyResetButton" x:Uid="ThemeTransparencyReset"
+                                Click="OnTransparencyReset" />
+                    </StackPanel>
+                </StackPanel>
                 <StackPanel Spacing="8">
                     <TextBlock x:Name="SessionStatus" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
@@ -61,7 +72,6 @@
                         <Button x:Name="ApplyButton" x:Uid="ThemeApply" Click="OnApply" Style="{StaticResource AccentButtonStyle}" />
                         <Button x:Name="PauseButton" x:Uid="ThemePause" Click="OnPause" />
                         <Button x:Name="ResumeButton" x:Uid="ThemeResume" Click="OnResume" />
-                        <Button x:Name="RestoreButton" x:Uid="ThemeRestore" Click="OnRestore" />
                     </controls:WrapPanel>
                 </StackPanel>
             </StackPanel>

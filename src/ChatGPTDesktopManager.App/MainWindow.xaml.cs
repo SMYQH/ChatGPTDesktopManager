@@ -77,7 +77,7 @@ public sealed partial class MainWindow : Window
             new(Strings.Get("ThemeRestore.Content"), model?.IsBusy != true, () => DispatcherQueue.TryEnqueue(async () =>
             {
                 ShowWindow();
-                await _shell.RestoreAppearanceFromTrayAsync();
+                await _shell.RestoreAppearanceAsync();
             })),
             new(Strings.Get("TrayExit"), true, () => DispatcherQueue.TryEnqueue(() =>
             {

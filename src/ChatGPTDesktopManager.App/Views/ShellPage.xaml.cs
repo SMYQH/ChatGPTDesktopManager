@@ -33,6 +33,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         ThemeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
         ThemeNotice.Message = Strings.Get("ThemePortWarning.Text");
         SetNotice(ThemeNotice, ThemeRisk);
+        _renderer.RecoveryStateChanged += (_, _) => QueueThemeRiskUpdate();
 
         foreach (var section in _viewModel.Sections)
         {
@@ -70,11 +71,13 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     public void Select(ShellSection section) =>
         Navigation.SelectedItem = Navigation.MenuItems[(int)section];
 
-    public Task RestoreAppearanceFromTrayAsync()
+    private async void OnRestoreTheme(object sender, RoutedEventArgs args) => await RestoreAppearanceAsync();
+
+    public Task RestoreAppearanceAsync()
     {
         Select(ShellSection.Appearance);
-        return _pages.GetValueOrDefault(ShellSection.Appearance) is AppearancePage appearance
-            ? appearance.ConfirmRestoreAsync(XamlRoot) : Task.CompletedTask;
+        var appearance = (AppearancePage)GetOrCreateSection(ShellSection.Appearance);
+        return appearance.ConfirmRestoreAsync(XamlRoot);
     }
 
     public Task OpenThemeLinkAsync(string versionId)
@@ -97,6 +100,15 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         notice.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         notice.IsOpen = open;
     }
+
+    private void QueueThemeRiskUpdate() => DispatcherQueue.TryEnqueue(() =>
+    {
+        var themeRisk = ThemeRisk;
+        SetNotice(ThemeNotice, themeRisk);
+        if (!themeRisk)
+            ThemeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
+        ThemeRiskChanged?.Invoke(themeRisk);
+    });
 
     private void OnProtocolNoticeClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
         sender.Visibility = Visibility.Collapsed;
@@ -153,18 +165,21 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             var store = new LocalThemeStore(directory, importer);
             var library = new ThemeLibrary(importer, store);
             var session = new ThemeApplicationService(_renderer);
-            var model = new AppearanceViewModel(library, session, AppActivityLog.Log);
+            var model = new AppearanceViewModel(library, session, AppActivityLog.Log,
+                new LocalWallpaperTransparencyStore(UpdateSettings.DataDirectory));
             session.ConnectionLost += (_, _) => DispatcherQueue.TryEnqueue(model.ReportConnectionLost);
             model.PropertyChanged += (_, args) =>
             {
+                if (args.PropertyName == nameof(AppearanceViewModel.IsBusy))
+                {
+                    DispatcherQueue.TryEnqueue(() => RestoreThemeButton.IsEnabled = !model.IsBusy);
+                    return;
+                }
                 if (args.PropertyName != nameof(AppearanceViewModel.PortStatus))
                     return;
 
-                var themeRisk = ThemeRisk;
-                SetNotice(ThemeNotice, themeRisk);
-                if (!themeRisk)
-                    ThemeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
-                ThemeRiskChanged?.Invoke(themeRisk);
+                // The renderer reports completion from a worker thread. Keep every WinUI update on this page's thread.
+                QueueThemeRiskUpdate();
             };
             var source = CommunityThemeSource.Approved?.CreateService(importer, store);
             var community = source is null ? null : new CommunityThemesViewModel(source, model, AppActivityLog.Log);

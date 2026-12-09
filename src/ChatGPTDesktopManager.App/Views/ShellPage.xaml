@@ -9,25 +9,33 @@
                     CompactModeThresholdWidth="0"
                     OpenPaneLength="184"
                     SelectionChanged="OnSelectionChanged">
-        <ScrollViewer x:Name="BodyScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
-                      VerticalScrollBarVisibility="Auto">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MaxWidth="1100" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="1100" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <InfoBar x:Name="ThemeNotice" Severity="Warning" IsClosable="False" Margin="24,16,24,0"
+                     AutomationProperties.AutomationId="ThemeDebuggerWarning"
+                     Visibility="Collapsed">
+                <InfoBar.ActionButton>
+                    <Button x:Name="RestoreThemeButton" x:Uid="ThemeRestore" Click="OnRestoreTheme" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <ScrollViewer x:Name="BodyScroll" Grid.Row="1" HorizontalScrollMode="Disabled"
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <StackPanel Padding="24,16,24,24">
                     <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
                                AutomationProperties.AutomationId="SectionHeading" AutomationProperties.HeadingLevel="1"
                                TextWrapping="Wrap" Margin="0,0,0,14" />
                     <InfoBar x:Name="ProtocolNotice" Severity="Informational" Margin="0,0,0,12"
                              Closed="OnProtocolNoticeClosed" Visibility="Collapsed" />
-                    <InfoBar x:Name="ThemeNotice" Severity="Warning" IsClosable="False" Margin="0,0,0,12"
-                             AutomationProperties.AutomationId="ThemeDebuggerWarning"
-                             Visibility="Collapsed" />
                     <ContentPresenter x:Name="SectionContent" HorizontalContentAlignment="Stretch" />
                 </StackPanel>
-            </Grid>
-        </ScrollViewer>
+            </ScrollViewer>
+        </Grid>
     </NavigationView>
 </Page>

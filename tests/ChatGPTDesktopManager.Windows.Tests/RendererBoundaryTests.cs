@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text;
+using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Core.Appearance;
 using ChatGPTDesktopManager.Windows.Appearance;
 using ChatGPTDesktopManager.Windows.Packages;
@@ -19,10 +20,15 @@ public sealed class RendererBoundaryTests
         {
             File.WriteAllText(marker, "pending");
             ChatGptProcessState processes = new([DateTimeOffset.UtcNow], HasUnknownProcess: false);
-            var restarts = 0;
+            var launches = 0;
             using var session = new WindowsChatGptRendererSession(directory.FullName,
                 Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
-                _ => Task.FromResult(processes), () => restarts++);
+                _ => Task.FromResult(processes),
+                launch: (_, _, _) =>
+                {
+                    launches++;
+                    throw new InvalidOperationException("Restore must not launch ChatGPT.");
+                });
             Assert.Equal(CdpPortStatus.ClosureUnconfirmed, session.PortStatus);
 
             File.Delete(marker);
@@ -34,18 +40,14 @@ public sealed class RendererBoundaryTests
             var pending = await session.RestoreAsync(cancellationToken);
             Assert.False(pending.AppearanceRestored);
             Assert.Equal(CdpPortStatus.ClosureUnconfirmed, pending.PortStatus);
-            Assert.Equal(0, restarts);
-
             processes = new([], HasUnknownProcess: true);
             Assert.Equal(CdpPortStatus.ClosureUnconfirmed, (await session.RestoreAsync(cancellationToken)).PortStatus);
-            Assert.Equal(0, restarts);
-
             processes = new([], HasUnknownProcess: false);
             var restored = await session.RestoreAsync(cancellationToken);
             Assert.True(restored.AppearanceRestored);
             Assert.Equal(CdpPortStatus.Closed, restored.PortStatus);
             Assert.Equal(CdpPortStatus.Closed, session.PortStatus);
-            Assert.Equal(1, restarts);
+            Assert.Equal(0, launches);
         }
         finally
         {
@@ -58,17 +60,28 @@ public sealed class RendererBoundaryTests
     }
 
     [Fact]
-    public async Task RestoreCanRetryAfterARecoveryFileLockWithoutRelaunchingEarly()
+    public async Task RestoreCanRetryAfterARecoveryFileLockWithoutRelaunching()
     {
         var directory = Directory.CreateTempSubdirectory();
         var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
         try
         {
             File.WriteAllText(marker, "pending");
-            var restarts = 0;
+            var launches = 0;
+            var recoveryStates = new List<CdpPortStatus>();
             using var session = new WindowsChatGptRendererSession(directory.FullName,
                 Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
-                _ => Task.FromResult(new ChatGptProcessState([], HasUnknownProcess: false)), () => restarts++);
+                _ => Task.FromResult(new ChatGptProcessState([], HasUnknownProcess: false)),
+                launch: (_, _, _) =>
+                {
+                    launches++;
+                    throw new InvalidOperationException("Restore must not launch ChatGPT.");
+                });
+            session.RecoveryStateChanged += (_, _) =>
+            {
+                Assert.False(File.Exists(marker));
+                recoveryStates.Add(session.PortStatus);
+            };
             var cancellationToken = TestContext.Current.CancellationToken;
 
             using (File.Open(marker, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -79,7 +92,7 @@ public sealed class RendererBoundaryTests
                 Assert.Equal(CdpPortStatus.ClosureUnconfirmed, blocked.PortStatus);
                 Assert.Equal(CdpPortStatus.ClosureUnconfirmed, session.PortStatus);
                 Assert.True(File.Exists(marker));
-                Assert.Equal(0, restarts);
+                Assert.Empty(recoveryStates);
             }
 
             var restored = await session.RestoreAsync(cancellationToken);
@@ -87,7 +100,8 @@ public sealed class RendererBoundaryTests
             Assert.False(restored.RecordCleanupFailed);
             Assert.Equal(CdpPortStatus.Closed, restored.PortStatus);
             Assert.False(File.Exists(marker));
-            Assert.Equal(1, restarts);
+            Assert.Equal(new[] { CdpPortStatus.Closed }, recoveryStates);
+            Assert.Equal(0, launches);
         }
         finally
         {
@@ -143,6 +157,23 @@ public sealed class RendererBoundaryTests
     }
 
     [Fact]
+    public void DirectLaunchDenialDoesNotActivateAfterProcessStateChanges()
+    {
+        var activated = false;
+
+        Assert.Throws<InvalidOperationException>(() => ChatGptDebugLauncher.LaunchWallpaper(
+            @"C:\WindowsApps\app\ChatGPT.exe", @"C:\Manager Data\WallpaperProfile",
+            _ => throw new Win32Exception(5),
+            _ =>
+            {
+                activated = true;
+                return 101;
+            },
+            canActivate: () => false));
+        Assert.False(activated);
+    }
+
+    [Fact]
     public void WallpaperProfileRequiresAFreshAndValidDevToolsPortFile()
     {
         var profile = Directory.CreateTempSubdirectory();
@@ -176,20 +207,171 @@ public sealed class RendererBoundaryTests
         var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
         try
         {
+            var recoveryStates = new List<CdpPortStatus>();
             using var session = new WindowsChatGptRendererSession(directory.FullName,
                 Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
                 _ => Task.FromResult(new ChatGptProcessState(chatGptRunning ? [DateTimeOffset.UtcNow] : [],
-                    HasUnknownProcess: false)),
-                () => throw new InvalidOperationException("A rejected launch must not reopen ChatGPT."));
+                    HasUnknownProcess: false)));
+            session.RecoveryStateChanged += (_, _) => recoveryStates.Add(session.PortStatus);
+            var attempts = 0;
             var activation = await session.ActivateWithRecoveryAsync(() =>
             {
+                attempts++;
                 Assert.True(File.Exists(marker));
+                Assert.Equal(new[] { CdpPortStatus.ClosureUnconfirmed }, recoveryStates);
                 throw new Win32Exception(5);
             }, TestContext.Current.CancellationToken);
 
             Assert.Null(activation);
+            Assert.Equal(1, attempts);
             Assert.Equal(chatGptRunning, File.Exists(marker));
             Assert.Equal(chatGptRunning ? CdpPortStatus.ClosureUnconfirmed : CdpPortStatus.Closed, session.PortStatus);
+            Assert.Equal(chatGptRunning
+                ? new[] { CdpPortStatus.ClosureUnconfirmed }
+                : new[] { CdpPortStatus.ClosureUnconfirmed, CdpPortStatus.Closed }, recoveryStates);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WallpaperApplyTimeoutPreservesTransferBudgetAfterSurfaceReadiness()
+    {
+        Assert.Equal(LoopbackCdpConnection.WallpaperSurfaceTimeout + TimeSpan.FromSeconds(17),
+            WindowsChatGptRendererSession.GetThemeTimeout(wallpaperBytes: 1));
+        Assert.Equal(TimeSpan.FromSeconds(5), WindowsChatGptRendererSession.GetThemeTimeout(wallpaperBytes: 0));
+    }
+
+    [Fact]
+    public async Task StartupClosedApplyAndRestoreDoNotLaunchChatGpt()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            var launches = 0;
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
+                _ => Task.FromResult(new ChatGptProcessState([], HasUnknownProcess: false)),
+                launch: (_, _, _) =>
+                {
+                    launches++;
+                    throw new InvalidOperationException("Appearance operations must not launch ChatGPT.");
+                });
+            var cancellationToken = TestContext.Current.CancellationToken;
+
+            Assert.Equal(CdpPortStatus.Closed, session.PortStatus);
+            Assert.Equal(ThemeChangeResult.Failed, await session.SetThemeAsync(null, 0, cancellationToken));
+            Assert.Equal(ThemeChangeResult.Failed, await session.SetTransparencyAsync(0, cancellationToken));
+            Assert.Equal(new RendererRestoreResult(true, CdpPortStatus.Closed),
+                await session.RestoreAsync(cancellationToken));
+            Assert.Equal(0, launches);
+            Assert.False(File.Exists(marker));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task EnableDoesNotLaunchUntilEveryChatGptProcessIsConfirmedExited(bool running, bool unknown)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            var resolutions = 0;
+            var launches = 0;
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
+                _ => Task.FromResult(new ChatGptProcessState(running ? [DateTimeOffset.UtcNow] : [], unknown)),
+                findOfficialExecutable: _ =>
+                {
+                    resolutions++;
+                    return @"C:\WindowsApps\app\ChatGPT.exe";
+                },
+                launch: (_, _, _) =>
+                {
+                    launches++;
+                    throw new InvalidOperationException("Enable must not launch an unconfirmed process state.");
+                });
+
+            var result = await session.StartAsync(TestContext.Current.CancellationToken, useWallpaperProfile: true);
+
+            Assert.Equal(new RendererConnectionResult(CdpCapability.AppMustExit, CdpPortStatus.Closed), result);
+            Assert.Equal(0, resolutions);
+            Assert.Equal(0, launches);
+            Assert.False(File.Exists(marker));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task EnableRechecksProcessExitImmediatelyBeforeLaunch()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            var reads = 0;
+            var launches = 0;
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
+                _ => Task.FromResult(++reads == 1
+                    ? new ChatGptProcessState([], HasUnknownProcess: false)
+                    : new ChatGptProcessState([DateTimeOffset.UtcNow], HasUnknownProcess: false)),
+                findOfficialExecutable: _ => @"C:\WindowsApps\app\ChatGPT.exe",
+                launch: (_, _, _) =>
+                {
+                    launches++;
+                    throw new InvalidOperationException("Enable must recheck process exit before launch.");
+                });
+
+            var result = await session.StartAsync(TestContext.Current.CancellationToken, useWallpaperProfile: true);
+
+            Assert.Equal(new RendererConnectionResult(CdpCapability.AppMustExit, CdpPortStatus.Closed), result);
+            Assert.Equal(2, reads);
+            Assert.Equal(0, launches);
+            Assert.False(File.Exists(marker));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task FailedEnableDoesNotRetryOrRelaunch()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            var launches = 0;
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
+                _ => Task.FromResult(new ChatGptProcessState([], HasUnknownProcess: false)),
+                findOfficialExecutable: _ => @"C:\WindowsApps\app\ChatGPT.exe",
+                launch: (_, _, _) =>
+                {
+                    launches++;
+                    throw new InvalidOperationException("Injected launch failure.");
+                });
+
+            var result = await session.StartAsync(TestContext.Current.CancellationToken, useWallpaperProfile: true);
+
+            Assert.Equal(CdpCapability.AppActivationFailed, result.Capability);
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, result.PortStatus);
+            Assert.Equal(1, launches);
+            Assert.True(File.Exists(marker));
         }
         finally
         {

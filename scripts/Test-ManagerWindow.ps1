@@ -19,7 +19,7 @@ if ($ExpectDarkAppearance -and !$ScreenshotDirectory) {
     throw 'Specify a screenshot directory for dark appearance acceptance.'
 }
 if ($VerifyWallpaper -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$ScreenshotDirectory)) {
-    throw 'Wallpaper acceptance installs and restarts ChatGPT. Use a GitHub-hosted runner and specify a screenshot directory.'
+    throw 'Wallpaper acceptance installs, launches, and stops ChatGPT on a disposable runner. Use a GitHub-hosted runner and specify a screenshot directory.'
 }
 if ($VerifyWallpaperPreview -and !$ScreenshotDirectory) {
     throw 'Specify a screenshot directory for wallpaper preview acceptance.'
@@ -135,10 +135,10 @@ function Select-ManagerSection([string] $Name) {
     $null = Wait-WindowElement $window $selectedHeading "the $Name page"
 }
 
-function Set-CaptureWindowSize([int] $Width) {
+function Set-CaptureWindowSize([int] $Width, [int] $Height = 760) {
     $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $width = [Math]::Min($Width, $area.Width - 20)
-    $height = [Math]::Min(760, $area.Height - 20)
+    $height = [Math]::Min($Height, $area.Height - 20)
     if (![ManagerWindowCapture]::SetWindowPos($process.MainWindowHandle, [IntPtr](-1),
         $area.Left + 10, $area.Top + 10, $width, $height, 0x40)) {
         throw 'Could not position the manager window.'
@@ -507,6 +507,15 @@ function Get-OfficialChatGptProcess {
     }
 }
 
+function Assert-ManagedChatGptProcess([int] $ProcessId, [datetime] $StartTime, [int] $DebugPort) {
+    $current = Get-OfficialChatGptProcess | Where-Object Id -eq $ProcessId
+    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $DebugPort -ErrorAction SilentlyContinue)
+    if (!$current -or $current.StartTime -ne $StartTime -or $listeners.Count -ne 1 -or
+        $listeners[0].LocalAddress -ne '127.0.0.1' -or $listeners[0].OwningProcess -ne $ProcessId) {
+        throw 'Expected the original ChatGPT process and its IPv4 loopback debugger to stay open.'
+    }
+}
+
 function Save-ChatGptScreenshot([string] $Step, [switch] $WaitForStableFrame) {
     $wait = [Diagnostics.Stopwatch]::StartNew()
     $previousHash = $null
@@ -610,7 +619,7 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
         if (!$hint.Current.IsOffscreen) { throw 'The install hint remained visible after ChatGPT was installed.' }
     }
     Confirm-WallpaperDebuggerConsent '15-debugger-consent'
-    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeWallpaperSurfaceUnavailable) 'the initial wallpaper result on the sign-in screen' 30
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeWallpaperSurfaceUnavailable) 'the initial wallpaper result on the sign-in screen' 40
     Save-WindowScreenshot '16-debugger-ready'
     $null = Wait-WindowElement $window $warning 'the debugger warning'
     Save-ChatGptScreenshot '16-chatgpt-startup'
@@ -635,9 +644,32 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     $debugCommand = (Get-CimInstance Win32_Process -Filter "ProcessId = $($browser.Id)").CommandLine
     $debugPort = [regex]::Match($debugCommand, '--remote-debugging-port=(\d+)').Groups[1].Value
     if (!$debugPort) { throw 'The ChatGPT browser has no debug port in its launch arguments.' }
+    $browserStarted = $browser.StartTime
+    Assert-ManagedChatGptProcess $browser.Id $browserStarted $debugPort
 
     # The automatic apply reached the sign-in screen without changing its appearance.
     Save-ChatGptScreenshot '18-chatgpt-sign-in-unchanged' -WaitForStableFrame
+
+    Set-CaptureWindowSize 900 400
+    try {
+        $scroller = Find-WindowControl 'BodyScroll'
+        $scroll = $scroller.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+        $scroll.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 100)
+        $null = Wait-WindowElement $window $warning 'the debugger warning while the Appearance page is scrolled'
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeRestore.Content') 'the restore action while scrolled'
+        Save-WindowScreenshot '18c-debugger-warning-while-scrolled'
+        $scroll.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0)
+    }
+    finally { Set-CaptureWindowSize 1440 }
+
+    Confirm-WallpaperRestore '18d-restore-while-connected'
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeRestoredConnected) 'restored appearance with the debugger connected'
+    $null = Wait-WindowElement $window $warning 'the retained debugger warning'
+    Assert-ManagedChatGptProcess $browser.Id $browserStarted $debugPort
+
+    Invoke-LocalizedButton 'ThemeApply.Content'
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeWallpaperSurfaceUnavailable) 'the wallpaper retry on the sign-in screen' 40
+    Assert-ManagedChatGptProcess $browser.Id $browserStarted $debugPort
 
     $archive = Join-Path $app.DirectoryName 'test-data/Themes/wallpaper-smoke-test.zip'
     Rename-Item -LiteralPath $archive -NewName 'wallpaper-smoke-test.zip.disabled'
@@ -686,11 +718,9 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     foreach ($notice in $window.FindAll($scope, $warning)) {
         if (!$notice.Current.IsOffscreen) { throw 'The debugger warning remained visible after restore.' }
     }
-    Save-ChatGptScreenshot '20-chatgpt-restored'
-    $browser = Get-OfficialChatGptProcess | Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
-    if ((Get-CimInstance Win32_Process -Filter "ProcessId = $($browser.Id)").CommandLine -match '--remote-debugging-' -or
-        (Get-NetTCPConnection -State Listen -LocalPort ([int]$debugPort) -ErrorAction SilentlyContinue)) {
-        throw 'The ChatGPT debug port did not close during restore.'
+    if ((Get-Process -Name ChatGPT -ErrorAction SilentlyContinue) -or
+        (Get-NetTCPConnection -State Listen -LocalPort $debugPort -ErrorAction SilentlyContinue)) {
+        throw 'Restoring after full exit must leave ChatGPT closed and its debugger port free.'
     }
 }
 
@@ -909,7 +939,7 @@ try {
         if ($report.Contains($discardedDiagnostic)) { throw 'The copied Diagnostics report contained a private fixture.' }
         if ($VerifyWallpaper) {
             $appearanceEvents = @('start-completed', 'apply-surface-unavailable', 'apply-theme-unreadable',
-                'restore-record-blocked', 'restore-completed')
+                'restore-pending', 'restore-record-blocked', 'restore-completed')
             if ($expectMissingChatGpt) { $appearanceEvents += 'start-app-unavailable' }
             foreach ($eventName in $appearanceEvents) {
                 if ($report -cnotmatch "(?m)`tappearance`t$eventName`tduration-ms=\d+\r?$") {

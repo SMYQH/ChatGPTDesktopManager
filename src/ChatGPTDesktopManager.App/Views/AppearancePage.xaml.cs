@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using ChatGPTDesktopManager.App.Services;
 using ChatGPTDesktopManager.App.ViewModels;
@@ -9,6 +10,7 @@ using ChatGPTDesktopManager.Windows.Appearance;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace ChatGPTDesktopManager.App.Views;
@@ -24,6 +26,8 @@ public sealed partial class AppearancePage : Page
     private bool _pickerOpen;
     private bool _loadedOnce;
     private bool _dialogOpen;
+    private readonly DispatcherTimer _transparencyTimer;
+    private bool _updatingSlider;
 
     public AppearancePage(AppearanceViewModel viewModel, ThemeFilePicker picker, LocalThemeStore store,
         CommunityThemesViewModel? community = null)
@@ -41,6 +45,10 @@ public sealed partial class AppearancePage : Page
         }
         AutomationProperties.SetName(ThemeList, Strings.Get("ThemeLibraryLabel.Text"));
         AutomationProperties.SetName(WallpaperPreview, Strings.Get("ThemePreviewLabel"));
+        AutomationProperties.SetName(TransparencySlider, Strings.Get("ThemeTransparencyLabel.Text"));
+        // A drag reports many values, so the store and the renderer see only the value the person settles on.
+        _transparencyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _transparencyTimer.Tick += OnTransparencyTick;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -70,13 +78,15 @@ public sealed partial class AppearancePage : Page
         await ShowPreviewAsync();
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e)
+    private async void OnUnloaded(object sender, RoutedEventArgs e)
     {
         if (_previewRoot is { } root)
             root.Changed -= OnPreviewRootChanged;
         _previewRoot = null;
         _preview?.Cancel();
+        var flushing = FlushPendingTransparencyAsync();
         SetPreview(null);
+        await flushing;
     }
 
     private async void OnPreviewRootChanged(XamlRoot sender, XamlRootChangedEventArgs e)
@@ -119,9 +129,19 @@ public sealed partial class AppearancePage : Page
 
     private async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // File and renderer work can finish on a thread-pool thread. WinUI properties belong to the UI thread.
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(() => OnViewModelPropertyChanged(sender, e));
+            return;
+        }
+
         RefreshStatus();
         if (e.PropertyName == nameof(AppearanceViewModel.Selected))
+        {
+            await FlushPendingTransparencyAsync();
             await ShowPreviewAsync();
+        }
     }
 
     private async Task ShowPreviewAsync(bool keepCurrentImage = false)
@@ -192,9 +212,54 @@ public sealed partial class AppearancePage : Page
     private async void OnResume(object sender, RoutedEventArgs e) => await ViewModel.ResumeAsync();
     private void OnCancelOperation(object sender, RoutedEventArgs e) => ViewModel.CancelOperation();
 
-    private async void OnRestore(object sender, RoutedEventArgs e) => await ConfirmRestoreAsync();
+    private void OnTransparencyChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_updatingSlider)
+            return;
 
-    public async Task ConfirmRestoreAsync(XamlRoot? owner = null)
+        ViewModel.ChooseTransparency((int)Math.Round(e.NewValue, MidpointRounding.AwayFromZero));
+        _transparencyTimer.Stop();
+        _transparencyTimer.Start();
+    }
+
+    private async void OnTransparencyTick(object? sender, object e)
+    {
+        await FlushPendingTransparencyAsync();
+    }
+
+    private async Task FlushPendingTransparencyAsync()
+    {
+        _transparencyTimer.Stop();
+        try
+        {
+            await ViewModel.CommitPendingTransparencyAsync();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
+            or COMException)
+        {
+            ShowStatus(LibraryStatus, "ThemeTransparencySaveFailed");
+        }
+    }
+
+    private async void OnTransparencyReset(object sender, RoutedEventArgs e)
+    {
+        _transparencyTimer.Stop();
+        try
+        {
+            await ViewModel.ResetTransparencyAsync();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
+            or COMException)
+        {
+            ShowStatus(LibraryStatus, "ThemeTransparencySaveFailed");
+        }
+    }
+
+    private void UpdateTransparencyLabel() => TransparencyValue.Text = string.Format(CultureInfo.CurrentCulture,
+        Strings.Get(ViewModel.FollowsDefault ? "ThemeTransparencyDefault" : "ThemeTransparencyValue"),
+        ViewModel.Transparency);
+
+    public async Task ConfirmRestoreAsync(XamlRoot? owner)
     {
         if (await ConfirmAsync("ThemeRestoreTitle", Strings.Get("ThemeRestoreMessage"), "ThemeRestoreConfirm", owner))
             await ViewModel.RestoreAsync();
@@ -257,13 +322,22 @@ public sealed partial class AppearancePage : Page
         ApplyButton.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.Visibility = canPause ? Visibility.Visible : Visibility.Collapsed;
         ResumeButton.Visibility = canResume ? Visibility.Visible : Visibility.Collapsed;
-        RestoreButton.Visibility = risk ? Visibility.Visible : Visibility.Collapsed;
         StartButton.IsEnabled = available && !risk;
         ApplyButton.IsEnabled = available && open && ViewModel.Selected is not null;
         PauseButton.IsEnabled = available && canPause;
         ResumeButton.IsEnabled = available && canResume;
-        RestoreButton.IsEnabled = available && risk;
         CancelOperationButton.Visibility = ViewModel.CanCancel ? Visibility.Visible : Visibility.Collapsed;
+        var adjustable = ViewModel.CanAdjustTransparency;
+        TransparencyPanel.Visibility = adjustable ? Visibility.Visible : Visibility.Collapsed;
+        TransparencySlider.IsEnabled = available && adjustable;
+        TransparencyResetButton.IsEnabled = available && adjustable && !ViewModel.FollowsDefault;
+        if (Math.Abs(TransparencySlider.Value - ViewModel.Transparency) > 0.5)
+        {
+            _updatingSlider = true;
+            TransparencySlider.Value = ViewModel.Transparency;
+            _updatingSlider = false;
+        }
+        UpdateTransparencyLabel();
         RefreshImportAvailability();
     }
 

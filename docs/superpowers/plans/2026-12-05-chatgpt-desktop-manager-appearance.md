@@ -126,7 +126,7 @@
 
 - [ ] **步骤 1：** 写状态机测试：连接失败不标 Applied；中途失败恢复此前 CSS；Pause 后断言 ThemeApplicationState.Paused 与 CdpPortStatus.Open；完整恢复并确认所有 ChatGPT 进程退出后断言 ThemeApplicationState.NoTheme 与 CdpPortStatus.Closed；无法确认退出时断言 ClosureUnconfirmed。
 - [ ] **步骤 2：** 运行 Application.Tests，确认状态机测试失败。
-- [ ] **步骤 3：** 实现单一主题事务；保存恢复点，所有长操作支持取消；完整恢复前提醒保存工作，用户确认退出后才关闭并正常重启 ChatGPT；ChatGPT 退出或 target 变化时停止并转 Failed。
+- [ ] **步骤 3：** 实现单一主题事务；保存恢复点，所有长操作支持取消；完整恢复前提醒保存工作；恢复只移除注入样式并确认端口状态，绝不自动重启 ChatGPT；ChatGPT 退出或 target 变化时停止并转 Failed。
 - [ ] **步骤 4：** 覆盖成功应用、连续切换、应用内更新后 DOM 改变、恢复失败与再次恢复；恢复未能确认全部进程退出时不得报告端口关闭；确认不会修改官方安装文件。
 - [ ] **步骤 5：** 提交应用服务和本地主题存储。
 
@@ -171,7 +171,7 @@ The theme-session check refuses to open a new session while Dream Skin has a mat
 
 A separate isolated x64 walkthrough used the native Windows file picker to select a PNG fixture. The manager imported and previewed it without opening a renderer session.
 
-Appearance exposes Cancel during library loads, local imports, and theme session operations. Refresh library retries a canceled read. A canceled import before the library commit leaves the library intact. Cancel during Apply uses the existing rollback to restore the previous theme. Once restoration verifies that ChatGPT has exited and commits closure, the manager completes the normal restart.
+Appearance exposes Cancel during library loads, local imports, and theme session operations. Refresh library retries a canceled read. A canceled import before the library commit leaves the library intact. Cancel during Apply uses the existing rollback to restore the previous theme. Once restoration verifies that ChatGPT has exited and commits closure, the manager clears its recovery record without relaunching ChatGPT.
 
 An isolated x64 WinUI probe verified cancellation during wallpaper import and before and after simulated activation. Cancel before activation allowed a retry. Cancel after activation retained the debugger warning and required an explicit restore. The Cancel label and closure warning resolved in English and Simplified Chinese.
 
@@ -181,7 +181,7 @@ A separate unpackaged x64 walkthrough right-clicked the fixture icon in Explorer
 
 A separate x64 probe minimized the manager and invoked its notification icon through Explorer's UI Automation. The window returned to its restored state.
 
-The manager retains a known restart requirement in memory if the marker or its directory disappears while the manager is open. The shell, exit check, and Appearance page all use the renderer's status. An isolated x64 WinUI test removed a marker after launch and verified that the visible warning and exit block persisted. Confirming Restore while a simulated ChatGPT process was still running kept closure unconfirmed. After simulated process exit, Restore cleared the warning, permitted exit, and requested exactly one normal restart. Tests also cover an unknown process and a missing state directory.
+The manager retains a known restart requirement in memory if the marker or its directory disappears while the manager is open. The shell, exit check, and Appearance page all use the renderer's status. An isolated x64 WinUI test removed a marker after launch and verified that the visible warning and exit block persisted. Confirming Restore while a simulated ChatGPT process was still running kept closure unconfirmed. After simulated process exit, Restore cleared the warning, permitted exit, and did not relaunch ChatGPT. Tests also cover an unknown process and a missing state directory.
 
 An isolated x64 WinUI probe reproduced a stale Start success message when the simulated renderer disconnected during activation. The fix suppressed success for both Start and Apply during a disconnect. Both kept the warning visible and required Restore. Apply issued one renderer write. Restore cleared the warning after simulated closure. Application tests cover the same timing during Start, Apply, Pause, and Resume.
 

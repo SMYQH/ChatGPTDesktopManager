@@ -101,9 +101,17 @@ jobs:
       # Windows Firewall may display a prompt when the socket tests run.
       - name: Run native tests
         id: native-tests
+        shell: pwsh
         env:
+          TEST_PLATFORM: ${{ matrix.architecture }}
           DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS: ${{ inputs.verify_wallpaper && format('{0}/artifacts/wallpaper-rendering', github.workspace) || '' }}
-        run: dotnet test src/ChatGPTDesktopManager.sln --configuration Release -p:Platform=${{ matrix.architecture }}
+        run: |
+          if ($env:TEST_PLATFORM -eq 'x64') {
+            $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft/Edge/Application/msedge.exe'
+            if (!(Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Expected Microsoft Edge on the x64 runner.' }
+            $env:DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM = $edge
+          }
+          dotnet test src/ChatGPTDesktopManager.sln --configuration Release "-p:Platform=$env:TEST_PLATFORM"
       - name: Upload wallpaper rendering screenshots
         if: ${{ !cancelled() && inputs.verify_wallpaper && steps.native-tests.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

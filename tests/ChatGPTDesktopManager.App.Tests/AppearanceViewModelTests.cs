@@ -9,13 +9,15 @@ namespace ChatGPTDesktopManager.App.Tests;
 
 public sealed class AppearanceViewModelTests
 {
+    private const string WallpaperPng =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII=";
+
     [Fact]
     public async Task ImportSelectsWallpaperForPreviewOnly()
     {
         var store = new MemoryStore();
         var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store));
-        await using var image = new MemoryStream(Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII="));
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
 
         await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, CancellationToken.None);
 
@@ -90,16 +92,392 @@ public sealed class AppearanceViewModelTests
         var store = new MemoryStore();
         var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
             new ThemeApplicationService(renderer));
-        await using var image = new MemoryStream(Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII="));
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
 
         await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
         Assert.Null(renderer.Theme);
         await viewModel.StartSessionAsync(consent: true, useWallpaperProfile: true);
 
         Assert.Equal(viewModel.Selected?.Id, renderer.Theme?.Manifest.Id);
+        Assert.Equal(WallpaperTransparency.Default, renderer.Transparency);
         Assert.Equal("ThemeApplied", viewModel.SessionStatusKey);
         Assert.Equal(ThemeApplicationState.Applied, viewModel.SessionState);
+    }
+
+    [Fact]
+    public async Task TransparencyIsStoredPerThemeAndAppliedToTheSession()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var store = new MemoryStore();
+        var transparency = new MemoryTransparencyStore();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
+            new ThemeApplicationService(renderer), null, transparency);
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+        await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+        Assert.Equal(WallpaperTransparency.Default, viewModel.Transparency);
+        Assert.True(viewModel.FollowsDefault);
+        await viewModel.StartSessionAsync(consent: true);
+        Assert.Equal(WallpaperTransparency.Default, renderer.Transparency);
+
+        viewModel.ChooseTransparency(60);
+        Assert.False(viewModel.FollowsDefault);
+        await viewModel.CommitTransparencyAsync();
+
+        Assert.Equal(60, await transparency.ReadAsync(viewModel.Selected!.Id, token));
+        Assert.Equal(1, renderer.TintWrites);
+        Assert.Equal(60, renderer.Transparency);
+
+        await viewModel.ResetTransparencyAsync();
+
+        Assert.Null(await transparency.ReadAsync(viewModel.Selected!.Id, token));
+        Assert.Equal(WallpaperTransparency.Default, viewModel.Transparency);
+        Assert.True(viewModel.FollowsDefault);
+        Assert.Equal(2, renderer.TintWrites);
+        Assert.Equal(WallpaperTransparency.Default, renderer.Transparency);
+    }
+
+    [Fact]
+    public async Task AdjustingAnotherWallpaperDoesNotTintTheAppliedWallpaper()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var store = new MemoryStore();
+        var transparency = new MemoryTransparencyStore();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
+            new ThemeApplicationService(renderer), null, transparency);
+        await using var firstImage = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await using var secondImage = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+        await viewModel.ImportAsync(firstImage, "First", wallpaper: true, token);
+        var first = viewModel.Selected!;
+        await viewModel.ImportAsync(secondImage, "Second", wallpaper: true, token);
+        var second = viewModel.Selected!;
+
+        viewModel.Selected = first;
+        await viewModel.StartSessionAsync(consent: true);
+        viewModel.ChooseTransparency(60);
+        await viewModel.CommitTransparencyAsync();
+        viewModel.Selected = second;
+
+        Assert.Equal(WallpaperTransparency.Default, viewModel.Transparency);
+        Assert.True(viewModel.FollowsDefault);
+        viewModel.ChooseTransparency(20);
+        await viewModel.CommitTransparencyAsync();
+
+        Assert.Equal(60, await transparency.ReadAsync(first.Id, token));
+        Assert.Equal(20, await transparency.ReadAsync(second.Id, token));
+        Assert.Equal(first.Id, renderer.Theme?.Manifest.Id);
+        Assert.Equal(60, renderer.Transparency);
+        Assert.Equal(1, renderer.TintWrites);
+        Assert.Equal(ThemeApplicationState.Applied, viewModel.SessionState);
+    }
+
+    [Fact]
+    public async Task DeferredTransparencyChoiceKeepsItsTheme()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var store = new MemoryStore();
+        var transparency = new MemoryTransparencyStore();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
+            new ThemeApplicationService(renderer), null, transparency);
+        await using var firstImage = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await using var secondImage = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+        await viewModel.ImportAsync(firstImage, "First", wallpaper: true, token);
+        var first = viewModel.Selected!;
+        await viewModel.ImportAsync(secondImage, "Second", wallpaper: true, token);
+        var second = viewModel.Selected!;
+
+        viewModel.Selected = first;
+        await viewModel.StartSessionAsync(consent: true);
+        viewModel.ChooseTransparency(60);
+        viewModel.Selected = second;
+
+        await viewModel.CommitPendingTransparencyAsync();
+        await viewModel.CommitPendingTransparencyAsync();
+
+        Assert.Equal(60, await transparency.ReadAsync(first.Id, token));
+        Assert.Null(await transparency.ReadAsync(second.Id, token));
+        Assert.Equal(1, transparency.Writes);
+        Assert.Equal(first.Id, renderer.Theme?.Manifest.Id);
+        Assert.Equal(60, renderer.Transparency);
+        Assert.Equal(1, renderer.TintWrites);
+        Assert.Equal(WallpaperTransparency.Default, viewModel.Transparency);
+        Assert.True(viewModel.FollowsDefault);
+    }
+
+    [Fact]
+    public async Task DeferredTransparencyChoicesKeepBothThemesWhileAnotherCommitIsInFlight()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var store = new MemoryStore();
+        var transparency = new BlockingThemeTransparencyStore();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
+            new ThemeApplicationService(renderer), null, transparency);
+        await using var firstImage = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await using var secondImage = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+        await viewModel.ImportAsync(firstImage, "First", wallpaper: true, token);
+        var first = viewModel.Selected!;
+        await viewModel.ImportAsync(secondImage, "Second", wallpaper: true, token);
+        var second = viewModel.Selected!;
+
+        viewModel.Selected = first;
+        await viewModel.StartSessionAsync(consent: true);
+        viewModel.ChooseTransparency(10);
+        var committing = viewModel.CommitTransparencyAsync();
+        await transparency.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+
+        viewModel.ChooseTransparency(60);
+        viewModel.Selected = second;
+        var flushing = viewModel.CommitPendingTransparencyAsync();
+        viewModel.ChooseTransparency(20);
+        transparency.ContinueWrite.TrySetResult();
+
+        await committing.WaitAsync(TimeSpan.FromSeconds(2), token);
+        await flushing.WaitAsync(TimeSpan.FromSeconds(2), token);
+        Assert.Equal(60, await transparency.ReadAsync(first.Id, token));
+        Assert.Equal(20, await transparency.ReadAsync(second.Id, token));
+        Assert.Equal(first.Id, renderer.Theme?.Manifest.Id);
+        Assert.Equal(60, renderer.Transparency);
+        Assert.Equal(1, renderer.TintWrites);
+    }
+
+    [Fact]
+    public async Task ReselectingAThemeKeepsItsQueuedTransparencyChoice()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new MemoryStore();
+        var transparency = new BlockingThemeTransparencyStore();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
+            null, null, transparency);
+        await using var firstImage = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await using var secondImage = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+        await viewModel.ImportAsync(firstImage, "First", wallpaper: true, token);
+        var first = viewModel.Selected!;
+        await viewModel.ImportAsync(secondImage, "Second", wallpaper: true, token);
+        var second = viewModel.Selected!;
+
+        viewModel.Selected = first;
+        viewModel.ChooseTransparency(10);
+        var committing = viewModel.CommitTransparencyAsync();
+        await transparency.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+
+        viewModel.ChooseTransparency(60);
+        viewModel.Selected = second;
+        viewModel.ChooseTransparency(20);
+        viewModel.Selected = first;
+
+        Assert.Equal(60, viewModel.Transparency);
+        Assert.False(viewModel.FollowsDefault);
+
+        transparency.ContinueWrite.TrySetResult();
+        await committing.WaitAsync(TimeSpan.FromSeconds(2), token);
+        await viewModel.CommitPendingTransparencyAsync();
+        Assert.Equal(60, await transparency.ReadAsync(first.Id, token));
+        Assert.Equal(20, await transparency.ReadAsync(second.Id, token));
+        Assert.Equal(60, viewModel.Transparency);
+    }
+
+    [Fact]
+    public async Task ReselectingAThemeKeepsItsChoiceWhenTheQueuedSaveFails()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new MemoryStore();
+        var transparency = new BlockingThemeTransparencyStore { FailWrites = true };
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
+            null, null, transparency);
+        await using var firstImage = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await using var secondImage = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+        await viewModel.ImportAsync(firstImage, "First", wallpaper: true, token);
+        var first = viewModel.Selected!;
+        await viewModel.ImportAsync(secondImage, "Second", wallpaper: true, token);
+        var second = viewModel.Selected!;
+
+        viewModel.Selected = first;
+        viewModel.ChooseTransparency(10);
+        var committing = viewModel.CommitTransparencyAsync();
+        await transparency.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+
+        viewModel.ChooseTransparency(60);
+        var flushing = viewModel.CommitPendingTransparencyAsync();
+        viewModel.Selected = second;
+        viewModel.Selected = first;
+        transparency.ContinueWrite.TrySetResult();
+
+        await committing.WaitAsync(TimeSpan.FromSeconds(2), token);
+        await flushing.WaitAsync(TimeSpan.FromSeconds(2), token);
+        Assert.Equal(60, viewModel.Transparency);
+        Assert.False(viewModel.FollowsDefault);
+        Assert.Equal("ThemeTransparencySaveFailed", viewModel.LibraryStatusKey);
+    }
+
+    [Fact]
+    public async Task SessionChangesCommitDeferredTransparencyFirst()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var store = new MemoryStore();
+        var transparency = new MemoryTransparencyStore();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
+            new ThemeApplicationService(renderer), null, transparency);
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+        await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+        await viewModel.StartSessionAsync(consent: true);
+        viewModel.ChooseTransparency(60);
+
+        await viewModel.PauseAsync();
+
+        Assert.Equal(60, await transparency.ReadAsync(viewModel.Selected!.Id, token));
+        Assert.Equal(ThemeApplicationState.Paused, viewModel.SessionState);
+        await viewModel.ResumeAsync();
+        Assert.Equal(60, renderer.Transparency);
+        Assert.Equal(1, renderer.TintWrites);
+    }
+
+    [Fact]
+    public async Task SessionChangesWaitForAnInFlightTransparencyCommit()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var store = new MemoryStore();
+        var transparency = new BlockingWriteTransparencyStore();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
+            new ThemeApplicationService(renderer), null, transparency);
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+        await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+        await viewModel.StartSessionAsync(consent: true);
+        viewModel.ChooseTransparency(60);
+        var committing = viewModel.CommitPendingTransparencyAsync();
+        await transparency.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+
+        var pausing = viewModel.PauseAsync();
+
+        try
+        {
+            Assert.False(pausing.IsCompleted);
+            Assert.Equal(ThemeApplicationState.Applied, viewModel.SessionState);
+        }
+        finally
+        {
+            transparency.ContinueWrite.TrySetResult();
+        }
+        await committing.WaitAsync(TimeSpan.FromSeconds(2), token);
+        await pausing.WaitAsync(TimeSpan.FromSeconds(2), token);
+        Assert.Equal(60, transparency.Value);
+        Assert.Equal(ThemeApplicationState.Paused, viewModel.SessionState);
+    }
+
+    [Fact]
+    public async Task LibraryRefreshCommitsDeferredTransparencyBeforeItStarts()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var store = new MemoryStore();
+        var transparency = new MemoryTransparencyStore();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
+            new ThemeApplicationService(renderer), null, transparency);
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+        await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+        await viewModel.StartSessionAsync(consent: true);
+        viewModel.ChooseTransparency(60);
+
+        await viewModel.RefreshAsync(token);
+
+        Assert.Equal(60, await transparency.ReadAsync(viewModel.Selected!.Id, token));
+        Assert.Equal(60, renderer.Transparency);
+        Assert.Equal(1, renderer.TintWrites);
+    }
+
+    [Fact]
+    public async Task ApplyingWaitsForTheSelectedTransparencyRead()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var store = new MemoryStore();
+        var importer = new SafeThemeArchiveImporter();
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await store.SaveAsync(await importer.ImportWallpaperAsync(image, "Wallpaper", token), token);
+        var transparency = new BlockingTransparencyStore(55);
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(importer, store),
+            new ThemeApplicationService(renderer), null, transparency);
+
+        await viewModel.RefreshAsync(token);
+        await viewModel.StartSessionAsync(consent: true);
+        viewModel.Selected = viewModel.Themes[0];
+        await transparency.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+
+        var applying = viewModel.ApplyAsync();
+
+        try
+        {
+            Assert.False(applying.IsCompleted);
+        }
+        finally
+        {
+            transparency.ContinueRead.TrySetResult();
+        }
+        await applying.WaitAsync(TimeSpan.FromSeconds(2), token);
+        Assert.Equal(55, renderer.Transparency);
+    }
+
+    [Fact]
+    public async Task SelectingAThemeLoadsItsStoredTransparency()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new MemoryStore();
+        var transparency = new MemoryTransparencyStore();
+        var library = new ThemeLibrary(new SafeThemeArchiveImporter(), store);
+        var first = new AppearanceViewModel(library, null, null, transparency);
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+        await first.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+        var id = first.Selected!.Id;
+        Assert.Equal(WallpaperTransparency.Default, first.Transparency);
+        Assert.True(first.FollowsDefault);
+        Assert.True(first.CanAdjustTransparency);
+
+        await transparency.WriteAsync(id, 55, token);
+        var second = new AppearanceViewModel(library, null, null, transparency);
+        await second.RefreshAsync(token);
+        second.Selected = second.Themes[0];
+
+        Assert.Equal(55, second.Transparency);
+        Assert.False(second.FollowsDefault);
+    }
+
+    [Fact]
+    public async Task UnrenderedWallpaperReportsItsOwnStatusAndEvent()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            var session = new ThemeApplicationService(new NotRenderedRenderer());
+            var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+                session, log);
+            await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+            await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+            await viewModel.StartSessionAsync(consent: true);
+
+            Assert.Equal("ThemeWallpaperNotRendered", viewModel.SessionStatusKey);
+            Assert.Contains("\tappearance\tapply-wallpaper-not-rendered", await log.ExportSanitizedAsync(token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]
@@ -177,8 +555,32 @@ public sealed class AppearanceViewModelTests
         public Task<RendererConnectionResult> StartAsync(CancellationToken token, bool useWallpaperProfile = false) =>
             Task.FromResult(new RendererConnectionResult(failure, PortStatus));
 
-        public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, CancellationToken token) =>
+        public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, int transparency, CancellationToken token) =>
             throw new NotSupportedException();
+
+        public Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken token) =>
+            throw new NotSupportedException();
+
+        public Task<RendererRestoreResult> RestoreAsync(CancellationToken token) => throw new NotSupportedException();
+    }
+
+    private sealed class NotRenderedRenderer : IChatGptRendererSession
+    {
+        public event EventHandler? ConnectionLost { add { } remove { } }
+        public CdpPortStatus PortStatus { get; private set; }
+
+        public Task<RendererConnectionResult> StartAsync(CancellationToken token, bool useWallpaperProfile = false)
+        {
+            PortStatus = CdpPortStatus.Open;
+            return Task.FromResult(new RendererConnectionResult(CdpCapability.Started, PortStatus));
+        }
+
+        public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, int transparency, CancellationToken token) =>
+            Task.FromResult(theme is null ? ThemeChangeResult.Completed : ThemeChangeResult.WallpaperNotRendered);
+
+        public Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken token) =>
+            Task.FromResult(ThemeChangeResult.WallpaperNotRendered);
+
         public Task<RendererRestoreResult> RestoreAsync(CancellationToken token) => throw new NotSupportedException();
     }
 
@@ -187,6 +589,8 @@ public sealed class AppearanceViewModelTests
         public event EventHandler? ConnectionLost { add { } remove { } }
         public CdpPortStatus PortStatus { get; private set; }
         public ValidatedTheme? Theme { get; private set; }
+        public int Transparency { get; private set; }
+        public int TintWrites { get; private set; }
 
         public Task<RendererConnectionResult> StartAsync(CancellationToken token, bool useWallpaperProfile = false)
         {
@@ -194,9 +598,17 @@ public sealed class AppearanceViewModelTests
             return Task.FromResult(new RendererConnectionResult(CdpCapability.Started, PortStatus));
         }
 
-        public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, CancellationToken token)
+        public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, int transparency, CancellationToken token)
         {
             Theme = theme;
+            Transparency = transparency;
+            return Task.FromResult(ThemeChangeResult.Completed);
+        }
+
+        public Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken token)
+        {
+            TintWrites++;
+            Transparency = transparency;
             return Task.FromResult(ThemeChangeResult.Completed);
         }
 
@@ -217,15 +629,93 @@ public sealed class AppearanceViewModelTests
         }
     }
 
+    private sealed class BlockingWriteTransparencyStore : IWallpaperTransparencyStore
+    {
+        public TaskCompletionSource WriteStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ContinueWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int? Value { get; private set; }
+
+        public Task<int?> ReadAsync(string themeId, CancellationToken token) => Task.FromResult(Value);
+
+        public async Task WriteAsync(string themeId, int? transparency, CancellationToken token)
+        {
+            WriteStarted.TrySetResult();
+            await ContinueWrite.Task;
+            Value = transparency;
+        }
+    }
+
+    private sealed class BlockingThemeTransparencyStore : IWallpaperTransparencyStore
+    {
+        private readonly Dictionary<string, int> _values = new(StringComparer.Ordinal);
+
+        public TaskCompletionSource WriteStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ContinueWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool FailWrites { get; init; }
+
+        public Task<int?> ReadAsync(string themeId, CancellationToken token) =>
+            Task.FromResult(_values.TryGetValue(themeId, out var value) ? value : (int?)null);
+
+        public async Task WriteAsync(string themeId, int? transparency, CancellationToken token)
+        {
+            WriteStarted.TrySetResult();
+            await ContinueWrite.Task;
+            if (FailWrites)
+                throw new IOException();
+            if (transparency is { } value)
+                _values[themeId] = value;
+            else
+                _values.Remove(themeId);
+        }
+    }
+
+    private sealed class BlockingTransparencyStore(int value) : IWallpaperTransparencyStore
+    {
+        public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ContinueRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<int?> ReadAsync(string themeId, CancellationToken token)
+        {
+            ReadStarted.TrySetResult();
+            await ContinueRead.Task;
+            return value;
+        }
+
+        public Task WriteAsync(string themeId, int? transparency, CancellationToken token) => Task.CompletedTask;
+    }
+
+    private sealed class MemoryTransparencyStore : IWallpaperTransparencyStore
+    {
+        private readonly Dictionary<string, int> _values = new(StringComparer.Ordinal);
+
+        public int Writes { get; private set; }
+
+        public Task<int?> ReadAsync(string themeId, CancellationToken token) =>
+            Task.FromResult(_values.TryGetValue(themeId, out var value) ? value : (int?)null);
+
+        public Task WriteAsync(string themeId, int? transparency, CancellationToken token)
+        {
+            Writes++;
+            if (transparency is { } value)
+                _values[themeId] = value;
+            else
+                _values.Remove(themeId);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class MemoryStore : IThemeStore
     {
+        private readonly Dictionary<string, ValidatedTheme> _themes = new(StringComparer.Ordinal);
+
         public ValidatedTheme? Theme { get; private set; }
         public Task<IReadOnlyList<ThemeManifest>> ListAsync(CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<ThemeManifest>>(Theme is null ? [] : [Theme.Manifest]);
-        public Task<ValidatedTheme> LoadAsync(string id, CancellationToken token) => Task.FromResult(Theme!);
+            Task.FromResult<IReadOnlyList<ThemeManifest>>(_themes.Values.Select(theme => theme.Manifest).ToArray());
+        public Task<ValidatedTheme> LoadAsync(string id, CancellationToken token) => Task.FromResult(_themes[id]);
         public Task SaveAsync(ValidatedTheme theme, CancellationToken token)
         {
             Theme = theme;
+            _themes[theme.Manifest.Id] = theme;
             return Task.CompletedTask;
         }
     }

@@ -9,6 +9,7 @@ public sealed class ThemeApplicationService
     private readonly IChatGptRendererSession _renderer;
     private readonly SemaphoreSlim _operation = new(1);
     private ValidatedTheme? _applied;
+    private int _appliedTransparency;
     private ValidatedTheme? _paused;
 
     public ThemeApplicationService(IChatGptRendererSession renderer)
@@ -60,16 +61,27 @@ public sealed class ThemeApplicationService
         }
     }
 
-    public Task<ThemeChangeResult> ApplyAsync(ValidatedTheme theme, CancellationToken cancellationToken) =>
-        ChangeAsync(theme, pause: false, resume: false, cancellationToken);
+    public Task<ThemeChangeResult> ApplyAsync(ValidatedTheme theme, int transparency, CancellationToken cancellationToken) =>
+        ChangeAsync(theme, WallpaperTransparency.EnsureValid(transparency), pause: false, resume: false, cancellationToken);
 
     public Task<ThemeChangeResult> PauseAsync(CancellationToken cancellationToken) =>
-        ChangeAsync(null, pause: true, resume: false, cancellationToken);
+        ChangeAsync(null, 0, pause: true, resume: false, cancellationToken);
 
-    public Task<ThemeChangeResult> ResumeAsync(CancellationToken cancellationToken) =>
-        ChangeAsync(null, pause: false, resume: true, cancellationToken);
+    public Task<ThemeChangeResult> ResumeAsync(int transparency, CancellationToken cancellationToken) =>
+        ChangeAsync(null, WallpaperTransparency.EnsureValid(transparency), pause: false, resume: true, cancellationToken);
 
-    private async Task<ThemeChangeResult> ChangeAsync(ValidatedTheme? next, bool pause, bool resume, CancellationToken cancellationToken)
+    /// <summary>
+    /// Changes only the transparency of the wallpaper that is already applied, so the image is not
+    /// transferred and decoded again.
+    /// </summary>
+    public Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken cancellationToken)
+    {
+        WallpaperTransparency.EnsureValid(transparency);
+        return ChangeTransparencyAsync(transparency, cancellationToken);
+    }
+
+    private async Task<ThemeChangeResult> ChangeAsync(ValidatedTheme? next, int transparency, bool pause, bool resume,
+        CancellationToken cancellationToken)
     {
         await _operation.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -84,25 +96,39 @@ public sealed class ThemeApplicationService
                 return ThemeChangeResult.Failed;
             }
 
+            if (next is not null && State == ThemeApplicationState.Applied && _paused is null
+                && _applied is { } current && IsSameTheme(current, next))
+            {
+                // Re-applying the same theme would repeat a multi-megabyte transfer and image decode.
+                if (_appliedTransparency == transparency)
+                    return ThemeChangeResult.Completed;
+                if (current.Manifest.Wallpaper is not null
+                    && await TryTransparencyAsync(transparency, cancellationToken).ConfigureAwait(false) is { } quick)
+                    return quick;
+            }
+
             var previousState = State;
             var previousTheme = _applied;
+            var previousTransparency = _appliedTransparency;
+            var reason = ThemeChangeResult.Failed;
             State = ThemeApplicationState.Applying;
             try
             {
-                var result = await _renderer.SetThemeAsync(next, cancellationToken).ConfigureAwait(false);
+                reason = await _renderer.SetThemeAsync(next, transparency, cancellationToken).ConfigureAwait(false);
                 if (_renderer.PortStatus == CdpPortStatus.Open)
                 {
-                    if (result == ThemeChangeResult.WallpaperSurfaceUnavailable)
+                    if (reason == ThemeChangeResult.WallpaperSurfaceUnavailable)
                     {
                         State = previousState;
-                        return result;
+                        return reason;
                     }
-                    if (result == ThemeChangeResult.Completed)
+                    if (reason == ThemeChangeResult.Completed)
                     {
                         _applied = next;
+                        _appliedTransparency = transparency;
                         _paused = pause ? previousTheme : null;
                         State = pause ? ThemeApplicationState.Paused : ThemeApplicationState.Applied;
-                        return result;
+                        return reason;
                     }
                 }
             }
@@ -117,7 +143,8 @@ public sealed class ThemeApplicationService
                 using var rollback = new CancellationTokenSource(TimeSpan.FromSeconds(25));
                 try
                 {
-                    var restored = await _renderer.SetThemeAsync(previousTheme, rollback.Token).ConfigureAwait(false);
+                    var restored = await _renderer.SetThemeAsync(previousTheme, previousTransparency, rollback.Token)
+                        .ConfigureAwait(false);
                     State = restored == ThemeChangeResult.Completed ? previousState : ThemeApplicationState.Failed;
                 }
                 catch (OperationCanceledException) when (rollback.IsCancellationRequested)
@@ -129,13 +156,128 @@ public sealed class ThemeApplicationService
             if (_renderer.PortStatus != CdpPortStatus.Open)
                 MarkConnectionLost();
             cancellationToken.ThrowIfCancellationRequested();
-            return ThemeChangeResult.Failed;
+            return reason == ThemeChangeResult.WallpaperNotRendered && _renderer.PortStatus == CdpPortStatus.Open
+                ? ThemeChangeResult.WallpaperNotRendered
+                : ThemeChangeResult.Failed;
         }
         finally
         {
             _operation.Release();
         }
     }
+
+    private async Task<ThemeChangeResult> ChangeTransparencyAsync(int transparency, CancellationToken cancellationToken)
+    {
+        await _operation.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (PortStatus != CdpPortStatus.Open || State != ThemeApplicationState.Applied
+                || _applied?.Manifest.Wallpaper is null)
+                return ThemeChangeResult.Failed;
+            if (_renderer.PortStatus != CdpPortStatus.Open)
+            {
+                MarkConnectionLost();
+                return ThemeChangeResult.Failed;
+            }
+            if (_appliedTransparency == transparency)
+                return ThemeChangeResult.Completed;
+
+            var previousTransparency = _appliedTransparency;
+            var reason = ThemeChangeResult.Failed;
+            State = ThemeApplicationState.Applying;
+            try
+            {
+                reason = await _renderer.SetTransparencyAsync(transparency, cancellationToken).ConfigureAwait(false);
+                if (reason == ThemeChangeResult.Completed && _renderer.PortStatus == CdpPortStatus.Open)
+                {
+                    _appliedTransparency = transparency;
+                    State = ThemeApplicationState.Applied;
+                    return reason;
+                }
+                if (reason == ThemeChangeResult.WallpaperSurfaceUnavailable
+                    && _renderer.PortStatus == CdpPortStatus.Open)
+                {
+                    State = ThemeApplicationState.Applied;
+                    return reason;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // A tint command may have been received before cancellation. Restore only the tint layer.
+            }
+
+            if (_renderer.PortStatus == CdpPortStatus.Open)
+            {
+                State = await RollbackTransparencyAsync(previousTransparency).ConfigureAwait(false);
+            }
+
+            if (_renderer.PortStatus != CdpPortStatus.Open)
+                MarkConnectionLost();
+            cancellationToken.ThrowIfCancellationRequested();
+            return reason == ThemeChangeResult.Completed ? ThemeChangeResult.Failed : reason;
+        }
+        finally
+        {
+            _operation.Release();
+        }
+    }
+
+    /// <summary>
+    /// Writes only the transparency layer. Returns null when an ordinary verification failure requires
+    /// the whole stylesheet to be written again. Cancellation rolls back only the tint and propagates.
+    /// </summary>
+    private async Task<ThemeChangeResult?> TryTransparencyAsync(int transparency, CancellationToken cancellationToken)
+    {
+        var previousState = State;
+        var previousTransparency = _appliedTransparency;
+        State = ThemeApplicationState.Applying;
+        try
+        {
+            var result = await _renderer.SetTransparencyAsync(transparency, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_renderer.PortStatus != CdpPortStatus.Open)
+            {
+                MarkConnectionLost();
+                return result == ThemeChangeResult.Completed ? ThemeChangeResult.Failed : result;
+            }
+            if (result == ThemeChangeResult.Completed)
+            {
+                _appliedTransparency = transparency;
+                State = previousState;
+                return result;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            if (_renderer.PortStatus == CdpPortStatus.Open)
+                State = await RollbackTransparencyAsync(previousTransparency).ConfigureAwait(false);
+            if (_renderer.PortStatus != CdpPortStatus.Open)
+                MarkConnectionLost();
+            throw;
+        }
+
+        State = previousState;
+        return null;
+    }
+
+    private async Task<ThemeApplicationState> RollbackTransparencyAsync(int transparency)
+    {
+        using var rollback = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            var restored = await _renderer.SetTransparencyAsync(transparency, rollback.Token).ConfigureAwait(false);
+            return restored == ThemeChangeResult.Completed
+                ? ThemeApplicationState.Applied
+                : ThemeApplicationState.Failed;
+        }
+        catch (OperationCanceledException) when (rollback.IsCancellationRequested)
+        {
+            return ThemeApplicationState.Failed;
+        }
+    }
+
+    private static bool IsSameTheme(ValidatedTheme applied, ValidatedTheme next) =>
+        applied.Manifest == next.Manifest && applied.WallpaperBytes.Span.SequenceEqual(next.WallpaperBytes.Span);
 
     private void OnConnectionLost(object? sender, EventArgs args) => _ = ObserveConnectionLossAsync();
 
@@ -160,6 +302,7 @@ public sealed class ThemeApplicationService
     {
         _applied = null;
         _paused = null;
+        _appliedTransparency = 0;
         PortStatus = CdpPortStatus.ClosureUnconfirmed;
         State = ThemeApplicationState.Failed;
     }
@@ -176,6 +319,7 @@ public sealed class ThemeApplicationService
             {
                 _applied = null;
                 _paused = null;
+                _appliedTransparency = 0;
             }
             State = result.AppearanceRestored ? ThemeApplicationState.NoTheme : ThemeApplicationState.Failed;
             return result;

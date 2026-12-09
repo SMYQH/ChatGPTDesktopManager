@@ -46,11 +46,12 @@ internal static class ChatGptDebugLauncher
         return launch;
     }
 
-    internal static int LaunchWallpaper(string executable, string profile, Action? onFallback = null) =>
-        LaunchWallpaper(executable, profile, StartProcess, ActivateWithArguments, onFallback);
+    internal static int LaunchWallpaper(string executable, string profile, Action? onFallback = null,
+        Func<bool>? canActivate = null) =>
+        LaunchWallpaper(executable, profile, StartProcess, ActivateWithArguments, onFallback, canActivate);
 
     internal static int LaunchWallpaper(string executable, string profile, Func<ProcessStartInfo, int> start,
-        Func<string, int> activate, Action? onFallback = null)
+        Func<string, int> activate, Action? onFallback = null, Func<bool>? canActivate = null)
     {
         try
         {
@@ -59,6 +60,8 @@ internal static class ChatGptDebugLauncher
         catch (Exception error) when (IsAccessDenied(error))
         {
             // Windows can launch the registered package even when its process image cannot be opened directly.
+            if (canActivate?.Invoke() == false)
+                throw new InvalidOperationException("ChatGPT must be fully closed before package activation.");
             onFallback?.Invoke();
             return activate(WallpaperActivationArguments(profile));
         }

@@ -1,6 +1,6 @@
 ---
 name: chatgpt-desktop-manager
-description: Use when planning, redesigning, migrating, integrating, or implementing the Windows ChatGPT desktop manager that combines installation management with Codex-era theme features.
+description: Use when developing or testing ChatGPTDesktopManager for Windows, including package management, update controls, and live wallpaper and theme changes.
 ---
 
 # ChatGPT Desktop Manager
@@ -23,12 +23,18 @@ Approved internal architecture: a modular monolith with MVVM. Keep one Windows a
 
 Fluent 2 is a design system; Microsoft's Windows guidance points to WinUI. Verify current .NET and Windows App SDK compatibility through Context7 before API or version claims.
 
-Before planning update control, read [chatgpt-managed-app-updates.md](references/chatgpt-managed-app-updates.md) and [chatgpt-managed-configuration.md](references/chatgpt-managed-configuration.md). Separate the app's built-in updater, external package deployment, and the manager's own update checks. On Windows, the documented local system policy file is `%ProgramData%\OpenAI\Codex\requirements.toml`; do not put `in_app_updates` in `config.toml`. Account for elevation, cloud-policy precedence, backup, and verified rollback.
+Before planning update control, read OpenAI's managed app updates and managed configuration guides in the [source index](references/source-index.md). Separate the app's built-in updater, external package deployment, and the manager's own update checks. On Windows, the documented local system policy file is `%ProgramData%\OpenAI\Codex\requirements.toml`; do not put `in_app_updates` in `config.toml`. Account for elevation, cloud-policy precedence, backup, and verified rollback.
 
 Consider startup time, idle work, memory use, and interaction response from the first design and implementation. Keep startup initialization small, avoid unnecessary polling and helper processes, keep long work off the UI thread, and bound caches and parallel work. The user does not currently require performance benchmarks, cross-project comparisons, or numeric acceptance targets. Do not promise gains from framework choice alone.
 
 Preserve the existing safety boundaries: do not modify WindowsApps, app.asar, or official signatures; protect authentication and user data; retain verified downloads, least-privilege installation, safe theme import, and reversible theme recovery unless the user approves a replacement.
 
-CDP security limit: the existing Windows theme injector binds loopback but has no authentication. A same-machine process can still read/control the renderer while the port is open. Never describe CDP as authenticated. Require explicit opt-in and a visible active-port warning; Pause does not close the port. Only report closure after full restore/restart confirms all ChatGPT processes exited.
+CDP security limit. The Windows theme injector binds to loopback without authentication. While the listener is open, another process on the same machine can read or control the renderer. Require explicit opt-in. Queue the warning when the recovery record is written before activation, then keep it visible through scrolling, navigation, pause, and restore. Only report closure after confirming that every ChatGPT process has exited.
 
-Profile compatibility limit: preserve the user's existing ChatGPT profile. Never create or switch to a separate user-data profile or require a second sign-in for theme injection. If the current app/runtime cannot expose CDP with the existing profile, disable injection and explain why; never bypass WindowsApps ACLs.
+Use the current ChatGPT profile for the primary flow. Offer the separate wallpaper profile only as an explicit fallback with a separate-data and sign-in warning. Respect WindowsApps ACLs. Only the explicit enable action may launch the debugger session, after verifying ChatGPT is fully closed. Apply, pause, resume, and restore must preserve the running ChatGPT process. Keep Restore available in the debugger warning even when no theme is selected. Restore removes the styles. After the user fully quits ChatGPT, restore clears the recovery record and leaves ChatGPT closed.
+
+For wallpaper work, read [CDP compatibility](../../../docs/decisions/0003-cdp-compatibility.md). Keep a single theme-aware tint with alpha `(100 - transparency) / 100`. Adjust tint independently of the image transfer and decode. When a white layer recurs, identify its visible element or pseudo-element before changing selectors. Verify selector matches against the installed build's markup through read-only inspection. Upstream selectors can describe a different shell build. In the headless fixture, check the affected layer's computed paint after apply and restore. A successful wallpaper probe alone can miss a layer outside its selector list.
+
+Honor the requested test mode. Use the [headless wallpaper regression](../../../docs/RELEASING.md#headless-wallpaper-regression) to check compiled styles and probes without launching either app. Leave `DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS` unset in headless runs because it enables a WPF window. During authorized desktop testing, check the title bar and open menu, the home composer, task and thread surfaces, and settings. Compare ChatGPT process IDs, start times, and listener ownership across apply, restore, and reapply. Verify that restore after full exit clears the warning and leaves ChatGPT closed.
+
+Delegate clearly scoped, independent tasks to subagents when the current request calls for delegation. Keep the live desktop session with one agent and give parallel code changes disjoint file scopes.

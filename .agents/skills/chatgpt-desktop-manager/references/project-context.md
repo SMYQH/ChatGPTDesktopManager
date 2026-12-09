@@ -20,7 +20,7 @@ The two source projects target the same installed app. `bak/chatgpt-installer/sr
 
 ## Known CDP security limit
 
-The Windows Dream Skin README states that CDP binds to 127.0.0.1 but has no authentication; same-machine processes can connect while the port is open. Pause does not close the debugging port. The user chose to keep theme injection with explicit risk disclosure, while preserving the existing ChatGPT profile. Require opt-in, a visible port warning, and full restore/restart before reporting closure. If current app/runtime versions cannot expose CDP through the existing profile, disable injection; do not create an alternate profile, require a second sign-in, or bypass WindowsApps ACLs.
+The Windows Dream Skin README states that CDP binds to 127.0.0.1 without authentication. The manager requires explicit opt-in, preserves the current profile as the default, and offers the separate wallpaper profile as an explicit fallback. Follow the skill's current CDP warning and recovery requirements.
 
 ## User direction
 
