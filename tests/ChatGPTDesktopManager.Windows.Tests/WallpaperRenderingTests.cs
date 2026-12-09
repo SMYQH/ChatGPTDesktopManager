@@ -50,6 +50,7 @@ public sealed partial class WallpaperRenderingTests
           .settings-surface, [data-composer-layout], [data-composer-body], [data-composer-utility-rail],
           [data-composer-attachment-pill], .alert-surface,
           .app-shell-content-fade { position: absolute; inset: 0; background: white; }
+          [data-app-shell-main-content-top-fade] { position: absolute; inset: 0 0 auto; height: 24px; background-image: linear-gradient(white, transparent); }
           .thread-scroll-container > div:has(> [data-thread-scroll-footer]) { position: absolute; inset: auto 0 0; height: 26%; }
           .thread-scroll-container > div::before, .thread-scroll-container > div::after {
             content: ""; position: absolute; inset: 0; pointer-events: none;
@@ -90,6 +91,7 @@ public sealed partial class WallpaperRenderingTests
             <div data-composer-attachment-pill></div>
             <div class="alert-surface bg-surface"></div>
             <div class="app-shell-content-fade"></div>
+            <div data-app-shell-main-content-top-fade></div>
             <div class="thread-scroll-container"><div><div data-thread-scroll-footer></div></div></div>
             <div data-transcript-spacing>
               <div class="bg-surface-elevated-secondary/50">
@@ -223,12 +225,12 @@ public sealed partial class WallpaperRenderingTests
                 ?? throw new InvalidDataException("The fixture did not expose a frame identifier.");
             using var world = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("Page.createIsolatedWorld",
                 JsonSerializer.Serialize(new { frameId, worldName = "wallpaper-test" })).WaitAsync(token));
-            async Task<string?> ReadWallpaperStatusAsync(string expression = WallpaperStyle.VerifyExpression)
+            async Task<string?> ReadWallpaperStatusAsync(string? expression = null)
             {
                 var parameters = JsonSerializer.Serialize(new
                 {
                     contextId = world.RootElement.GetProperty("executionContextId").GetInt32(),
-                    expression,
+                    expression = expression ?? WallpaperStyle.VerifyExpression(WallpaperTransparency.Default),
                     awaitPromise = true,
                     returnByValue = true,
                     allowUnsafeEvalBlockedByCSP = false
@@ -277,11 +279,11 @@ public sealed partial class WallpaperRenderingTests
             await browser.ExecuteScriptAsync("document.querySelector('[data-app-shell-focus-area]').setAttribute('hidden', '')")
                 .WaitAsync(token);
             await WriteStyleSheetAsync(browser, tintSheet, RenderTint(100), token);
-            Assert.Equal("verified", await ReadWallpaperStatusAsync(WallpaperStyle.TintExpression));
-            Assert.Equal("verified", await ReadWallpaperStatusAsync());
+            Assert.Equal("verified", await ReadWallpaperStatusAsync(WallpaperStyle.TintExpression(100)));
+            Assert.Equal("verified", await ReadWallpaperStatusAsync(WallpaperStyle.VerifyExpression(100)));
             await CaptureAsync(browser, output, "04-fully-transparent.png", Colors.Red, Colors.Blue, token);
             await WriteStyleSheetAsync(browser, tintSheet, RenderTint(0), token);
-            Assert.Equal("verified", await ReadWallpaperStatusAsync(WallpaperStyle.TintExpression));
+            Assert.Equal("verified", await ReadWallpaperStatusAsync(WallpaperStyle.TintExpression(0)));
             await CaptureAsync(browser, output, "05-fully-opaque.png", Colors.White, Colors.White, token);
             await WriteStyleSheetAsync(browser, wallpaperSheet, "", token);
             await WriteStyleSheetAsync(browser, tintSheet, "", token);

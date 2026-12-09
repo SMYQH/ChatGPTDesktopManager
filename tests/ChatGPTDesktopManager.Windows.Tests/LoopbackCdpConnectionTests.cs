@@ -6,7 +6,9 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using ChatGPTDesktopManager.Core.Appearance;
 using ChatGPTDesktopManager.Windows.Appearance;
+using ChatGPTDesktopManager.Windows.Packages;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
@@ -82,8 +84,8 @@ public sealed class LoopbackCdpConnectionTests
 
         Assert.True(await connection.SetStyleAsync(static writer => writer.WriteStringValue("body { color: #123; }"),
             wallpaperBytes: 1, Token));
-        Assert.True(await connection.SetTintAsync(writer => WallpaperStyle.WriteTint(30, writer), Token));
-        Assert.Equal(WallpaperRenderStatus.Verified, await connection.VerifyTintAsync(Token));
+        Assert.True(await connection.SetTintAsync(writer => WallpaperStyle.WriteTint(60, writer), Token));
+        Assert.Equal(WallpaperRenderStatus.Verified, await connection.VerifyTintAsync(60, Token));
 
         var creates = renderer.Requests.Where(request => request.GetProperty("method").GetString() == "CSS.createStyleSheet").ToArray();
         Assert.Equal(2, creates.Length);
@@ -92,10 +94,10 @@ public sealed class LoopbackCdpConnectionTests
             .Select(request => request.GetProperty("params")).ToArray();
         Assert.Equal(2, writes.Length);
         Assert.NotEqual(writes[0].GetProperty("styleSheetId").GetString(), writes[1].GetProperty("styleSheetId").GetString());
-        Assert.Contains("--desktop-manager-wallpaper-tint: 70%;", writes[1].GetProperty("text").GetString(),
+        Assert.Contains("--desktop-manager-wallpaper-tint: 40%;", writes[1].GetProperty("text").GetString(),
             StringComparison.Ordinal);
         var probe = renderer.Requests.Last().GetProperty("params");
-        Assert.Equal(WallpaperStyle.TintExpression, probe.GetProperty("expression").GetString());
+        Assert.Equal(WallpaperStyle.TintExpression(60), probe.GetProperty("expression").GetString());
 
         // Restoring the appearance clears both stylesheets.
         Assert.True(await connection.SetStyleAsync(writeStyle: null, wallpaperBytes: 0, Token));
@@ -212,11 +214,11 @@ public sealed class LoopbackCdpConnectionTests
         using var connection = await renderer.ConnectAsync(Token);
 
         Assert.True(await connection.SetStyleAsync(static writer => writer.WriteStringValue("test"), wallpaperBytes: 1, Token));
-        Assert.Equal(WallpaperRenderStatus.BackgroundCovered, await connection.VerifyWallpaperAsync(Token));
+        Assert.Equal(WallpaperRenderStatus.BackgroundCovered, await connection.VerifyWallpaperAsync(60, Token));
 
         Assert.Single(renderer.Requests, request => request.GetProperty("method").GetString() == "Page.createIsolatedWorld");
         var probe = renderer.Requests.Last().GetProperty("params");
-        Assert.Equal(WallpaperStyle.VerifyExpression, probe.GetProperty("expression").GetString());
+        Assert.Equal(WallpaperStyle.VerifyExpression(60), probe.GetProperty("expression").GetString());
         Assert.True(probe.GetProperty("awaitPromise").GetBoolean());
     }
 
@@ -226,7 +228,7 @@ public sealed class LoopbackCdpConnectionTests
         await using var renderer = new Renderer { CoveredWallpaperQueries = 1 };
         using var connection = await renderer.ConnectAsync(Token);
 
-        Assert.Equal(WallpaperRenderStatus.Verified, await connection.VerifyWallpaperAsync(Token));
+        Assert.Equal(WallpaperRenderStatus.Verified, await connection.VerifyWallpaperAsync(30, Token));
         Assert.Equal(2, renderer.Requests.Count(request => request.GetProperty("method").GetString() == "Runtime.evaluate"));
     }
 
@@ -319,6 +321,84 @@ public sealed class LoopbackCdpConnectionTests
             wallpaperBytes: 1, Token));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestoreCancellationBeforeOrDuringStyleClears(bool cancelBeforeClear)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+            await File.WriteAllTextAsync(marker, "", Token);
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            await using var renderer = new Renderer
+            {
+                OnFirstEmptyStyleWrite = cancelBeforeClear ? null : cancellation.Cancel
+            };
+            using var connection = await renderer.ConnectAsync(Token);
+            Assert.True(await connection.SetStyleAsync(static writer => writer.WriteStringValue("body { color: #123; }"),
+                wallpaperBytes: 1, Token));
+            Assert.True(await connection.SetTintAsync(writer => WallpaperStyle.WriteTint(60, writer), Token));
+            var applied = renderer.Requests
+                .Where(request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText")
+                .Select(request => request.GetProperty("params"))
+                .ToArray();
+            Assert.Equal(2, applied.Length);
+            Assert.NotEqual(applied[0].GetProperty("styleSheetId").GetString(),
+                applied[1].GetProperty("styleSheetId").GetString());
+            var launches = 0;
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
+                _ => Task.FromResult(new ChatGptProcessState([DateTimeOffset.UtcNow], HasUnknownProcess: false)),
+                launch: (_, _, _) =>
+                {
+                    launches++;
+                    return 0;
+                });
+            Assert.True(session.AttachConnection(connection));
+
+            if (cancelBeforeClear)
+            {
+                cancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.RestoreAsync(cancellation.Token));
+            }
+            else
+            {
+                var result = await session.RestoreAsync(cancellation.Token);
+                Assert.Equal(new RendererRestoreResult(true, CdpPortStatus.Open), result);
+            }
+
+            var writes = renderer.Requests
+                .Where(request => request.GetProperty("method").GetString() == "CSS.setStyleSheetText")
+                .Select(request => request.GetProperty("params"))
+                .ToArray();
+            if (cancelBeforeClear)
+            {
+                Assert.Equal(2, writes.Length);
+            }
+            else
+            {
+                Assert.Equal(4, writes.Length);
+                Assert.Equal(applied[0].GetProperty("styleSheetId").GetString(),
+                    writes[2].GetProperty("styleSheetId").GetString());
+                Assert.Equal("", writes[2].GetProperty("text").GetString());
+                Assert.Equal(applied[1].GetProperty("styleSheetId").GetString(),
+                    writes[3].GetProperty("styleSheetId").GetString());
+                Assert.Equal("", writes[3].GetProperty("text").GetString());
+            }
+            Assert.True(cancellation.IsCancellationRequested);
+            Assert.True(connection.IsOpen);
+            Assert.Equal(CdpPortStatus.Open, session.PortStatus);
+            Assert.True(File.Exists(marker));
+            Assert.Equal(0, launches);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task ACommandTimeoutInvalidatesTheSession()
     {
@@ -349,6 +429,7 @@ public sealed class LoopbackCdpConnectionTests
         public string WallpaperStatus { get; init; } = "verified";
         public int CoveredWallpaperQueries { get; init; }
         public TaskCompletionSource SuppressedStyle { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Action? OnFirstEmptyStyleWrite { get; init; }
 
         public Renderer(params string[] startupResponses) : this([], startupResponses) { }
 
@@ -432,6 +513,7 @@ public sealed class LoopbackCdpConnectionTests
                 var surfaceQueries = 0;
                 var wallpaperQueries = 0;
                 var styleSheets = 0;
+                var emptyStyleWrites = 0;
                 while (!cancellationToken.IsCancellationRequested)
                 {
                     buffer.Clear();
@@ -449,6 +531,10 @@ public sealed class LoopbackCdpConnectionTests
                     _requests.Enqueue(request.Clone());
                     var method = request.GetProperty("method").GetString();
                     var id = request.GetProperty("id").GetInt32();
+                    if (method == "CSS.setStyleSheetText"
+                        && request.GetProperty("params").GetProperty("text").GetString() == ""
+                        && emptyStyleWrites++ == 0)
+                        OnFirstEmptyStyleWrite?.Invoke();
                     if (method == "CSS.setStyleSheetText" && DropStyleReply)
                     {
                         SuppressedStyle.TrySetResult();

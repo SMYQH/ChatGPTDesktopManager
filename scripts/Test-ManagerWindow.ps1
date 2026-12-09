@@ -30,6 +30,7 @@ if ($VerifyUpdatePolicy -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$
 if ($VerifyDiagnosticClipboard -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$ScreenshotDirectory)) {
     throw 'Diagnostics acceptance uses the system clipboard. Use a GitHub-hosted runner and specify a screenshot directory.'
 }
+$verifyTransparencyClose = $VerifyWallpaperPreview -and !$VerifyWallpaper
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
 if ($ScreenshotDirectory) {
@@ -124,6 +125,26 @@ function Find-WindowControl([string] $Identifier) {
     $condition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Identifier)
     Wait-WindowElement $window $condition $Identifier
+}
+
+function Get-PersistedWallpaperTransparency([string] $Path) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+
+    try {
+        $saved = Get-Content -LiteralPath $Path -Raw -Encoding utf8 | ConvertFrom-Json -ErrorAction Stop
+        $themes = $saved.PSObject.Properties['themes'].Value
+        $entry = if ($null -ne $themes) { $themes.PSObject.Properties['wallpaper-smoke-test'].Value }
+        $transparency = 0
+        if ($saved.schemaVersion -eq 1 -and $null -ne $entry -and
+            [int]::TryParse([string]$entry.transparency, [ref]$transparency) -and
+            $transparency -ge 0 -and $transparency -le 100) {
+            return $transparency
+        }
+    }
+    catch {
+        # The manager replaces an unreadable preference file on its next write.
+    }
+    return $null
 }
 
 function Select-ManagerSection([string] $Name) {
@@ -495,9 +516,10 @@ function Test-WallpaperPreview {
         $null = Wait-WindowElement $window $previewCondition 'the reopened wallpaper preview'
         Save-WindowScreenshot '14c-reopened-wallpaper-preview'
         Test-WallpaperPreviewRecovery $archive $previewCondition
+        if ($verifyTransparencyClose) { $script:closeCheckArchive = $archive }
     }
     finally {
-        if (!$VerifyWallpaper) { [IO.File]::Delete($archive) }
+        if (!$VerifyWallpaper -and !$script:closeCheckArchive) { [IO.File]::Delete($archive) }
     }
 }
 
@@ -725,6 +747,15 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
 }
 
 $app = Get-Item -LiteralPath $Executable
+$closeCheckArchive = $null
+$transparencyPath = $null
+$persistedTransparency = $null
+$expectedTransparency = $null
+if ($verifyTransparencyClose) {
+    $transparencyPath = Join-Path $app.DirectoryName 'test-data/wallpaper-transparency.json'
+    $persistedTransparency = Get-PersistedWallpaperTransparency $transparencyPath
+    $expectedTransparency = if ($persistedTransparency -eq 73) { 74 } else { 73 }
+}
 $installedChatGptVersion = powershell.exe -NoProfile -NonInteractive -Command (
     'Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main -ErrorAction Stop | ' +
     'Where-Object PackageFamilyName -CEQ OpenAI.Codex_2p2nqsd0c76g0 | ' +
@@ -903,6 +934,21 @@ try {
         }
     }
     $process.Refresh()
+    if ($verifyTransparencyClose) {
+        if ((Get-PersistedWallpaperTransparency $transparencyPath) -ne $persistedTransparency) {
+            throw 'Wallpaper transparency changed before the close check.'
+        }
+        Select-ManagerSection 'Appearance'
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemePreviewLabel) 'the selected wallpaper preview'
+        $sliderId = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'TransparencySlider')
+        $enabled = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::IsEnabledProperty, $true)
+        $sliderCondition = [System.Windows.Automation.AndCondition]::new($sliderId, $enabled)
+        $slider = Wait-WindowElement $window $sliderCondition 'the enabled wallpaper transparency slider'
+        $slider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(
+            [double]$expectedTransparency)
+    }
     $closeSent = $process.CloseMainWindow()
     if (!$closeSent -or !$process.WaitForExit(15000)) {
         $process.Refresh()
@@ -921,6 +967,13 @@ try {
         }
     }
     if ($process.ExitCode -ne 0) { throw "Manager exited with code $($process.ExitCode)." }
+    if ($verifyTransparencyClose) {
+        $savedTransparency = Get-PersistedWallpaperTransparency $transparencyPath
+        if ($savedTransparency -ne $expectedTransparency) {
+            throw 'Closing the manager did not persist the pending wallpaper transparency.'
+        }
+        'Closing the manager persisted the pending wallpaper transparency.'
+    }
     if ($VerifyDiagnosticClipboard) {
         $report = [Windows.Forms.Clipboard]::GetText()
         $reportLines = $report -split '\r?\n'
@@ -962,4 +1015,5 @@ finally {
         $null = $process.WaitForExit(5000)
     }
     $process.Dispose()
+    if ($closeCheckArchive) { [IO.File]::Delete($closeCheckArchive) }
 }

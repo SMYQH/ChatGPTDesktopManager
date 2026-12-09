@@ -298,13 +298,14 @@ internal sealed class LoopbackCdpConnection : IDisposable
         TimeSpan.FromMilliseconds(Math.Min(2 * pollInterval.TotalMilliseconds,
             MaximumSurfacePollInterval.TotalMilliseconds));
 
-    internal async Task<WallpaperRenderStatus> VerifyWallpaperAsync(CancellationToken cancellationToken)
+    internal async Task<WallpaperRenderStatus> VerifyWallpaperAsync(int transparency, CancellationToken cancellationToken)
     {
+        var expression = WallpaperStyle.VerifyExpression(transparency);
         var settling = Stopwatch.StartNew();
         while (true)
         {
             await VerifyDocumentAsync(cancellationToken).ConfigureAwait(false);
-            var value = await EvaluateWallpaperAsync(WallpaperStyle.VerifyExpression, true, cancellationToken)
+            var value = await EvaluateWallpaperAsync(expression, true, cancellationToken)
                 .ConfigureAwait(false);
             var status = MapRenderStatus(value);
             // A startup or route transition can still paint its old background after the stylesheet is acknowledged.
@@ -315,10 +316,10 @@ internal sealed class LoopbackCdpConnection : IDisposable
     }
 
     /// <summary>Confirms the current tint without decoding the wallpaper or probing structural layers again.</summary>
-    internal async Task<WallpaperRenderStatus> VerifyTintAsync(CancellationToken cancellationToken)
+    internal async Task<WallpaperRenderStatus> VerifyTintAsync(int transparency, CancellationToken cancellationToken)
     {
         await VerifyDocumentAsync(cancellationToken).ConfigureAwait(false);
-        var value = await EvaluateWallpaperAsync(WallpaperStyle.TintExpression, true, cancellationToken)
+        var value = await EvaluateWallpaperAsync(WallpaperStyle.TintExpression(transparency), true, cancellationToken)
             .ConfigureAwait(false);
         return MapRenderStatus(value);
     }

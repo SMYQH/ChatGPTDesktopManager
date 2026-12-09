@@ -89,23 +89,25 @@ public sealed class WallpaperStyleTests
     [Fact]
     public void VerificationReadsTheRootImageAndTheBodyTint()
     {
-        Assert.Contains("getComputedStyle(document.documentElement)", WallpaperStyle.VerifyExpression,
-            StringComparison.Ordinal);
-        Assert.Contains("getComputedStyle(document.body)", WallpaperStyle.VerifyExpression, StringComparison.Ordinal);
-        Assert.Contains("--desktop-manager-wallpaper-tint", WallpaperStyle.VerifyExpression, StringComparison.Ordinal);
-        Assert.Contains("[data-app-shell-surface-backing]", WallpaperStyle.VerifyExpression, StringComparison.Ordinal);
+        var expression = WallpaperStyle.VerifyExpression(60);
+        Assert.Contains("getComputedStyle(document.documentElement)", expression, StringComparison.Ordinal);
+        Assert.Contains("getComputedStyle(document.body)", expression, StringComparison.Ordinal);
+        Assert.Contains("--desktop-manager-wallpaper-tint", expression, StringComparison.Ordinal);
+        Assert.Contains("[data-app-shell-surface-backing]", expression, StringComparison.Ordinal);
+        Assert.EndsWith(")(40)", expression, StringComparison.Ordinal);
     }
 
     [Fact]
     public void TheTransparencyProbeDoesNotSerializeOrDecodeTheWallpaperAgain()
     {
-        Assert.DoesNotContain("new Image()", WallpaperStyle.TintExpression, StringComparison.Ordinal);
-        Assert.DoesNotContain("decode()", WallpaperStyle.TintExpression, StringComparison.Ordinal);
-        Assert.DoesNotContain("getBoundingClientRect()", WallpaperStyle.TintExpression, StringComparison.Ordinal);
-        Assert.DoesNotContain("getComputedStyle(document.documentElement)", WallpaperStyle.TintExpression,
-            StringComparison.Ordinal);
-        Assert.Contains("--desktop-manager-wallpaper-tint", WallpaperStyle.TintExpression, StringComparison.Ordinal);
-        Assert.Contains("new Image()", WallpaperStyle.VerifyExpression, StringComparison.Ordinal);
+        var expression = WallpaperStyle.TintExpression(60);
+        Assert.DoesNotContain("new Image()", expression, StringComparison.Ordinal);
+        Assert.DoesNotContain("decode()", expression, StringComparison.Ordinal);
+        Assert.DoesNotContain("getBoundingClientRect()", expression, StringComparison.Ordinal);
+        Assert.DoesNotContain("getComputedStyle(document.documentElement)", expression, StringComparison.Ordinal);
+        Assert.Contains("--desktop-manager-wallpaper-tint", expression, StringComparison.Ordinal);
+        Assert.EndsWith(")(40)", expression, StringComparison.Ordinal);
+        Assert.Contains("new Image()", WallpaperStyle.VerifyExpression(60), StringComparison.Ordinal);
     }
 
     private static async Task<ValidatedTheme> CreateWallpaperThemeAsync(bool jpeg)

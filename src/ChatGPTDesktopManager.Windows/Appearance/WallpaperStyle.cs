@@ -39,7 +39,10 @@ internal static class WallpaperStyle
             {{TurnDiffCard}},
             [data-app-shell-pane-frame], [data-app-shell-pane-frame] .bg-surface,
             :is(div, section, aside).bg-token-main-surface-primary
-        ){{ActivePage}}
+        ){{ActivePage}},
+        {{MainSurface}} {{TurnDiffCard}} button[class~="bg-surface/70"]:not(:hover, :focus-visible){{ActivePage}},
+        {{MainSurface}}
+            :is(.app-shell-main-content-top-fade, [class*="MainContentTopFade"], [data-app-shell-main-content-top-fade]):not(:has(*))
         """;
 
     private const string IsVisible = """
@@ -61,11 +64,10 @@ internal static class WallpaperStyle
         const tint = style.getPropertyValue("--desktop-manager-wallpaper-tint").trim();
         if (!/^\d{1,3}%$/.test(tint) || style.backgroundImage !== "none")
             return "background-missing";
-        const expectedAlpha = Number.parseInt(tint, 10) / 100;
         const background = style.backgroundColor;
         const relativeColor = /^color\(srgb [^/]+?(?: \/ ([\d.]+))?\)$/.exec(background);
         const alpha = background === "rgba(0, 0, 0, 0)" ? 0 : relativeColor ? Number(relativeColor[1] ?? 1) : NaN;
-        if (!(Math.abs(alpha - expectedAlpha) < 0.001))
+        if (tint !== `${expectedSurfacePercent}%` || !(Math.abs(alpha - expectedSurfacePercent / 100) < 0.001))
             return "background-covered";
         """;
 
@@ -93,8 +95,8 @@ internal static class WallpaperStyle
         }
         """;
 
-    internal const string VerifyExpression = $$"""
-        (async () => {
+    internal const string VerifyFunction = $$"""
+        (async (expectedSurfacePercent) => {
             if (!({{SurfaceReadyExpression}})) return "surface-missing";
             {{TintProbe}}
             const art = getComputedStyle(document.documentElement).backgroundImage;
@@ -110,19 +112,25 @@ internal static class WallpaperStyle
             } catch {
                 return "image-unavailable";
             }
-        })()
+        })
         """;
 
     // A transparency change rewrites only the tint. Check that the root still has a URL image without
     // serializing or decoding it again. The full probe verifies the actual wallpaper when it is applied.
-    internal const string TintExpression = $$"""
-        (() => {
+    internal const string TintFunction = $$"""
+        ((expectedSurfacePercent) => {
             {{TintProbe}}
             const art = document.documentElement.computedStyleMap().get("background-image");
             if (!(art instanceof CSSImageValue)) return "background-missing";
             return "verified";
-        })()
+        })
         """;
+
+    internal static string VerifyExpression(int transparency) =>
+        FormattableString.Invariant($"{VerifyFunction}({WallpaperTransparency.SurfacePercent(transparency)})");
+
+    internal static string TintExpression(int transparency) =>
+        FormattableString.Invariant($"{TintFunction}({WallpaperTransparency.SurfacePercent(transparency)})");
 
     internal static void WriteCss(ValidatedTheme theme, Utf8JsonWriter writer, CancellationToken cancellationToken)
     {
@@ -162,12 +170,7 @@ internal static class WallpaperStyle
                 background-color: rgb(from var(--color-codex-application-menu, Canvas) r g b / 80%) !important;
             }
             {{MainSurface}} {{ThreadFooter}}{{ActivePage}}::before,
-            {{MainSurface}} {{ThreadFooter}}{{ActivePage}}::after,
-            {{MainSurface}} {{TurnDiffCard}} button[class~="bg-surface/70"]:not(:hover, :focus-visible){{ActivePage}} {
-                background: transparent !important;
-            }
-            {{MainSurface}}
-                :is(.app-shell-main-content-top-fade, [class*="MainContentTopFade"], [data-app-shell-main-content-top-fade]):not(:has(*)) {
+            {{MainSurface}} {{ThreadFooter}}{{ActivePage}}::after {
                 background: transparent !important;
             }
             """;

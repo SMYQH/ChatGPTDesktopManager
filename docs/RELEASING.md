@@ -54,6 +54,8 @@ Review the Simplified Chinese dark-mode desktop captures in `windows-ui-x64` and
 
 On hosted Windows, `windows-portable-ui-x64` and `windows-portable-ui-ARM64` capture the English UI, including Diagnostics before and after copying. After the manager exits, CI checks the clipboard report for the exporting build and the allowed log entry. It also checks that the report excludes the private fixture.
 
+The portable wallpaper preview check changes the fixture theme's transparency immediately before closing the manager and verifies the saved value after exit.
+
 Dispatch Windows CI on a branch to build the delivery artifacts and run the installer checks. To test an upgrade on a disposable Windows session, pass a verified earlier `Setup.exe` to `scripts/Test-WindowsInstallation.ps1` with `-PreviousInstaller`. The candidate must have a higher version.
 
 Set `verify_wallpaper=true` to install native ChatGPT on both signed-out runners. The check captures the sign-in screen, the wallpaper and missing-file messages, and the recovery flow. It checks that the warning and Restore action stay visible while scrolling, then checks the original process ID, start time, and loopback listener across restore and reapply. After the test exits ChatGPT, it checks that restore clears the warning and recovery record without relaunching the app. Copied Diagnostics must identify both failure cases.

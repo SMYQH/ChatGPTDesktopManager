@@ -125,14 +125,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             await _diagnostics.RecordElapsedAsync("appearance", "launch-listener-verified", elapsed).ConfigureAwait(false);
             var connection = await LoopbackCdpConnection.ConnectAsync(verifiedPort, () => OwnerMatches(verifiedPort), timeout.Token)
                 .ConfigureAwait(false);
-            _connection = connection;
-            connection.ConnectionLost += OnConnectionLost;
-            if (!connection.IsOpen)
-            {
-                OnConnectionLost(connection, EventArgs.Empty);
-                return new(failure, PortStatus);
-            }
-            return new(CdpCapability.Started, CdpPortStatus.Open);
+            return AttachConnection(connection) ? new(CdpCapability.Started, CdpPortStatus.Open) : new(failure, PortStatus);
         }
         catch (Exception error) when (ChatGptDebugLauncher.IsAccessDenied(error))
         {
@@ -147,6 +140,17 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         {
             return new(failure, PortStatus);
         }
+    }
+
+    internal bool AttachConnection(LoopbackCdpConnection connection)
+    {
+        _connection = connection;
+        connection.ConnectionLost += OnConnectionLost;
+        if (connection.IsOpen)
+            return true;
+
+        OnConnectionLost(connection, EventArgs.Empty);
+        return false;
     }
 
     internal async Task<(int ProcessId, DateTime Before)?> ActivateWithRecoveryAsync(Func<int> launch,
@@ -248,7 +252,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             if (wallpaperBytes == 0)
                 return ThemeChangeResult.Completed;
 
-            var verification = await connection.VerifyWallpaperAsync(timeout.Token).ConfigureAwait(false);
+            var verification = await connection.VerifyWallpaperAsync(transparency, timeout.Token).ConfigureAwait(false);
             var activity = verification switch
             {
                 WallpaperRenderStatus.Verified => "wallpaper-verified",
@@ -290,7 +294,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             await connection.SetTintAsync(writer => WallpaperStyle.WriteTint(transparency, writer), timeout.Token)
                 .ConfigureAwait(false);
             await _diagnostics.RecordElapsedAsync("appearance", "transparency-acknowledged", elapsed).ConfigureAwait(false);
-            var verification = await connection.VerifyTintAsync(timeout.Token).ConfigureAwait(false);
+            var verification = await connection.VerifyTintAsync(transparency, timeout.Token).ConfigureAwait(false);
             var activity = verification switch
             {
                 WallpaperRenderStatus.Verified => "transparency-verified",
@@ -326,14 +330,16 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         try
         {
             var process = await _readProcesses(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (!process.HasExited)
             {
+                // Once restoration starts, finish both clears within SetThemeAsync's deadline.
+                // Cancelling a command after sending it would invalidate the connection with the result unknown.
                 var cleared = _connection is not null
-                    && await SetThemeAsync(null, 0, cancellationToken).ConfigureAwait(false) == ThemeChangeResult.Completed;
+                    && await SetThemeAsync(null, 0, CancellationToken.None).ConfigureAwait(false) == ThemeChangeResult.Completed;
                 return new(cleared, cleared ? PortStatus : CdpPortStatus.ClosureUnconfirmed);
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
             // Closure is complete once every ChatGPT process has exited. Never relaunch it from here.
             Dispose();
             try

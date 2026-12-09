@@ -136,6 +136,12 @@ public sealed partial class AppearancePage : Page
             return;
         }
 
+        if (e.PropertyName is nameof(AppearanceViewModel.Transparency) or nameof(AppearanceViewModel.FollowsDefault))
+        {
+            RefreshTransparencyControls();
+            return;
+        }
+
         RefreshStatus();
         if (e.PropertyName == nameof(AppearanceViewModel.Selected))
         {
@@ -327,7 +333,14 @@ public sealed partial class AppearancePage : Page
         PauseButton.IsEnabled = available && canPause;
         ResumeButton.IsEnabled = available && canResume;
         CancelOperationButton.Visibility = ViewModel.CanCancel ? Visibility.Visible : Visibility.Collapsed;
+        RefreshTransparencyControls();
+        RefreshImportAvailability();
+    }
+
+    private void RefreshTransparencyControls()
+    {
         var adjustable = ViewModel.CanAdjustTransparency;
+        var available = !ViewModel.IsBusy;
         TransparencyPanel.Visibility = adjustable ? Visibility.Visible : Visibility.Collapsed;
         TransparencySlider.IsEnabled = available && adjustable;
         TransparencyResetButton.IsEnabled = available && adjustable && !ViewModel.FollowsDefault;
@@ -338,7 +351,6 @@ public sealed partial class AppearancePage : Page
             _updatingSlider = false;
         }
         UpdateTransparencyLabel();
-        RefreshImportAvailability();
     }
 
     private static void ShowStatus(TextBlock status, string? key)

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows.Media;
@@ -13,6 +14,7 @@ public sealed partial class WallpaperRenderingTests
     private const string HeadlessBrowserSetting = "DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM";
     private const string CompletionAttribute = "data-desktop-manager-wallpaper-result=\"complete\"";
     private const string ResultElementId = "desktop-manager-wallpaper-result";
+    private const int AdjustedTransparency = 60;
 
     public static bool HeadlessChromiumRequested =>
         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HeadlessBrowserSetting));
@@ -29,7 +31,7 @@ public sealed partial class WallpaperRenderingTests
         Assert.True(File.Exists(executable), $"Chromium executable does not exist: {executable}");
 
         var styles = await ImportWallpaperStylesAsync(token);
-        var adjustedTint = RenderTint(60);
+        var adjustedTint = RenderTint(AdjustedTransparency);
         var transparentTint = RenderTint(WallpaperTransparency.Maximum);
         var opaqueTint = RenderTint(WallpaperTransparency.Minimum);
         var profile = Directory.CreateTempSubdirectory("desktop-manager-wallpaper-headless-");
@@ -78,9 +80,17 @@ public sealed partial class WallpaperRenderingTests
             Assert.Equal("background-covered", root.GetProperty("obstructedComposer").GetString());
             Assert.Equal("background-covered", root.GetProperty("obstructedFooter").GetString());
             Assert.Equal("verified", root.GetProperty("clearedFooter").GetString());
+            Assert.Equal("background-covered", root.GetProperty("obstructedDiffRow").GetString());
+            Assert.Equal("verified", root.GetProperty("clearedDiffRow").GetString());
+            Assert.Equal("background-covered", root.GetProperty("obstructedMainContentTopFade").GetString());
+            Assert.Equal("verified", root.GetProperty("clearedMainContentTopFade").GetString());
             foreach (var layer in root.GetProperty("appliedStructuralPaint").EnumerateObject())
                 Assert.True(ReadStrings(layer.Value).SequenceEqual(["rgba(0, 0, 0, 0)", "none"]),
                     $"{layer.Name} still paints over the wallpaper: {layer.Value}");
+            Assert.Equal("background-covered", root.GetProperty("staleVerify").GetString());
+            Assert.Equal("background-covered", root.GetProperty("staleTint").GetString());
+            Assert.Equal("background-covered", root.GetProperty("overriddenTintPropertyVerify").GetString());
+            Assert.Equal("background-covered", root.GetProperty("overriddenTintPropertyTint").GetString());
             Assert.Equal("verified", root.GetProperty("adjustedTint").GetString());
             Assert.Equal("color(srgb 1 1 1 / 0.4)", root.GetProperty("adjustedBackground").GetString());
             Assert.Equal("background-covered", root.GetProperty("overriddenTint").GetString());
@@ -122,7 +132,7 @@ public sealed partial class WallpaperRenderingTests
         Assert.True(File.Exists(executable), $"Chromium executable does not exist: {executable}");
 
         var styles = await ImportWallpaperStylesAsync(token);
-        var adjustedTint = RenderTint(60);
+        var adjustedTint = RenderTint(AdjustedTransparency);
         var profile = Directory.CreateTempSubdirectory("desktop-manager-wallpaper-headless-pixels-");
         try
         {
@@ -166,9 +176,13 @@ public sealed partial class WallpaperRenderingTests
                 };
                 document.documentElement.setAttribute("data-desktop-manager-wallpaper-result", "running");
                 try {
+                    const defaultPercent = __DEFAULT_PERCENT__;
+                    const adjustedPercent = __ADJUSTED_PERCENT__;
+                    const transparentPercent = __TRANSPARENT_PERCENT__;
+                    const opaquePercent = __OPAQUE_PERCENT__;
                     const surfaceReady = () => (__SURFACE_READY__);
-                    const verify = () => (__VERIFY__);
-                    const tint = () => (__TINT__);
+                    const verify = (expectedPercent = defaultPercent) => (__VERIFY__)(expectedPercent);
+                    const tint = (expectedPercent = defaultPercent) => (__TINT__)(expectedPercent);
                     const readChrome = () => {
                         const bar = getComputedStyle(document.querySelector(".h-toolbar-sm"));
                         const header = getComputedStyle(document.querySelector("[data-app-shell-titlebar]"));
@@ -195,7 +209,8 @@ public sealed partial class WallpaperRenderingTests
                         footerBefore: readPaint(footerSelector, "::before"),
                         footerAfter: readPaint(footerSelector, "::after"),
                         taskDiff: readPaint("[data-transcript-spacing] > div"),
-                        taskDiffRow: readPaint("[data-transcript-spacing] button")
+                        taskDiffRow: readPaint("[data-transcript-spacing] button"),
+                        mainContentTopFade: readPaint("[data-app-shell-main-content-top-fade]")
                     });
                     const pixelState = new URLSearchParams(location.search).get("pixel-state");
                     const settle = () => new Promise(resolve =>
@@ -244,7 +259,7 @@ public sealed partial class WallpaperRenderingTests
                     if (pixelState === "applied") {
                         makePixelFixtureTransparent();
                         tintStyle.textContent = __ADJUSTED_TINT__;
-                        const adjusted = await verify();
+                        const adjusted = await verify(adjustedPercent);
                         if (adjusted !== "verified")
                             throw new Error("The applied pixel fixture did not verify: " + adjusted);
                         await settle();
@@ -289,25 +304,46 @@ public sealed partial class WallpaperRenderingTests
                     const obstructedFooter = await verify();
                     footerObstruction.remove();
                     const clearedFooter = await verify();
+                    // The idle turn diff row and the leaf main top fade each have their own clear rule.
+                    const diffRow = document.querySelector("[data-transcript-spacing] button");
+                    diffRow.style.setProperty("background-color", "rgb(255, 0, 0)", "important");
+                    const obstructedDiffRow = await verify();
+                    diffRow.removeAttribute("style");
+                    const clearedDiffRow = await verify();
+                    const mainContentTopFade = document.querySelector("[data-app-shell-main-content-top-fade]");
+                    mainContentTopFade.style.setProperty("background-image",
+                        "linear-gradient(rgb(0, 0, 255), rgb(0, 0, 255))", "important");
+                    const obstructedMainContentTopFade = await verify();
+                    mainContentTopFade.removeAttribute("style");
+                    const clearedMainContentTopFade = await verify();
                     focusArea.hidden = true;
 
+                    // A stale default tint must fail once the adjusted percentage is the expected one.
+                    const staleVerify = await verify(adjustedPercent);
+                    const staleTint = tint(adjustedPercent);
+                    // Rewriting the tint property, so the tint rule paints the same alpha, must not fool either probe.
+                    document.body.style.setProperty("--desktop-manager-wallpaper-tint", adjustedPercent + "%");
+                    const overriddenTintPropertyVerify = await verify();
+                    const overriddenTintPropertyTint = tint();
+                    document.body.style.removeProperty("--desktop-manager-wallpaper-tint");
+
                     tintStyle.textContent = __ADJUSTED_TINT__;
-                    const adjustedTint = tint();
+                    const adjustedTint = tint(adjustedPercent);
                     const adjustedBackground = getComputedStyle(document.body).backgroundColor;
                     document.body.style.setProperty("background-color", "white", "important");
-                    const overriddenTint = tint();
+                    const overriddenTint = tint(adjustedPercent);
                     document.body.style.removeProperty("background-color");
                     document.body.style.setProperty("--color-token-main-surface-primary", "rgb(0 0 0 / 0.5)");
-                    const darkTint = tint();
+                    const darkTint = tint(adjustedPercent);
                     const darkBackground = getComputedStyle(document.body).backgroundColor;
                     document.body.style.setProperty("--color-token-main-surface-primary", "rgb(255 255 255 / 0.5)");
                     tintStyle.textContent = __TRANSPARENT_TINT__;
-                    const transparentTint = tint();
-                    const transparent = await verify();
+                    const transparentTint = tint(transparentPercent);
+                    const transparent = await verify(transparentPercent);
                     const transparentBackground = getComputedStyle(document.body).backgroundColor;
                     tintStyle.textContent = __OPAQUE_TINT__;
-                    const opaqueTint = tint();
-                    const opaque = await verify();
+                    const opaqueTint = tint(opaquePercent);
+                    const opaque = await verify(opaquePercent);
                     const opaqueBackground = getComputedStyle(document.body).backgroundColor;
 
                     wallpaperStyle.textContent = "";
@@ -322,7 +358,9 @@ public sealed partial class WallpaperRenderingTests
                         appliedTint, applied, defaultBackground, appliedChrome,
                         openedMenuHidden, openedMenuBackground, openedMenu, menuStripObstructions, clearedMenuStrip,
                         expanded, obstructed, cleared, obstructedComposer, obstructedFooter, clearedFooter,
+                        obstructedDiffRow, clearedDiffRow, obstructedMainContentTopFade, clearedMainContentTopFade,
                         beforeStructuralPaint, appliedStructuralPaint, restoredStructuralPaint,
+                        staleVerify, staleTint, overriddenTintPropertyVerify, overriddenTintPropertyTint,
                         adjustedTint, adjustedBackground, overriddenTint, darkTint, darkBackground,
                         transparentTint, transparent, transparentBackground, opaqueTint, opaque, opaqueBackground,
                         restoredSurfaceReady, restored, restoredChrome
@@ -338,8 +376,12 @@ public sealed partial class WallpaperRenderingTests
 
         script = script
             .Replace("__SURFACE_READY__", WallpaperStyle.SurfaceReadyExpression, StringComparison.Ordinal)
-            .Replace("__VERIFY__", WallpaperStyle.VerifyExpression, StringComparison.Ordinal)
-            .Replace("__TINT__", WallpaperStyle.TintExpression, StringComparison.Ordinal)
+            .Replace("__VERIFY__", WallpaperStyle.VerifyFunction, StringComparison.Ordinal)
+            .Replace("__TINT__", WallpaperStyle.TintFunction, StringComparison.Ordinal)
+            .Replace("__DEFAULT_PERCENT__", SurfacePercentLiteral(WallpaperTransparency.Default), StringComparison.Ordinal)
+            .Replace("__ADJUSTED_PERCENT__", SurfacePercentLiteral(AdjustedTransparency), StringComparison.Ordinal)
+            .Replace("__TRANSPARENT_PERCENT__", SurfacePercentLiteral(WallpaperTransparency.Maximum), StringComparison.Ordinal)
+            .Replace("__OPAQUE_PERCENT__", SurfacePercentLiteral(WallpaperTransparency.Minimum), StringComparison.Ordinal)
             .Replace("__WALLPAPER__", InlineScriptString(styles.Wallpaper), StringComparison.Ordinal)
             .Replace("__DEFAULT_TINT__", InlineScriptString(styles.Tint), StringComparison.Ordinal)
             .Replace("__ADJUSTED_TINT__", InlineScriptString(adjustedTint), StringComparison.Ordinal)
@@ -350,6 +392,9 @@ public sealed partial class WallpaperRenderingTests
 
     private static string InlineScriptString(string value) =>
         JsonSerializer.Serialize(value).Replace("</", "<\\/", StringComparison.Ordinal);
+
+    private static string SurfacePercentLiteral(int transparency) =>
+        WallpaperTransparency.SurfacePercent(transparency).ToString(CultureInfo.InvariantCulture);
 
     private static async Task<HeadlessProcessResult> RunHeadlessChromiumAsync(string executable, string profile,
         string fixturePath, CancellationToken token, string? pixelState = null, string? screenshotPath = null)
