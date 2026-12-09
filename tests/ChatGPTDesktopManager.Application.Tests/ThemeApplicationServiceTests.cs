@@ -112,6 +112,37 @@ public sealed class ThemeApplicationServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task CancelledRestoreKeepsTheLiveThemeState(bool paused)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var checkingProcesses = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var renderer = new Renderer { WaitBeforeRestore = checkingProcesses };
+        var service = new ThemeApplicationService(renderer);
+        var theme = new ValidatedTheme(new(1, "one", "One", "", "assets/one.png"), new byte[] { 1 });
+        await service.StartAsync(true, token);
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(theme, 30, token));
+        if (paused)
+            Assert.Equal(ThemeChangeResult.Completed, await service.PauseAsync(token));
+
+        var restoring = service.RestoreOfficialAsync(cancellation.Token);
+        await checkingProcesses.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => restoring);
+
+        Assert.Equal(CdpPortStatus.Open, service.PortStatus);
+        Assert.Equal(paused ? ThemeApplicationState.Paused : ThemeApplicationState.Applied, service.State);
+        Assert.Same(paused ? null : theme, renderer.Theme);
+        var changed = paused ? await service.ResumeAsync(60, token) : await service.SetTransparencyAsync(60, token);
+        Assert.Equal(ThemeChangeResult.Completed, changed);
+        Assert.Same(theme, renderer.Theme);
+        Assert.Equal(60, renderer.Transparency);
+        Assert.Equal(1, renderer.Starts);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task InterruptedApplicationRestoresPreviousTheme(bool cancelAfterWrite)
     {
         var token = TestContext.Current.CancellationToken;
@@ -235,6 +266,7 @@ public sealed class ThemeApplicationServiceTests
         var same = new ValidatedTheme(new(1, "one", "One", "", "assets/one.png"), new byte[] { 1, 2, 3 });
         Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(same, WallpaperTransparency.Default, token));
         Assert.Equal(writes, renderer.Writes);
+        Assert.Equal(WallpaperTransparency.Default, Assert.Single(renderer.WallpaperVerifications));
 
         var changed = new ValidatedTheme(new(1, "one", "One", "", "assets/one.png"), new byte[] { 1, 2, 4 });
         Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(changed, WallpaperTransparency.Default, token));
@@ -244,6 +276,25 @@ public sealed class ThemeApplicationServiceTests
         Assert.Equal(ThemeChangeResult.Completed, await service.PauseAsync(token));
         Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(same, WallpaperTransparency.Default, token));
         Assert.Equal(writes + 3, renderer.Writes);
+    }
+
+    [Fact]
+    public async Task ReapplyingAnUnverifiedWallpaperRewritesTheStylesWithoutRelaunching()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new Renderer { VerifyWallpaperResult = false };
+        var service = new ThemeApplicationService(renderer);
+        await service.StartAsync(true, token);
+        var theme = new ValidatedTheme(new(1, "one", "One", "", "assets/one.png"), new byte[] { 1, 2, 3 });
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(theme, 60, token));
+
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(theme, 60, token));
+
+        Assert.Equal(60, Assert.Single(renderer.WallpaperVerifications));
+        Assert.Equal(2, renderer.Writes);
+        Assert.Equal(0, renderer.TintWrites);
+        Assert.Equal(1, renderer.Starts);
+        Assert.Equal(ThemeApplicationState.Applied, service.State);
     }
 
     [Fact]
@@ -625,9 +676,12 @@ public sealed class ThemeApplicationServiceTests
         public bool NotRenderedNextTint { get; set; }
         public bool NotRenderedNextWrite { get; set; }
         public bool HasWallpaperSurface { get; set; } = true;
+        public bool VerifyWallpaperResult { get; init; } = true;
+        public List<int> WallpaperVerifications { get; } = [];
         public TaskCompletionSource? WaitAfterActivation { get; init; }
         public TaskCompletionSource? WaitAfterNextWrite { get; set; }
         public TaskCompletionSource? WaitAfterNextTint { get; set; }
+        public TaskCompletionSource? WaitBeforeRestore { get; init; }
         public Action? BeforeNextCompletedWrite
         {
             get => _beforeNextCompletedWrite;
@@ -708,6 +762,12 @@ public sealed class ThemeApplicationServiceTests
             return ThemeChangeResult.Completed;
         }
 
+        public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token)
+        {
+            WallpaperVerifications.Add(transparency);
+            return Task.FromResult(VerifyWallpaperResult);
+        }
+
         public async Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken token)
         {
             TintWrites++;
@@ -739,10 +799,15 @@ public sealed class ThemeApplicationServiceTests
             return ThemeChangeResult.Completed;
         }
 
-        public Task<RendererRestoreResult> RestoreAsync(CancellationToken token)
+        public async Task<RendererRestoreResult> RestoreAsync(CancellationToken token)
         {
+            if (WaitBeforeRestore is { } waiting)
+            {
+                waiting.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
             PortStatus = RestoreResult.PortStatus;
-            return Task.FromResult(RestoreResult);
+            return RestoreResult;
         }
     }
 }

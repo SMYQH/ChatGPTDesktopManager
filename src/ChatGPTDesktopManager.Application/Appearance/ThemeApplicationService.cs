@@ -100,10 +100,24 @@ public sealed class ThemeApplicationService
             if (next is not null && State == ThemeApplicationState.Applied && _paused is null
                 && _applied is { } current && IsSameTheme(current, next))
             {
-                // Re-applying the same theme would repeat a multi-megabyte transfer and image decode.
+                // Reuse the styles only if the wallpaper still paints on the current route.
                 if (_appliedTransparency == transparency)
-                    return ThemeChangeResult.Completed;
-                if (current.Manifest.Wallpaper is not null)
+                {
+                    if (current.Manifest.Wallpaper is null)
+                        return ThemeChangeResult.Completed;
+
+                    var verified = await _renderer.VerifyAppliedWallpaperAsync(transparency, cancellationToken)
+                        .ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (_renderer.PortStatus != CdpPortStatus.Open)
+                    {
+                        MarkConnectionLost();
+                        return ThemeChangeResult.Failed;
+                    }
+                    if (verified)
+                        return ThemeChangeResult.Completed;
+                }
+                else if (current.Manifest.Wallpaper is not null)
                 {
                     if (await TryTransparencyAsync(transparency, cancellationToken).ConfigureAwait(false) is { } quick)
                         return quick;
@@ -324,6 +338,7 @@ public sealed class ThemeApplicationService
     public async Task<RendererRestoreResult> RestoreOfficialAsync(CancellationToken cancellationToken)
     {
         await _operation.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var previousState = State;
         try
         {
             State = ThemeApplicationState.Restoring;
@@ -338,10 +353,12 @@ public sealed class ThemeApplicationService
             State = result.AppearanceRestored ? ThemeApplicationState.NoTheme : ThemeApplicationState.Failed;
             return result;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            PortStatus = _renderer.PortStatus;
-            State = ThemeApplicationState.Failed;
+            if (PortStatus == CdpPortStatus.Open && _renderer.PortStatus != CdpPortStatus.Open)
+                MarkConnectionLost();
+            else
+                State = previousState;
             throw;
         }
         finally

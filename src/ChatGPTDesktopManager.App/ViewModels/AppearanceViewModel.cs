@@ -483,19 +483,23 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         _ => ("ThemeChangeFailed", "failed")
     };
 
-    public Task RestoreAsync() => RunSessionAsync("restore", async (active, token) =>
+    public async Task RestoreAsync()
     {
-        var result = await active.RestoreOfficialAsync(token);
-        if (result.AppearanceRestored)
-            ClearTrackedThemes();
-        if (result.RecordCleanupFailed)
-            return ("ThemeRestoreRecordBlocked", "record-blocked");
-        if (result.AppearanceRestored && result.PortStatus == CdpPortStatus.Open)
-            return ("ThemeRestoredConnected", "pending");
-        if (result.PortStatus != CdpPortStatus.Closed)
-            return ("ThemeRestorePending", "pending");
-        return ("ThemeRestored", "completed");
-    });
+        await SettleTransparencyAsync();
+        await RunSessionAsync("restore", async (active, token) =>
+        {
+            var result = await active.RestoreOfficialAsync(token);
+            if (result.AppearanceRestored)
+                ClearTrackedThemes();
+            if (result.RecordCleanupFailed)
+                return ("ThemeRestoreRecordBlocked", "record-blocked");
+            if (result.AppearanceRestored && result.PortStatus == CdpPortStatus.Open)
+                return ("ThemeRestoredConnected", "pending");
+            if (result.PortStatus != CdpPortStatus.Closed)
+                return ("ThemeRestorePending", "pending");
+            return ("ThemeRestored", "completed");
+        });
+    }
 
     private async Task RunSessionAsync(string operation,
         Func<ThemeApplicationService, CancellationToken, Task<(string StatusKey, string Outcome)>> action)

@@ -935,9 +935,6 @@ try {
     }
     $process.Refresh()
     if ($verifyTransparencyClose) {
-        if ((Get-PersistedWallpaperTransparency $transparencyPath) -ne $persistedTransparency) {
-            throw 'Wallpaper transparency changed before the close check.'
-        }
         Select-ManagerSection 'Appearance'
         $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemePreviewLabel) 'the selected wallpaper preview'
         $sliderId = [System.Windows.Automation.PropertyCondition]::new(
@@ -946,6 +943,9 @@ try {
             [System.Windows.Automation.AutomationElement]::IsEnabledProperty, $true)
         $sliderCondition = [System.Windows.Automation.AndCondition]::new($sliderId, $enabled)
         $slider = Wait-WindowElement $window $sliderCondition 'the enabled wallpaper transparency slider'
+        if ((Get-PersistedWallpaperTransparency $transparencyPath) -ne $persistedTransparency) {
+            throw 'Wallpaper transparency changed before the close check.'
+        }
         $slider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(
             [double]$expectedTransparency)
     }
@@ -970,9 +970,9 @@ try {
     if ($verifyTransparencyClose) {
         $savedTransparency = Get-PersistedWallpaperTransparency $transparencyPath
         if ($savedTransparency -ne $expectedTransparency) {
-            throw 'Closing the manager did not persist the pending wallpaper transparency.'
+            throw 'The wallpaper transparency selected just before close was not saved.'
         }
-        'Closing the manager persisted the pending wallpaper transparency.'
+        'The wallpaper transparency selected just before close was saved.'
     }
     if ($VerifyDiagnosticClipboard) {
         $report = [Windows.Forms.Clipboard]::GetText()

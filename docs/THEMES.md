@@ -10,7 +10,7 @@ The wallpaper image is written on the root element and the readability tint on t
 
 **Wallpaper transparency** sets how much of the image stays visible, from 0% (the surface stays opaque) to 100%, and defaults to 30%. Each theme keeps its own value, and **Reset to default** removes the stored value again. The tint lives in its own small stylesheet, so moving the slider never repeats the multi-megabyte transfer or the image decode.
 
-The manager attempts to bring ChatGPT forward before a full wallpaper write so a minimized or tray-hidden window can render. Slider changes keep focus in the manager. Reapplying the same theme with the same transparency reuses the current styles.
+The manager attempts to bring ChatGPT forward before applying or checking a wallpaper so a minimized or tray-hidden window can render. Slider changes keep focus in the manager. Applying the same wallpaper and transparency checks the current page and reuses the styles if the wallpaper still renders.
 
 ## Create a theme ZIP
 

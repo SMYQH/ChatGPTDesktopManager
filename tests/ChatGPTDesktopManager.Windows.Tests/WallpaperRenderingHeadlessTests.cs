@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ChatGPTDesktopManager.Core.Appearance;
@@ -12,8 +14,7 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 public sealed partial class WallpaperRenderingTests
 {
     private const string HeadlessBrowserSetting = "DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM";
-    private const string CompletionAttribute = "data-desktop-manager-wallpaper-result=\"complete\"";
-    private const string ResultElementId = "desktop-manager-wallpaper-result";
+    private const string FixtureRoute = "/wallpaper-rendering.html";
     private const int AdjustedTransparency = 60;
 
     public static bool HeadlessChromiumRequested =>
@@ -37,26 +38,27 @@ public sealed partial class WallpaperRenderingTests
         var profile = Directory.CreateTempSubdirectory("desktop-manager-wallpaper-headless-");
         try
         {
-            var fixturePath = Path.Combine(profile.FullName, "wallpaper-rendering.html");
-            await File.WriteAllTextAsync(fixturePath,
-                BuildHeadlessFixture(styles, adjustedTint, transparentTint, opaqueTint), token);
+            var resultPath = $"/result/{Guid.NewGuid():N}";
+            var fixture = BuildHeadlessFixture(styles, adjustedTint, transparentTint, opaqueTint, resultPath);
 
             HeadlessProcessResult process;
             try
             {
-                process = await RunHeadlessChromiumAsync(executable, profile.FullName, fixturePath, token);
+                process = await RunHeadlessChromiumWithResultAsync(executable, profile.FullName, fixture, resultPath,
+                    token);
             }
             catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
             {
                 throw new TimeoutException($"Headless Chromium did not finish within 60 seconds: {executable}");
             }
 
-            Assert.True(process.ExitCode == 0,
-                $"Headless Chromium failed.\n{process.StandardError}\n{ReadFailure(process.StandardOutput)}");
-            Assert.True(process.StandardOutput.Contains(CompletionAttribute, StringComparison.Ordinal),
-                $"Headless fixture did not reach its completion marker.\n{process.StandardError}\n{ReadFailure(process.StandardOutput)}");
+            Assert.True(process.ExitCode is null or 0,
+                $"Headless Chromium failed.\n{process.StandardError}\n{process.StandardOutput}\n{ReadFailure(process)}");
+            Assert.True(process.FixtureState == "complete",
+                $"Headless fixture did not reach its completion marker.\n{process.StandardError}\n" +
+                $"{process.StandardOutput}\n{ReadFailure(process)}");
 
-            using var result = ReadHeadlessResult(process.StandardOutput);
+            using var result = ReadHeadlessResult(process);
             var root = result.RootElement;
             Assert.True(root.GetProperty("surfaceReady").GetBoolean());
             Assert.Equal("background-missing", root.GetProperty("before").GetString());
@@ -74,6 +76,7 @@ public sealed partial class WallpaperRenderingTests
                 Assert.True(obstruction.Value.GetString() == "background-covered",
                     $"The wallpaper probe missed {obstruction.Name} on the menu strip: {obstruction.Value}");
             Assert.Equal("verified", root.GetProperty("clearedMenuStrip").GetString());
+            Assert.Equal("background-covered", root.GetProperty("settingsOpenedDuringDecode").GetString());
             Assert.Equal("verified", root.GetProperty("expanded").GetString());
             Assert.Equal("background-covered", root.GetProperty("obstructed").GetString());
             Assert.Equal("verified", root.GetProperty("cleared").GetString());
@@ -161,7 +164,7 @@ public sealed partial class WallpaperRenderingTests
     }
 
     private static string BuildHeadlessFixture((string Wallpaper, string Tint) styles, string adjustedTint,
-        string transparentTint, string opaqueTint)
+        string transparentTint, string opaqueTint, string? resultPath = null)
     {
         var script = """
             <script>
@@ -173,6 +176,18 @@ public sealed partial class WallpaperRenderingTests
                 const publish = (state, value) => {
                     resultElement.textContent = JSON.stringify(value).replace(/</g, "\\u003c");
                     document.documentElement.setAttribute("data-desktop-manager-wallpaper-result", state);
+                };
+                const report = async (state, value) => {
+                    publish(state, value);
+                    if (__RESULT_PATH__ === null)
+                        return;
+                    const response = await fetch(__RESULT_PATH__, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ state, value })
+                    });
+                    if (!response.ok)
+                        throw new Error("The fixture result endpoint returned " + response.status + ".");
                 };
                 document.documentElement.setAttribute("data-desktop-manager-wallpaper-result", "running");
                 try {
@@ -234,7 +249,7 @@ public sealed partial class WallpaperRenderingTests
                         wallpaperStyle.remove();
                         tintStyle.remove();
                         await settle();
-                        publish("complete", { pixelState });
+                        await report("complete", { pixelState });
                         return;
                     }
 
@@ -263,7 +278,7 @@ public sealed partial class WallpaperRenderingTests
                         if (adjusted !== "verified")
                             throw new Error("The applied pixel fixture did not verify: " + adjusted);
                         await settle();
-                        publish("complete", { pixelState, adjusted });
+                        await report("complete", { pixelState, adjusted });
                         return;
                     }
                     const menu = document.querySelector("#application-menu-content");
@@ -285,10 +300,22 @@ public sealed partial class WallpaperRenderingTests
                     const clearedMenuStrip = await verify();
                     menu.hidden = true;
 
-                    focusArea.hidden = false;
+                    const settings = document.querySelector(".settings-surface");
+                    const decode = Image.prototype.decode;
+                    let settingsOpenedDuringDecode;
+                    Image.prototype.decode = function () {
+                        focusArea.hidden = false;
+                        settings.style.setProperty("background", "white", "important");
+                        return decode.call(this);
+                    };
+                    try {
+                        settingsOpenedDuringDecode = await verify();
+                    } finally {
+                        Image.prototype.decode = decode;
+                        settings.removeAttribute("style");
+                    }
                     const expanded = await verify();
                     const appliedStructuralPaint = readStructuralPaint();
-                    const settings = document.querySelector(".settings-surface");
                     settings.style.setProperty("background", "white", "important");
                     const obstructed = await verify();
                     settings.removeAttribute("style");
@@ -353,11 +380,12 @@ public sealed partial class WallpaperRenderingTests
                     const restoredChrome = readChrome();
                     focusArea.hidden = false;
                     const restoredStructuralPaint = readStructuralPaint();
-                    publish("complete", {
+                    await report("complete", {
                         surfaceReady: surfaceReady(), before, beforeChrome, tintWithoutWallpaper,
                         appliedTint, applied, defaultBackground, appliedChrome,
                         openedMenuHidden, openedMenuBackground, openedMenu, menuStripObstructions, clearedMenuStrip,
-                        expanded, obstructed, cleared, obstructedComposer, obstructedFooter, clearedFooter,
+                        settingsOpenedDuringDecode, expanded, obstructed, cleared, obstructedComposer,
+                        obstructedFooter, clearedFooter,
                         obstructedDiffRow, clearedDiffRow, obstructedMainContentTopFade, clearedMainContentTopFade,
                         beforeStructuralPaint, appliedStructuralPaint, restoredStructuralPaint,
                         staleVerify, staleTint, overriddenTintPropertyVerify, overriddenTintPropertyTint,
@@ -366,9 +394,13 @@ public sealed partial class WallpaperRenderingTests
                         restoredSurfaceReady, restored, restoredChrome
                     });
                 } catch (error) {
-                    publish("failed", {
-                        error: error instanceof Error ? error.stack ?? error.message : String(error)
-                    });
+                    try {
+                        await report("failed", {
+                            error: error instanceof Error ? error.stack ?? error.message : String(error)
+                        });
+                    } catch (reportError) {
+                        console.error("The fixture could not report its failure.", reportError);
+                    }
                 }
             })();
             </script>
@@ -382,12 +414,17 @@ public sealed partial class WallpaperRenderingTests
             .Replace("__ADJUSTED_PERCENT__", SurfacePercentLiteral(AdjustedTransparency), StringComparison.Ordinal)
             .Replace("__TRANSPARENT_PERCENT__", SurfacePercentLiteral(WallpaperTransparency.Maximum), StringComparison.Ordinal)
             .Replace("__OPAQUE_PERCENT__", SurfacePercentLiteral(WallpaperTransparency.Minimum), StringComparison.Ordinal)
+            .Replace("__RESULT_PATH__", JsonSerializer.Serialize(resultPath), StringComparison.Ordinal)
             .Replace("__WALLPAPER__", InlineScriptString(styles.Wallpaper), StringComparison.Ordinal)
             .Replace("__DEFAULT_TINT__", InlineScriptString(styles.Tint), StringComparison.Ordinal)
             .Replace("__ADJUSTED_TINT__", InlineScriptString(adjustedTint), StringComparison.Ordinal)
             .Replace("__TRANSPARENT_TINT__", InlineScriptString(transparentTint), StringComparison.Ordinal)
             .Replace("__OPAQUE_TINT__", InlineScriptString(opaqueTint), StringComparison.Ordinal);
-        return FixtureHtml.Replace("</html>", script + "</html>", StringComparison.Ordinal);
+        var fixture = FixtureHtml.Replace("</html>", script + "</html>", StringComparison.Ordinal);
+        return resultPath is null
+            ? fixture
+            : fixture.Replace("default-src 'none';", "default-src 'none'; connect-src 'self';",
+                StringComparison.Ordinal);
     }
 
     private static string InlineScriptString(string value) =>
@@ -396,8 +433,102 @@ public sealed partial class WallpaperRenderingTests
     private static string SurfacePercentLiteral(int transparency) =>
         WallpaperTransparency.SurfacePercent(transparency).ToString(CultureInfo.InvariantCulture);
 
-    private static async Task<HeadlessProcessResult> RunHeadlessChromiumAsync(string executable, string profile,
-        string fixturePath, CancellationToken token, string? pixelState = null, string? screenshotPath = null)
+    private static async Task<HeadlessProcessResult> RunHeadlessScreenshotAsync(string executable, string profile,
+        string fixturePath, string pixelState, string screenshotPath, CancellationToken token)
+    {
+        var startInfo = CreateHeadlessStartInfo(executable, profile);
+        startInfo.ArgumentList.Add("--virtual-time-budget=15000");
+        startInfo.ArgumentList.Add($"--screenshot={screenshotPath}");
+        startInfo.ArgumentList.Add($"{new Uri(fixturePath).AbsoluteUri}?pixel-state={pixelState}");
+
+        using var process = new Process { StartInfo = startInfo };
+        token.ThrowIfCancellationRequested();
+        if (!process.Start())
+            throw new InvalidOperationException($"Unable to start headless Chromium: {executable}");
+        var standardOutput = process.StandardOutput.ReadToEndAsync();
+        var standardError = process.StandardError.ReadToEndAsync();
+        try
+        {
+            await process.WaitForExitAsync(token);
+            return new HeadlessProcessResult(process.ExitCode, await standardOutput.WaitAsync(token),
+                await standardError.WaitAsync(token));
+        }
+        finally
+        {
+            await StopHeadlessProcessAsync(process);
+        }
+    }
+
+    private static async Task<HeadlessProcessResult> RunHeadlessChromiumWithResultAsync(string executable,
+        string profile, string fixture, string resultPath, CancellationToken token)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var serverCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var server = ServeHeadlessFixtureAsync(listener, Encoding.UTF8.GetBytes(fixture), resultPath,
+            serverCancellation.Token);
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var startInfo = CreateHeadlessStartInfo(executable, profile);
+        startInfo.ArgumentList.Add($"http://127.0.0.1:{port}{FixtureRoute}");
+
+        using var process = new Process { StartInfo = startInfo };
+        var processStarted = false;
+        Task<string>? standardOutput = null;
+        Task<string>? standardError = null;
+        HeadlessFixtureResult? fixtureResult = null;
+        Exception? serverError = null;
+        int? exitCode = null;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (!process.Start())
+                throw new InvalidOperationException($"Unable to start headless Chromium: {executable}");
+            processStarted = true;
+            standardOutput = process.StandardOutput.ReadToEndAsync();
+            standardError = process.StandardError.ReadToEndAsync();
+            var processExit = process.WaitForExitAsync(CancellationToken.None);
+            await Task.WhenAny(server, processExit).WaitAsync(token);
+            if (server.IsCompleted)
+            {
+                try
+                {
+                    fixtureResult = await server;
+                }
+                catch (Exception failure)
+                {
+                    serverError = failure;
+                }
+            }
+
+            if (process.HasExited)
+                exitCode = process.ExitCode;
+        }
+        finally
+        {
+            await serverCancellation.CancelAsync();
+            try
+            {
+                await server;
+            }
+            catch (Exception) when (serverCancellation.IsCancellationRequested)
+            {
+            }
+
+            if (processStarted)
+                await StopHeadlessProcessAsync(process);
+        }
+
+        var output = await standardOutput!.WaitAsync(token);
+        var error = await standardError!.WaitAsync(token);
+        if (fixtureResult is not null)
+            return new HeadlessProcessResult(exitCode, output, error, fixtureResult.State, fixtureResult.Payload);
+        if (serverError is not null)
+            return new HeadlessProcessResult(exitCode, output, error, "server-error",
+                JsonSerializer.Serialize(new { error = serverError.ToString() }));
+        return new HeadlessProcessResult(exitCode, output, error);
+    }
+
+    private static ProcessStartInfo CreateHeadlessStartInfo(string executable, string profile)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -427,50 +558,122 @@ public sealed partial class WallpaperRenderingTests
                      "--no-first-run",
                      "--run-all-compositor-stages-before-draw",
                      "--window-size=480,300",
-                     $"--user-data-dir={profile}",
-                     "--virtual-time-budget=15000"
+                     $"--user-data-dir={profile}"
                  })
             startInfo.ArgumentList.Add(argument);
-        startInfo.ArgumentList.Add(screenshotPath is null ? "--dump-dom" : $"--screenshot={screenshotPath}");
-        startInfo.ArgumentList.Add(new Uri(fixturePath).AbsoluteUri
-            + (pixelState is null ? string.Empty : $"?pixel-state={pixelState}"));
+        return startInfo;
+    }
 
-        using var process = new Process { StartInfo = startInfo };
-        token.ThrowIfCancellationRequested();
-        if (!process.Start())
-            throw new InvalidOperationException($"Unable to start headless Chromium: {executable}");
-        var standardOutput = process.StandardOutput.ReadToEndAsync();
-        var standardError = process.StandardError.ReadToEndAsync();
-        try
+    private static async Task<HeadlessFixtureResult> ServeHeadlessFixtureAsync(TcpListener listener, byte[] fixture,
+        string resultPath, CancellationToken token)
+    {
+        while (true)
         {
-            await process.WaitForExitAsync(token);
-            return new HeadlessProcessResult(process.ExitCode, await standardOutput.WaitAsync(token),
-                await standardError.WaitAsync(token));
-        }
-        finally
-        {
-            if (!process.HasExited)
+            using var client = await listener.AcceptTcpClientAsync(token);
+            using var stream = client.GetStream();
+            var request = await ReadHeadlessRequestAsync(stream, token);
+            if (request is null)
+                continue;
+            if (request.Method == "GET" && request.Target == FixtureRoute)
             {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch (InvalidOperationException) when (process.HasExited)
-                {
-                }
+                await WriteHeadlessResponseAsync(stream, 200, "OK", "text/html; charset=utf-8", fixture, token);
+                continue;
+            }
 
-                if (!process.HasExited)
-                    await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+            if (request.Method == "POST" && request.Target == resultPath)
+            {
+                using var report = JsonDocument.Parse(request.Body);
+                var root = report.RootElement;
+                var result = new HeadlessFixtureResult(root.GetProperty("state").GetString(),
+                    root.GetProperty("value").GetRawText());
+                await WriteHeadlessResponseAsync(stream, 200, "OK", "text/plain", [], token);
+                return result;
+            }
+
+            await WriteHeadlessResponseAsync(stream, 404, "Not Found", "text/plain",
+                Encoding.UTF8.GetBytes("Not found."), token);
+        }
+    }
+
+    private static async Task<HeadlessHttpRequest?> ReadHeadlessRequestAsync(NetworkStream stream,
+        CancellationToken token)
+    {
+        var header = new List<byte>();
+        var next = new byte[1];
+        var headerComplete = false;
+        while (header.Count < 64 * 1024)
+        {
+            if (await stream.ReadAsync(next, token) == 0)
+            {
+                if (header.Count == 0)
+                    return null;
+                throw new EndOfStreamException("The fixture request headers were incomplete.");
+            }
+            header.Add(next[0]);
+            var count = header.Count;
+            if (count >= 4 && header[count - 4] == '\r' && header[count - 3] == '\n'
+                && header[count - 2] == '\r' && header[count - 1] == '\n')
+            {
+                headerComplete = true;
+                break;
             }
         }
+
+        if (!headerComplete)
+            throw new InvalidDataException("The fixture request headers exceeded 64 KiB.");
+
+        var lines = Encoding.ASCII.GetString(header.ToArray()).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        var requestLine = lines.FirstOrDefault()?.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            ?? throw new InvalidDataException("The fixture request did not contain a request line.");
+        if (requestLine.Length < 2)
+            throw new InvalidDataException("The fixture request line was incomplete.");
+        var contentLength = 0;
+        foreach (var line in lines.Skip(1))
+        {
+            if (!line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                continue;
+            contentLength = int.Parse(line["Content-Length:".Length..].Trim(), CultureInfo.InvariantCulture);
+        }
+
+        if (contentLength is < 0 or > 16 * 1024 * 1024)
+            throw new InvalidDataException($"The fixture request body length was invalid: {contentLength}.");
+        var body = new byte[contentLength];
+        await stream.ReadExactlyAsync(body, token);
+        return new HeadlessHttpRequest(requestLine[0], requestLine[1], body);
+    }
+
+    private static async Task WriteHeadlessResponseAsync(NetworkStream stream, int statusCode, string reason,
+        string contentType, byte[] body, CancellationToken token)
+    {
+        var header = Encoding.ASCII.GetBytes($"HTTP/1.1 {statusCode} {reason}\r\nContent-Type: {contentType}\r\n" +
+            $"Content-Length: {body.Length}\r\nConnection: close\r\n\r\n");
+        await stream.WriteAsync(header, token);
+        await stream.WriteAsync(body, token);
+        await stream.FlushAsync(token);
+    }
+
+    private static async Task StopHeadlessProcessAsync(Process process)
+    {
+        if (process.HasExited)
+            return;
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException) when (process.HasExited)
+        {
+        }
+
+        if (!process.HasExited)
+            await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     private static async Task<BitmapSource> CaptureHeadlessScreenshotAsync(string executable, string profile,
         string fixturePath, string pixelState, CancellationToken token)
     {
         var screenshotPath = Path.Combine(profile, $"wallpaper-{pixelState}.png");
-        var process = await RunHeadlessChromiumAsync(executable, profile, fixturePath, token, pixelState,
-            screenshotPath);
+        var process = await RunHeadlessScreenshotAsync(executable, profile, fixturePath, pixelState,
+            screenshotPath, token);
         Assert.True(process.ExitCode == 0,
             $"Headless Chromium screenshot failed.\n{process.StandardError}\n{process.StandardOutput}");
         Assert.True(File.Exists(screenshotPath), $"Headless Chromium did not write {screenshotPath}.");
@@ -495,20 +698,16 @@ public sealed partial class WallpaperRenderingTests
             $"title bar {titleBar} (expected {expectedTitleBar}).");
     }
 
-    private static JsonDocument ReadHeadlessResult(string output)
+    private static JsonDocument ReadHeadlessResult(HeadlessProcessResult process)
     {
-        var match = Regex.Match(output,
-            $"""<script\b[^>]*\bid="{ResultElementId}"[^>]*>(.*?)</script>""", RegexOptions.Singleline);
-        Assert.True(match.Success, "Headless Chromium did not emit the wallpaper result payload.");
-        return JsonDocument.Parse(match.Groups[1].Value);
+        Assert.True(process.ResultPayload is not null, "Headless Chromium did not emit the wallpaper result payload.");
+        return JsonDocument.Parse(process.ResultPayload!);
     }
 
-    private static string ReadFailure(string output)
-    {
-        var match = Regex.Match(output,
-            $"""<script\b[^>]*\bid="{ResultElementId}"[^>]*>(.*?)</script>""", RegexOptions.Singleline);
-        return match.Success ? match.Groups[1].Value : "No result payload was emitted.";
-    }
+    private static string ReadFailure(HeadlessProcessResult process) =>
+        process.ResultPayload is null
+            ? "No result payload was emitted."
+            : $"Fixture state: {process.FixtureState}\n{process.ResultPayload}";
 
     private static string[] ReadStrings(JsonElement element) =>
         element.EnumerateArray().Select(item => item.GetString() ?? string.Empty).ToArray();
@@ -529,5 +728,10 @@ public sealed partial class WallpaperRenderingTests
         }
     }
 
-    private sealed record HeadlessProcessResult(int ExitCode, string StandardOutput, string StandardError);
+    private sealed record HeadlessFixtureResult(string? State, string Payload);
+
+    private sealed record HeadlessHttpRequest(string Method, string Target, byte[] Body);
+
+    private sealed record HeadlessProcessResult(int? ExitCode, string StandardOutput, string StandardError,
+        string? FixtureState = null, string? ResultPayload = null);
 }

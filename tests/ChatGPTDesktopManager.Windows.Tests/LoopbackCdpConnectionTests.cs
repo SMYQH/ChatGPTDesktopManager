@@ -233,6 +233,63 @@ public sealed class LoopbackCdpConnectionTests
     }
 
     [Fact]
+    public async Task RechecksAWallpaperSurfaceMissingDuringRouteTransitionWithoutRewritingStyles()
+    {
+        await using var renderer = new Renderer { MissingSurfaceQueries = 1 };
+        using var connection = await renderer.ConnectAsync(Token);
+
+        Assert.True(await connection.SetStyleAsync(static writer => writer.WriteStringValue("wallpaper"), wallpaperBytes: 0, Token));
+        Assert.True(await connection.SetTintAsync(static writer => writer.WriteStringValue("tint"), Token));
+        var styleWrites = renderer.Requests.Count(request =>
+            request.GetProperty("method").GetString() == "CSS.setStyleSheetText");
+        Assert.Equal(2, styleWrites);
+
+        Assert.Equal(WallpaperRenderStatus.Verified, await connection.VerifyWallpaperAsync(30, Token));
+
+        Assert.Equal(2, renderer.Requests.Count(request => request.GetProperty("method").GetString() == "Runtime.evaluate"));
+        Assert.Equal(styleWrites, renderer.Requests.Count(request =>
+            request.GetProperty("method").GetString() == "CSS.setStyleSheetText"));
+        Assert.Equal(2, renderer.Requests.Count(request =>
+            request.GetProperty("method").GetString() == "CSS.createStyleSheet"));
+    }
+
+    [Theory]
+    [InlineData("verified", true)]
+    [InlineData("background-covered", false)]
+    public async Task VerifyingTheAppliedWallpaperProbesItsTransparencyWithoutWritingStylesheets(string status,
+        bool expected)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            await using var renderer = new Renderer { WallpaperStatus = status };
+            using var connection = await renderer.ConnectAsync(Token);
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"));
+            Assert.True(session.AttachConnection(connection));
+
+            Assert.Equal(expected, await session.VerifyAppliedWallpaperAsync(60, Token));
+
+            var probes = renderer.Requests
+                .Where(request => request.GetProperty("method").GetString() == "Runtime.evaluate")
+                .ToArray();
+            Assert.NotEmpty(probes);
+            Assert.All(probes, request =>
+            {
+                var parameters = request.GetProperty("params");
+                Assert.Equal(WallpaperStyle.VerifyExpression(60), parameters.GetProperty("expression").GetString());
+                Assert.True(parameters.GetProperty("awaitPromise").GetBoolean());
+            });
+            Assert.DoesNotContain(renderer.Requests, request =>
+                request.GetProperty("method").GetString() is "CSS.createStyleSheet" or "CSS.setStyleSheetText");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task MissingWallpaperSurfaceLeavesTheStylesheetAlone()
     {
         await using var renderer = new Renderer { SurfaceAppearsOnQuery = int.MaxValue };
@@ -428,6 +485,7 @@ public sealed class LoopbackCdpConnectionTests
         public int SurfaceAppearsOnQuery { get; init; } = 1;
         public string WallpaperStatus { get; init; } = "verified";
         public int CoveredWallpaperQueries { get; init; }
+        public int MissingSurfaceQueries { get; init; }
         public TaskCompletionSource SuppressedStyle { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Action? OnFirstEmptyStyleWrite { get; init; }
 
@@ -547,7 +605,11 @@ public sealed class LoopbackCdpConnectionTests
                         "Page.createIsolatedWorld" => """{"executionContextId":7}""",
                         "Runtime.evaluate" when request.GetProperty("params").GetProperty("awaitPromise").GetBoolean() =>
                             JsonSerializer.Serialize(new { result = new
-                                { value = ++wallpaperQueries <= CoveredWallpaperQueries ? "background-covered" : WallpaperStatus } }),
+                                {
+                                    value = ++wallpaperQueries <= MissingSurfaceQueries ? "surface-missing"
+                                        : wallpaperQueries <= MissingSurfaceQueries + CoveredWallpaperQueries ? "background-covered"
+                                        : WallpaperStatus
+                                } }),
                         "Runtime.evaluate" => JsonSerializer.Serialize(new { result = new { value = ++surfaceQueries >= SurfaceAppearsOnQuery } }),
                         "CSS.createStyleSheet" => JsonSerializer.Serialize(new { styleSheetId = CreateStyleSheet(request, ref styleSheets) }),
                         _ => "{}"

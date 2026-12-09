@@ -308,8 +308,9 @@ internal sealed class LoopbackCdpConnection : IDisposable
             var value = await EvaluateWallpaperAsync(expression, true, cancellationToken)
                 .ConfigureAwait(false);
             var status = MapRenderStatus(value);
-            // A startup or route transition can still paint its old background after the stylesheet is acknowledged.
-            if (status != WallpaperRenderStatus.BackgroundCovered || settling.Elapsed >= TimeSpan.FromMilliseconds(750))
+            // A startup or route transition can briefly cover the wallpaper or remove the active main surface.
+            if (status is not (WallpaperRenderStatus.BackgroundCovered or WallpaperRenderStatus.SurfaceMissing)
+                || settling.Elapsed >= TimeSpan.FromMilliseconds(750))
                 return status;
             await Task.Delay(100, cancellationToken).ConfigureAwait(false);
         }

@@ -226,12 +226,12 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         WallpaperTransparency.EnsureValid(transparency);
         var elapsed = Stopwatch.StartNew();
         var wallpaperBytes = theme?.Manifest.Wallpaper is null ? 0 : theme.WallpaperBytes.Length;
-        if (wallpaperBytes > 0 && _processId is { } wallpaperProcess)
-            await Task.Run(() => ChatGptWindow.RestoreForeground(wallpaperProcess), cancellationToken)
-                .ConfigureAwait(false);
         if (wallpaperBytes > 0)
+        {
+            await RestoreWallpaperWindowAsync(cancellationToken).ConfigureAwait(false);
             await _diagnostics.RecordAsync("appearance", "stylesheet-wallpaper",
                 new(DiagnosticUnit.Bytes, wallpaperBytes)).ConfigureAwait(false);
+        }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(GetThemeTimeout(wallpaperBytes));
         var stylesheetWritten = false;
@@ -252,18 +252,8 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             if (wallpaperBytes == 0)
                 return ThemeChangeResult.Completed;
 
-            var verification = await connection.VerifyWallpaperAsync(transparency, timeout.Token).ConfigureAwait(false);
-            var activity = verification switch
-            {
-                WallpaperRenderStatus.Verified => "wallpaper-verified",
-                WallpaperRenderStatus.SurfaceMissing => "wallpaper-surface-lost",
-                WallpaperRenderStatus.BackgroundMissing => "wallpaper-background-missing",
-                WallpaperRenderStatus.BackgroundCovered => "wallpaper-background-covered",
-                WallpaperRenderStatus.ImageUnavailable => "wallpaper-image-unavailable",
-                _ => throw new InvalidOperationException("Unknown wallpaper verification result.")
-            };
-            await _diagnostics.RecordElapsedAsync("appearance", activity, elapsed).ConfigureAwait(false);
-            return verification == WallpaperRenderStatus.Verified ? ThemeChangeResult.Completed : ThemeChangeResult.WallpaperNotRendered;
+            return await VerifyWallpaperPaintAsync(connection, transparency, elapsed, timeout.Token).ConfigureAwait(false)
+                ? ThemeChangeResult.Completed : ThemeChangeResult.WallpaperNotRendered;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -278,6 +268,52 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 elapsed).ConfigureAwait(false);
             return ThemeChangeResult.Failed;
         }
+    }
+
+    public async Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken cancellationToken)
+    {
+        if (_connection is not { } connection)
+            return false;
+
+        WallpaperTransparency.EnsureValid(transparency);
+        var elapsed = Stopwatch.StartNew();
+        await RestoreWallpaperWindowAsync(cancellationToken).ConfigureAwait(false);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            return await VerifyWallpaperPaintAsync(connection, transparency, elapsed, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            await _diagnostics.RecordElapsedAsync("appearance", "wallpaper-probe-timeout", elapsed).ConfigureAwait(false);
+            return false;
+        }
+        catch (Exception error) when (IsRendererError(error))
+        {
+            await _diagnostics.RecordElapsedAsync("appearance", "wallpaper-probe-failed", elapsed).ConfigureAwait(false);
+            return false;
+        }
+    }
+
+    private Task RestoreWallpaperWindowAsync(CancellationToken cancellationToken) => _processId is { } processId
+        ? Task.Run(() => ChatGptWindow.RestoreForeground(processId), cancellationToken) : Task.CompletedTask;
+
+    private async Task<bool> VerifyWallpaperPaintAsync(LoopbackCdpConnection connection, int transparency,
+        Stopwatch elapsed, CancellationToken cancellationToken)
+    {
+        var verification = await connection.VerifyWallpaperAsync(transparency, cancellationToken).ConfigureAwait(false);
+        var activity = verification switch
+        {
+            WallpaperRenderStatus.Verified => "wallpaper-verified",
+            WallpaperRenderStatus.SurfaceMissing => "wallpaper-surface-lost",
+            WallpaperRenderStatus.BackgroundMissing => "wallpaper-background-missing",
+            WallpaperRenderStatus.BackgroundCovered => "wallpaper-background-covered",
+            WallpaperRenderStatus.ImageUnavailable => "wallpaper-image-unavailable",
+            _ => throw new InvalidOperationException("Unknown wallpaper verification result.")
+        };
+        await _diagnostics.RecordElapsedAsync("appearance", activity, elapsed).ConfigureAwait(false);
+        return verification == WallpaperRenderStatus.Verified;
     }
 
     public async Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken cancellationToken)

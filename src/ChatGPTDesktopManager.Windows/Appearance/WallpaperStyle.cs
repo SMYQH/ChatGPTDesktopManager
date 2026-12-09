@@ -97,21 +97,23 @@ internal static class WallpaperStyle
 
     internal const string VerifyFunction = $$"""
         (async (expectedSurfacePercent) => {
-            if (!({{SurfaceReadyExpression}})) return "surface-missing";
+            const surfaceReady = () => {{SurfaceReadyExpression}};
+            if (!surfaceReady()) return "surface-missing";
             {{TintProbe}}
             const art = getComputedStyle(document.documentElement).backgroundImage;
             if (!(art.startsWith('url("data:image/png;base64,') || art.startsWith('url("data:image/jpeg;base64,'))
                 || !art.endsWith('")'))
                 return "background-missing";
-            {{StructuralProbe}}
             const image = new Image();
             image.src = art.slice(5, -2);
             try {
                 await image.decode();
-                return "verified";
             } catch {
                 return "image-unavailable";
             }
+            if (!surfaceReady()) return "surface-missing";
+            {{StructuralProbe}}
+            return "verified";
         })
         """;
 

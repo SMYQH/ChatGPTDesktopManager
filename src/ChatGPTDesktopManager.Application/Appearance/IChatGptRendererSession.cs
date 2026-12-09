@@ -19,8 +19,12 @@ public interface IChatGptRendererSession
     Task<RendererConnectionResult> StartAsync(CancellationToken cancellationToken, bool useWallpaperProfile = false);
     Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, int transparency, CancellationToken cancellationToken);
 
+    /// <summary>Checks the existing wallpaper and tint without writing either stylesheet.</summary>
+    Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken cancellationToken);
+
     /// <summary>Rewrites only the transparency layer of the wallpaper that is already applied.</summary>
     Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken cancellationToken);
 
+    /// <summary>Honors cancellation before changing the renderer or recovery state.</summary>
     Task<RendererRestoreResult> RestoreAsync(CancellationToken cancellationToken);
 }
