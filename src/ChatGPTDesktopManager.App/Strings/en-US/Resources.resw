@@ -142,6 +142,7 @@
   <data name="ThemeTransparencyDefault" xml:space="preserve"><value>Transparency: {0}% · default</value></data>
   <data name="ThemeTransparencyReset.Content" xml:space="preserve"><value>Reset to default</value></data>
   <data name="ThemeTransparencySaveFailed" xml:space="preserve"><value>The transparency setting could not be saved.</value></data>
+  <data name="ThemeTransparencySavedNotApplied" xml:space="preserve"><value>Wallpaper transparency saved. ChatGPT could not confirm the change. Select this wallpaper and choose Apply selected theme to retry.</value></data>
   <data name="ThemeRestored" xml:space="preserve"><value>Official appearance restored. The managed debug session is closed. ChatGPT was not restarted; open it when ready.</value></data>
   <data name="ThemeRestoredConnected" xml:space="preserve"><value>Official appearance restored. ChatGPT is still connected, so you can apply a theme again.</value></data>
   <data name="ThemeRestoreRetry" xml:space="preserve"><value>Official appearance could not be restored. ChatGPT is still connected. Select Restore official appearance again to retry while ChatGPT stays open.</value></data>

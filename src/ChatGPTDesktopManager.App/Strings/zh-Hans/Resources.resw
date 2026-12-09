@@ -142,6 +142,7 @@
   <data name="ThemeTransparencyDefault" xml:space="preserve"><value>透明度：{0}% · 默认</value></data>
   <data name="ThemeTransparencyReset.Content" xml:space="preserve"><value>恢复默认</value></data>
   <data name="ThemeTransparencySaveFailed" xml:space="preserve"><value>无法保存透明度设置。</value></data>
+  <data name="ThemeTransparencySavedNotApplied" xml:space="preserve"><value>壁纸透明度已保存。ChatGPT 未能确认更改。请选择此壁纸并点击“应用所选主题”重试。</value></data>
   <data name="ThemeRestored" xml:space="preserve"><value>已恢复官方外观，调试会话已关闭。ChatGPT 不会自动重启，请自行打开。</value></data>
   <data name="ThemeRestoredConnected" xml:space="preserve"><value>已恢复官方外观。ChatGPT 仍处于连接状态，可以再次应用主题。</value></data>
   <data name="ThemeRestoreRetry" xml:space="preserve"><value>未能恢复官方外观。ChatGPT 仍处于连接状态。请保持 ChatGPT 运行，再次选择“恢复官方外观”重试。</value></data>

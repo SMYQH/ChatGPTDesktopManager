@@ -324,7 +324,31 @@ public sealed class ThemeApplicationServiceTests
         Assert.Equal(ThemeChangeResult.Failed, await service.SetTransparencyAsync(45, token));
         Assert.Equal(writes, renderer.Writes);
         Assert.Equal(3, renderer.TintWrites);
+        Assert.Empty(renderer.WallpaperVerifications);
         Assert.Equal(60, renderer.Transparency);
+        Assert.Equal(ThemeApplicationState.Applied, service.State);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task ReapplyingWithNewTransparencyReusesTheWallpaperOnlyIfItStillPaints(
+        bool wallpaperVerified, int expectedWallpaperWrites)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new Renderer { VerifyWallpaperResult = wallpaperVerified };
+        var service = new ThemeApplicationService(renderer);
+        await service.StartAsync(true, token);
+        var theme = new ValidatedTheme(new(1, "one", "One", "", "assets/one.png"), new byte[] { 1, 2, 3 });
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(theme, 30, token));
+
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(theme, 60, token));
+
+        Assert.Equal(60, Assert.Single(renderer.WallpaperVerifications));
+        Assert.Equal(expectedWallpaperWrites, renderer.Writes);
+        Assert.Equal(1, renderer.TintWrites);
+        Assert.Equal(60, renderer.Transparency);
+        Assert.Equal(1, renderer.Starts);
         Assert.Equal(ThemeApplicationState.Applied, service.State);
     }
 

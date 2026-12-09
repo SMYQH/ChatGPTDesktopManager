@@ -13,15 +13,40 @@ internal static class ChatGptWindow
 {
     private const int Restore = 9;
     private const int Show = 5;
+    private static readonly TimeSpan ForegroundWait = TimeSpan.FromSeconds(1);
+
+    internal static Task<bool> RestoreForegroundAsync(int processId, CancellationToken cancellationToken) =>
+        TryRestoreAsync(token => RestoreForeground(processId, token), ForegroundWait, cancellationToken);
+
+    internal static async Task<bool> TryRestoreAsync(Func<CancellationToken, bool> restoreWindow, TimeSpan wait,
+        CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(wait);
+        var token = deadline.Token;
+        try
+        {
+            // Cancellation bounds the wait even if a native call has already started.
+            var restored = await Task.Run(() => restoreWindow(token), token).WaitAsync(token).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return restored;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return false;
+        }
+    }
 
     /// <summary>
     /// Restores and focuses the window that belongs to the launched process. The call is best effort:
     /// the renderer probe decides whether the wallpaper applies.
     /// </summary>
-    internal static bool RestoreForeground(int processId)
+    internal static bool RestoreForeground(int processId, CancellationToken cancellationToken)
     {
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using var process = Process.GetProcessById(processId);
             var window = process.MainWindowHandle;
             if (window == IntPtr.Zero)
@@ -30,10 +55,15 @@ internal static class ChatGptWindow
                 window = FindHiddenWindow(processId);
                 if (window == IntPtr.Zero)
                     return false;
+                cancellationToken.ThrowIfCancellationRequested();
                 ShowWindowAsync(window, Show);
             }
             else if (IsIconic(window))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 ShowWindowAsync(window, Restore);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
             return SetForegroundWindow(window);
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception)

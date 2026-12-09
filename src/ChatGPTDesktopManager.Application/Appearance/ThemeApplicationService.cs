@@ -251,8 +251,8 @@ public sealed class ThemeApplicationService
     }
 
     /// <summary>
-    /// Writes only the transparency layer. Returns null when an ordinary verification failure requires
-    /// the whole stylesheet to be written again. Cancellation rolls back only the tint and propagates.
+    /// Writes only the transparency layer, then verifies wallpaper paint for an explicit Apply.
+    /// Returns null when verification requires a full apply. Cancellation rolls back only the tint and propagates.
     /// </summary>
     private async Task<ThemeChangeResult?> TryTransparencyAsync(int transparency, CancellationToken cancellationToken)
     {
@@ -263,12 +263,15 @@ public sealed class ThemeApplicationService
         {
             var result = await _renderer.SetTransparencyAsync(transparency, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            var verified = result == ThemeChangeResult.Completed && _renderer.PortStatus == CdpPortStatus.Open
+                && await _renderer.VerifyAppliedWallpaperAsync(transparency, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (_renderer.PortStatus != CdpPortStatus.Open)
             {
                 MarkConnectionLost();
                 return result == ThemeChangeResult.Completed ? ThemeChangeResult.Failed : result;
             }
-            if (result == ThemeChangeResult.Completed)
+            if (verified)
             {
                 _appliedTransparency = transparency;
                 State = previousState;

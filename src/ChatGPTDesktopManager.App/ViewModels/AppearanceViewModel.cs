@@ -356,6 +356,9 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             var result = await active.SetTransparencyAsync(value, token);
             if (result == ThemeChangeResult.Completed && _appliedThemeId == themeId)
                 _appliedTransparency = value;
+            if (result != ThemeChangeResult.Completed && active.PortStatus == CdpPortStatus.Open
+                && transparencyStore is not null && saved)
+                return ("ThemeTransparencySavedNotApplied", "failed");
             return ApplyStatus(result);
         }, canCancel: false);
     }

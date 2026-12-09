@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -16,6 +17,9 @@ public sealed partial class WallpaperRenderingTests
     private const string HeadlessBrowserSetting = "DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM";
     private const string FixtureRoute = "/wallpaper-rendering.html";
     private const int AdjustedTransparency = 60;
+    private const int LargeWallpaperWidth = 1280;
+    private const int LargeWallpaperHeight = 720;
+    private const int LargeWallpaperBase64Characters = 3_000_000;
 
     public static bool HeadlessChromiumRequested =>
         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HeadlessBrowserSetting));
@@ -31,7 +35,8 @@ public sealed partial class WallpaperRenderingTests
             ?? throw new InvalidOperationException($"{HeadlessBrowserSetting} is not set."));
         Assert.True(File.Exists(executable), $"Chromium executable does not exist: {executable}");
 
-        var styles = await ImportWallpaperStylesAsync(token);
+        // The real wallpapers exceed three million base64 characters, so this fixture must too.
+        var styles = await ImportLargeWallpaperStylesAsync(token);
         var adjustedTint = RenderTint(AdjustedTransparency);
         var transparentTint = RenderTint(WallpaperTransparency.Maximum);
         var opaqueTint = RenderTint(WallpaperTransparency.Minimum);
@@ -154,6 +159,11 @@ public sealed partial class WallpaperRenderingTests
             AssertWallpaperPixels(applied, Color.FromRgb(255, 102, 102), Color.FromRgb(102, 102, 255),
                 "applied");
 
+            var appliedDark = await CaptureHeadlessScreenshotAsync(executable, profile.FullName, fixturePath,
+                "applied-dark", token);
+            AssertWallpaperPixels(appliedDark, Color.FromRgb(153, 0, 0), Color.FromRgb(0, 0, 153),
+                "applied-dark");
+
             var restored = await CaptureHeadlessScreenshotAsync(executable, profile.FullName, fixturePath,
                 "restored", token);
             AssertWallpaperPixels(restored, Colors.White, Colors.White, "restored");
@@ -236,7 +246,7 @@ public sealed partial class WallpaperRenderingTests
                     const settle = () => new Promise(resolve =>
                         requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
-                    if (pixelState === "applied" || pixelState === "restored") {
+                    if (pixelState === "applied" || pixelState === "applied-dark" || pixelState === "restored") {
                         // Put each surface in its own row so another layer cannot mask its paint.
                         const layoutStyle = document.createElement("style");
                         layoutStyle.textContent = `
@@ -256,7 +266,8 @@ public sealed partial class WallpaperRenderingTests
                         const tintStyle = document.createElement("style");
                         document.head.append(layoutStyle, wallpaperStyle, tintStyle);
                         document.querySelector('[data-app-shell-focus-area]').hidden = false;
-                        document.body.style.setProperty("--color-token-main-surface-primary", "white");
+                        document.body.style.setProperty("--color-token-main-surface-primary",
+                            pixelState === "applied-dark" ? "black" : "white");
                         wallpaperStyle.textContent = __WALLPAPER__;
                         tintStyle.textContent = __ADJUSTED_TINT__;
 
@@ -464,6 +475,32 @@ public sealed partial class WallpaperRenderingTests
 
     private static string SurfacePercentLiteral(int transparency) =>
         WallpaperTransparency.SurfacePercent(transparency).ToString(CultureInfo.InvariantCulture);
+
+    private static async Task<(string Wallpaper, string Tint)> ImportLargeWallpaperStylesAsync(
+        CancellationToken token)
+    {
+        // Seeded noise resists compression, so the PNG keeps the data URL above three million characters.
+        var pixels = new byte[LargeWallpaperWidth * LargeWallpaperHeight * 4];
+        new Random(20240229).NextBytes(pixels);
+        for (var alpha = 3; alpha < pixels.Length; alpha += 4)
+            pixels[alpha] = byte.MaxValue;
+
+        var image = BitmapSource.Create(LargeWallpaperWidth, LargeWallpaperHeight, 96, 96, PixelFormats.Bgra32,
+            null, pixels, LargeWallpaperWidth * 4);
+        image.Freeze();
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var png = new MemoryStream();
+        encoder.Save(png);
+        png.Position = 0;
+
+        var theme = await new SafeThemeArchiveImporter().ImportWallpaperAsync(png, "Large test wallpaper", token);
+        var base64Length = Base64.GetMaxEncodedToUtf8Length(theme.WallpaperBytes.Length);
+        Assert.True(base64Length > LargeWallpaperBase64Characters,
+            $"The large wallpaper encoded to {base64Length} base64 characters.");
+        return (Render(writer => WallpaperStyle.WriteCss(theme, writer, token)),
+            RenderTint(WallpaperTransparency.Default));
+    }
 
     private static async Task<HeadlessProcessResult> RunHeadlessScreenshotAsync(string executable, string profile,
         string fixturePath, string pixelState, string screenshotPath, CancellationToken token)

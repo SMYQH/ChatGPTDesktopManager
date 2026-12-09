@@ -421,6 +421,37 @@ public sealed class AppearanceViewModelTests
     }
 
     [Fact]
+    public async Task SavedTransparencyCanBeReappliedWhenTheLiveTintIsUnconfirmed()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var transparency = new MemoryTransparencyStore();
+        var log = new RecordingDiagnosticLog();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), log, transparency);
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+        await viewModel.StartSessionAsync(consent: true);
+        renderer.RejectNextTint = true;
+        viewModel.ChooseTransparency(60);
+
+        await viewModel.CommitPendingTransparencyAsync();
+
+        Assert.Equal("ThemeTransparencySavedNotApplied", viewModel.SessionStatusKey);
+        Assert.Equal(60, viewModel.Transparency);
+        Assert.Equal(60, await transparency.ReadAsync(viewModel.Selected!.Id, token));
+        Assert.Equal(WallpaperTransparency.Default, renderer.Transparency);
+        Assert.Equal(CdpPortStatus.Open, viewModel.PortStatus);
+        Assert.Contains(log.Entries, entry => entry.Feature == "appearance" && entry.EventName == "transparency-failed");
+
+        await viewModel.ApplyAsync();
+
+        Assert.Equal("ThemeApplied", viewModel.SessionStatusKey);
+        Assert.Equal(60, renderer.Transparency);
+        Assert.Equal(1, renderer.StartCalls);
+    }
+
+    [Fact]
     public async Task FailedLiveRestoreCanBeRetriedInTheSameSession()
     {
         var token = TestContext.Current.CancellationToken;
@@ -714,6 +745,7 @@ public sealed class AppearanceViewModelTests
         public ValidatedTheme? Theme { get; private set; }
         public int Transparency { get; private set; }
         public int TintWrites { get; private set; }
+        public bool RejectNextTint { get; set; }
         public int StartCalls { get; private set; }
         public int RestoreCalls { get; private set; }
         public Func<CancellationToken, Task>? BeforeCompletingTint { get; init; }
@@ -741,6 +773,11 @@ public sealed class AppearanceViewModelTests
         {
             TintWrites++;
             Transparency = transparency;
+            if (RejectNextTint)
+            {
+                RejectNextTint = false;
+                return ThemeChangeResult.WallpaperNotRendered;
+            }
             if (BeforeCompletingTint is { } complete)
                 await complete(token);
             return ThemeChangeResult.Completed;

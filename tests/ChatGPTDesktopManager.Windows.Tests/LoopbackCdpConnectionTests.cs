@@ -6,6 +6,7 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Core.Appearance;
 using ChatGPTDesktopManager.Windows.Appearance;
 using ChatGPTDesktopManager.Windows.Packages;
@@ -46,16 +47,19 @@ public sealed class LoopbackCdpConnectionTests
         using var image = new InMemoryRandomAccessStream();
         var codec = jpeg ? BitmapEncoder.JpegEncoderId : BitmapEncoder.PngEncoderId;
         var encoder = await BitmapEncoder.CreateAsync(codec, image).AsTask(Token);
-        var pixels = new byte[128 * 96 * 4];
+        var width = jpeg ? 128u : 1024u;
+        var height = jpeg ? 96u : 1024u;
+        var pixels = new byte[width * height * 4];
         new Random(42).NextBytes(pixels);
-        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, 128, 96, 96, 96, pixels);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, width, height, 96, 96, pixels);
         await encoder.FlushAsync().AsTask(Token);
         image.Seek(0);
         using var source = image.AsStreamForRead();
         var theme = await new SafeThemeArchiveImporter().ImportWallpaperAsync(source, "Wallpaper", Token);
         var base64 = Convert.ToBase64String(theme.WallpaperBytes.Span);
         var mime = jpeg ? "image/jpeg" : "image/png";
-        Assert.True(theme.WallpaperBytes.Length > 3 * 1024);
+        var minimumBase64Length = jpeg ? 4 * 1024 : 3_000_000;
+        Assert.True(base64.Length > minimumBase64Length, $"Unexpected {mime} base64 length: {base64.Length}.");
         Assert.Contains('+', base64);
 
         Assert.True(await connection.SetStyleAsync(writer => WallpaperStyle.WriteCss(theme, writer, Token),
@@ -287,6 +291,59 @@ public sealed class LoopbackCdpConnectionTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData("set-transparency")]
+    [InlineData("verify-wallpaper")]
+    public async Task LiveWallpaperOperationsKeepListenerOwnershipChecksOffTheCallerContext(string operation)
+    {
+        await using var renderer = new Renderer();
+        var callerContext = new SynchronizationContext();
+        var ownerChecks = 0;
+        var callerContextOwnerChecks = 0;
+        using var connection = await renderer.ConnectAsync(Token, () =>
+        {
+            // Renderer runs this callback immediately after the native listener-owner check on the same thread.
+            Interlocked.Increment(ref ownerChecks);
+            if (ReferenceEquals(SynchronizationContext.Current, callerContext))
+                Interlocked.Increment(ref callerContextOwnerChecks);
+            return true;
+        });
+        var stateDirectory = Path.Combine(Path.GetTempPath(), "ChatGPTDesktopManager.Tests", Guid.NewGuid().ToString("N"));
+        using var session = new WindowsChatGptRendererSession(stateDirectory,
+            Path.Combine(stateDirectory, "unused-dream-skin-state.json"));
+        Assert.True(session.AttachConnection(connection));
+        Interlocked.Exchange(ref ownerChecks, 0);
+        Interlocked.Exchange(ref callerContextOwnerChecks, 0);
+
+        Func<WindowsChatGptRendererSession, Task<bool>> invoke = operation switch
+        {
+            "set-transparency" => static async session =>
+                await session.SetTransparencyAsync(60, Token).ConfigureAwait(false) == ThemeChangeResult.Completed,
+            "verify-wallpaper" => static async session =>
+                await session.VerifyAppliedWallpaperAsync(60, Token).ConfigureAwait(false),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "Unknown live wallpaper operation.")
+        };
+        var previousContext = SynchronizationContext.Current;
+        var invokedOnCallerContext = false;
+        Task<bool> pending;
+        SynchronizationContext.SetSynchronizationContext(callerContext);
+        try
+        {
+            invokedOnCallerContext = ReferenceEquals(SynchronizationContext.Current, callerContext);
+            pending = invoke(session);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+
+        Assert.True(invokedOnCallerContext);
+        Assert.Same(previousContext, SynchronizationContext.Current);
+        Assert.True(await pending);
+        Assert.True(Volatile.Read(ref ownerChecks) > 0, "The operation did not verify listener ownership.");
+        Assert.Equal(0, Volatile.Read(ref callerContextOwnerChecks));
     }
 
     [Fact]

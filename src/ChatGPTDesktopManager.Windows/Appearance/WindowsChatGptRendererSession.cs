@@ -291,7 +291,9 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
-            return await VerifyWallpaperPaintAsync(connection, transparency, elapsed, timeout.Token).ConfigureAwait(false);
+            // A connection request verifies the process and TCP listener synchronously before sending.
+            return await Task.Run(() => VerifyWallpaperPaintAsync(connection, transparency, elapsed, timeout.Token),
+                timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -306,7 +308,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
     }
 
     private Task RestoreWallpaperWindowAsync(CancellationToken cancellationToken) => _processId is { } processId
-        ? Task.Run(() => ChatGptWindow.RestoreForeground(processId), cancellationToken) : Task.CompletedTask;
+        ? ChatGptWindow.RestoreForegroundAsync(processId, cancellationToken) : Task.CompletedTask;
 
     private async Task<bool> VerifyWallpaperPaintAsync(LoopbackCdpConnection connection, int transparency,
         Stopwatch elapsed, CancellationToken cancellationToken)
@@ -336,10 +338,13 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
-            await connection.SetTintAsync(writer => WallpaperStyle.WriteTint(transparency, writer), timeout.Token)
-                .ConfigureAwait(false);
-            await _diagnostics.RecordElapsedAsync("appearance", "transparency-acknowledged", elapsed).ConfigureAwait(false);
-            var verification = await connection.VerifyTintAsync(transparency, timeout.Token).ConfigureAwait(false);
+            var verification = await Task.Run(async () =>
+            {
+                await connection.SetTintAsync(writer => WallpaperStyle.WriteTint(transparency, writer), timeout.Token)
+                    .ConfigureAwait(false);
+                await _diagnostics.RecordElapsedAsync("appearance", "transparency-acknowledged", elapsed).ConfigureAwait(false);
+                return await connection.VerifyTintAsync(transparency, timeout.Token).ConfigureAwait(false);
+            }, timeout.Token).ConfigureAwait(false);
             var activity = verification switch
             {
                 WallpaperRenderStatus.Verified => "transparency-verified",
