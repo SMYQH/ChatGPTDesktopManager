@@ -144,6 +144,7 @@
   <data name="ThemeTransparencySaveFailed" xml:space="preserve"><value>无法保存透明度设置。</value></data>
   <data name="ThemeRestored" xml:space="preserve"><value>已恢复官方外观，调试会话已关闭。ChatGPT 不会自动重启，请自行打开。</value></data>
   <data name="ThemeRestoredConnected" xml:space="preserve"><value>已恢复官方外观。ChatGPT 仍处于连接状态，可以再次应用主题。</value></data>
+  <data name="ThemeRestoreRetry" xml:space="preserve"><value>未能恢复官方外观。ChatGPT 仍处于连接状态。请保持 ChatGPT 运行，再次选择“恢复官方外观”重试。</value></data>
 
   <data name="ThemeRestorePending" xml:space="preserve"><value>调试端口仍开放。请保存工作并完全退出 ChatGPT（包括托盘图标），再选择“恢复官方外观”。管理器不会自动重启 ChatGPT。</value></data>
   <data name="ThemeRestoreRecordBlocked" xml:space="preserve"><value>ChatGPT 已退出。管理器无法清除恢复记录。请检查管理器数据文件夹的访问权限后重试。</value></data>

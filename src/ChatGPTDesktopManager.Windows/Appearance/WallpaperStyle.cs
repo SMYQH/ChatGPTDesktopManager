@@ -45,12 +45,14 @@ internal static class WallpaperStyle
             :is(.app-shell-main-content-top-fade, [class*="MainContentTopFade"], [data-app-shell-main-content-top-fade]):not(:has(*))
         """;
 
-    private const string IsVisible = """
+    private const string ElementVisibilityCheck = "element.checkVisibility({ visibilityProperty: true, opacityProperty: true })";
+
+    private const string IsVisible = $$"""
         element => {
             const rect = element.getBoundingClientRect();
             return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 &&
                 rect.top < window.innerHeight && rect.left < window.innerWidth &&
-                element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+                {{ElementVisibilityCheck}};
         }
         """;
 
@@ -60,15 +62,18 @@ internal static class WallpaperStyle
 
     // Verify the computed body tint, including a fully transparent tint at 100%.
     private const string TintProbe = """
-        const style = getComputedStyle(document.body);
-        const tint = style.getPropertyValue("--desktop-manager-wallpaper-tint").trim();
-        if (!/^\d{1,3}%$/.test(tint) || style.backgroundImage !== "none")
-            return "background-missing";
-        const background = style.backgroundColor;
-        const relativeColor = /^color\(srgb [^/]+?(?: \/ ([\d.]+))?\)$/.exec(background);
-        const alpha = background === "rgba(0, 0, 0, 0)" ? 0 : relativeColor ? Number(relativeColor[1] ?? 1) : NaN;
-        if (tint !== `${expectedSurfacePercent}%` || !(Math.abs(alpha - expectedSurfacePercent / 100) < 0.001))
-            return "background-covered";
+        const verifyTint = () => {
+            const style = getComputedStyle(document.body);
+            const tint = style.getPropertyValue("--desktop-manager-wallpaper-tint").trim();
+            if (!/^\d{1,3}%$/.test(tint) || style.backgroundImage !== "none")
+                return "background-missing";
+            const background = style.backgroundColor;
+            const relativeColor = /^color\(srgb [^/]+?(?: \/ ([\d.]+))?\)$/.exec(background);
+            const alpha = background === "rgba(0, 0, 0, 0)" ? 0 : relativeColor ? Number(relativeColor[1] ?? 1) : NaN;
+            if (tint !== `${expectedSurfacePercent}%` || !(Math.abs(alpha - expectedSurfacePercent / 100) < 0.001))
+                return "background-covered";
+            return "verified";
+        };
         """;
 
     // Verify that the known visible structural layers have cleared after the full stylesheet write.
@@ -100,6 +105,8 @@ internal static class WallpaperStyle
             const surfaceReady = () => {{SurfaceReadyExpression}};
             if (!surfaceReady()) return "surface-missing";
             {{TintProbe}}
+            const initialTint = verifyTint();
+            if (initialTint !== "verified") return initialTint;
             const art = getComputedStyle(document.documentElement).backgroundImage;
             if (!(art.startsWith('url("data:image/png;base64,') || art.startsWith('url("data:image/jpeg;base64,'))
                 || !art.endsWith('")'))
@@ -112,6 +119,10 @@ internal static class WallpaperStyle
                 return "image-unavailable";
             }
             if (!surfaceReady()) return "surface-missing";
+            const currentTint = verifyTint();
+            if (currentTint !== "verified") return currentTint;
+            if (getComputedStyle(document.documentElement).backgroundImage !== art)
+                return "background-missing";
             {{StructuralProbe}}
             return "verified";
         })
@@ -121,7 +132,11 @@ internal static class WallpaperStyle
     // serializing or decoding it again. The full probe verifies the actual wallpaper when it is applied.
     internal const string TintFunction = $$"""
         ((expectedSurfacePercent) => {
+            if (![...document.querySelectorAll('{{MainSurface}}')].some(element => {{ElementVisibilityCheck}}))
+                return "surface-missing";
             {{TintProbe}}
+            const tint = verifyTint();
+            if (tint !== "verified") return tint;
             const art = document.documentElement.computedStyleMap().get("background-image");
             if (!(art instanceof CSSImageValue)) return "background-missing";
             return "verified";

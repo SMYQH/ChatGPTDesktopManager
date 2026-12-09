@@ -357,7 +357,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             if (result == ThemeChangeResult.Completed && _appliedThemeId == themeId)
                 _appliedTransparency = value;
             return ApplyStatus(result);
-        });
+        }, canCancel: false);
     }
 
     private async Task LoadTransparencyAsync(string? themeId)
@@ -493,6 +493,8 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
                 ClearTrackedThemes();
             if (result.RecordCleanupFailed)
                 return ("ThemeRestoreRecordBlocked", "record-blocked");
+            if (!result.AppearanceRestored && result.PortStatus == CdpPortStatus.Open)
+                return ("ThemeRestoreRetry", "failed");
             if (result.AppearanceRestored && result.PortStatus == CdpPortStatus.Open)
                 return ("ThemeRestoredConnected", "pending");
             if (result.PortStatus != CdpPortStatus.Closed)
@@ -502,7 +504,8 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     }
 
     private async Task RunSessionAsync(string operation,
-        Func<ThemeApplicationService, CancellationToken, Task<(string StatusKey, string Outcome)>> action)
+        Func<ThemeApplicationService, CancellationToken, Task<(string StatusKey, string Outcome)>> action,
+        bool canCancel = true)
     {
         if (IsBusy || session is null)
             return;
@@ -517,7 +520,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
                 var result = await action(session, token);
                 outcome = result.Outcome;
                 SessionStatusKey = result.StatusKey;
-            }, sessionOperation: true);
+            }, sessionOperation: true, canCancel: canCancel);
         }
         finally
         {
@@ -528,13 +531,13 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     }
 
     private async Task RunOperationAsync(Func<CancellationToken, Task> action,
-        CancellationToken cancellationToken = default, bool sessionOperation = false)
+        CancellationToken cancellationToken = default, bool sessionOperation = false, bool canCancel = true)
     {
         if (IsBusy)
             return;
 
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _operation = operation;
+        _operation = canCancel ? operation : null;
         IsBusy = true;
         if (sessionOperation)
             SessionStatusKey = "ThemeWorking";

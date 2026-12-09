@@ -121,7 +121,7 @@ public sealed class LocalDiagnosticLogTests
     }
 
     [Fact]
-    public async Task Persists_transparency_events_and_drops_the_obsolete_restart_outcome()
+    public async Task Persists_appearance_events_and_drops_the_obsolete_restart_outcome()
     {
         var token = TestContext.Current.CancellationToken;
         var directory = Directory.CreateTempSubdirectory();
@@ -134,7 +134,8 @@ public sealed class LocalDiagnosticLogTests
                 "transparency-started", "transparency-completed", "transparency-failed", "transparency-cancelled",
                 "transparency-acknowledged", "transparency-verified", "transparency-surface-lost",
                 "transparency-background-missing", "transparency-background-covered", "transparency-image-unavailable",
-                "transparency-timeout", "transparency-rejected", "transparency-save-failed", "transparency-read-failed"
+                "transparency-timeout", "transparency-rejected", "transparency-save-failed", "transparency-read-failed",
+                "restore-failed"
             ];
             foreach (var eventName in events)
                 await log.WriteAsync(new DiagnosticEvent(timestamp, "appearance", eventName), token);

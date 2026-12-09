@@ -298,9 +298,18 @@ internal sealed class LoopbackCdpConnection : IDisposable
         TimeSpan.FromMilliseconds(Math.Min(2 * pollInterval.TotalMilliseconds,
             MaximumSurfacePollInterval.TotalMilliseconds));
 
-    internal async Task<WallpaperRenderStatus> VerifyWallpaperAsync(int transparency, CancellationToken cancellationToken)
+    internal Task<WallpaperRenderStatus> VerifyWallpaperAsync(int transparency, CancellationToken cancellationToken) =>
+        VerifyWallpaperPaintAsync(WallpaperStyle.VerifyExpression(transparency), retryCovered: true, cancellationToken);
+
+    /// <summary>Confirms the current tint without decoding the wallpaper or probing structural layers again.</summary>
+    internal Task<WallpaperRenderStatus> VerifyTintAsync(int transparency, CancellationToken cancellationToken) =>
+        VerifyWallpaperPaintAsync(WallpaperStyle.TintExpression(transparency), retryCovered: false, cancellationToken);
+
+    private async Task<WallpaperRenderStatus> VerifyWallpaperPaintAsync(string expression, bool retryCovered,
+        CancellationToken cancellationToken)
     {
-        var expression = WallpaperStyle.VerifyExpression(transparency);
+        var settleLimit = TimeSpan.FromMilliseconds(750);
+        var retryDelay = TimeSpan.FromMilliseconds(100);
         var settling = Stopwatch.StartNew();
         while (true)
         {
@@ -309,20 +318,13 @@ internal sealed class LoopbackCdpConnection : IDisposable
                 .ConfigureAwait(false);
             var status = MapRenderStatus(value);
             // A startup or route transition can briefly cover the wallpaper or remove the active main surface.
-            if (status is not (WallpaperRenderStatus.BackgroundCovered or WallpaperRenderStatus.SurfaceMissing)
-                || settling.Elapsed >= TimeSpan.FromMilliseconds(750))
+            var retry = status == WallpaperRenderStatus.SurfaceMissing
+                || (retryCovered && status == WallpaperRenderStatus.BackgroundCovered);
+            var remaining = settleLimit - settling.Elapsed;
+            if (!retry || remaining <= TimeSpan.Zero)
                 return status;
-            await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(remaining < retryDelay ? remaining : retryDelay, cancellationToken).ConfigureAwait(false);
         }
-    }
-
-    /// <summary>Confirms the current tint without decoding the wallpaper or probing structural layers again.</summary>
-    internal async Task<WallpaperRenderStatus> VerifyTintAsync(int transparency, CancellationToken cancellationToken)
-    {
-        await VerifyDocumentAsync(cancellationToken).ConfigureAwait(false);
-        var value = await EvaluateWallpaperAsync(WallpaperStyle.TintExpression(transparency), true, cancellationToken)
-            .ConfigureAwait(false);
-        return MapRenderStatus(value);
     }
 
     private static WallpaperRenderStatus MapRenderStatus(JsonElement value) => value.GetString() switch

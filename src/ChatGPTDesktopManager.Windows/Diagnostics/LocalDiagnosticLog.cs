@@ -196,7 +196,7 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 or "pause-completed" or "pause-failed" or "pause-cancelled"
                 or "resume-completed" or "resume-failed" or "resume-cancelled"
                 or "resume-surface-unavailable"
-                or "restore-completed" or "restore-pending" or "restore-record-blocked" or "restore-cancelled"
+                or "restore-completed" or "restore-failed" or "restore-pending" or "restore-record-blocked" or "restore-cancelled"
                 or "start-started" or "apply-started" or "resume-started" or "pause-started" or "restore-started"
                 or "launch-current-profile" or "launch-wallpaper-profile" or "launch-package-fallback"
                 or "launch-process-verified" or "launch-listener-verified" or "connection-lost"

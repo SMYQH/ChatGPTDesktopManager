@@ -239,8 +239,17 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         {
             Action<Utf8JsonWriter>? writeStyle = theme is not null && (wallpaperBytes > 0 || theme.Manifest.Css.Length > 0)
                 ? writer => WallpaperStyle.WriteCss(theme, writer, timeout.Token) : null;
-            stylesheetWritten = await Task.Run(() => connection.SetStyleAsync(writeStyle, wallpaperBytes, timeout.Token),
-                timeout.Token).ConfigureAwait(false);
+            try
+            {
+                stylesheetWritten = await Task.Run(() => connection.SetStyleAsync(writeStyle, wallpaperBytes, timeout.Token),
+                    timeout.Token).ConfigureAwait(false);
+            }
+            catch (InvalidDataException) when (theme is null && connection.IsOpen && !timeout.IsCancellationRequested)
+            {
+                // A rejected clear can leave the other sheet active even though the connection is usable.
+                await connection.SetTintAsync(writeTint: null, timeout.Token).ConfigureAwait(false);
+                throw;
+            }
             await _diagnostics.RecordElapsedAsync("appearance", stylesheetWritten ? "stylesheet-acknowledged" : "stylesheet-surface-missing",
                 elapsed).ConfigureAwait(false);
             if (!stylesheetWritten)
@@ -373,7 +382,8 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 // Cancelling a command after sending it would invalidate the connection with the result unknown.
                 var cleared = _connection is not null
                     && await SetThemeAsync(null, 0, CancellationToken.None).ConfigureAwait(false) == ThemeChangeResult.Completed;
-                return new(cleared, cleared ? PortStatus : CdpPortStatus.ClosureUnconfirmed);
+                var status = PortStatus == CdpPortStatus.Open ? CdpPortStatus.Open : CdpPortStatus.ClosureUnconfirmed;
+                return new(cleared, status);
             }
 
             // Closure is complete once every ChatGPT process has exited. Never relaunch it from here.

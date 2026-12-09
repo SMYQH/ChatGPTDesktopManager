@@ -377,6 +377,87 @@ public sealed class AppearanceViewModelTests
     }
 
     [Fact]
+    public async Task LiveSliderCommitFinishesWithMatchingStoredAndRenderedTransparency()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var tintStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishTint = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var renderer = new ReadyRenderer
+        {
+            BeforeCompletingTint = async cancellationToken =>
+            {
+                tintStarted.TrySetResult();
+                await finishTint.Task.WaitAsync(cancellationToken);
+            }
+        };
+        var transparency = new MemoryTransparencyStore();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), null, transparency);
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+        await viewModel.StartSessionAsync(consent: true);
+        viewModel.ChooseTransparency(60);
+
+        var committing = viewModel.CommitPendingTransparencyAsync();
+        try
+        {
+            await tintStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+            Assert.True(viewModel.IsBusy);
+            Assert.False(viewModel.CanCancel);
+            viewModel.CancelOperation();
+        }
+        finally
+        {
+            finishTint.TrySetResult();
+            await committing.WaitAsync(TimeSpan.FromSeconds(2), token);
+        }
+
+        Assert.Equal(60, viewModel.Transparency);
+        Assert.Equal(60, await transparency.ReadAsync(viewModel.Selected!.Id, token));
+        Assert.Equal(60, renderer.Transparency);
+        Assert.Equal(1, renderer.TintWrites);
+        Assert.Equal(ThemeApplicationState.Applied, viewModel.SessionState);
+        Assert.Equal(CdpPortStatus.Open, viewModel.PortStatus);
+    }
+
+    [Fact]
+    public async Task FailedLiveRestoreCanBeRetriedInTheSameSession()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer
+        {
+            RestoreResults = new Queue<RendererRestoreResult>([
+                new(false, CdpPortStatus.Open),
+                new(true, CdpPortStatus.Open)])
+        };
+        var log = new RecordingDiagnosticLog();
+        var viewModel = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), log);
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+
+        await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
+        await viewModel.StartSessionAsync(consent: true);
+
+        await viewModel.RestoreAsync();
+
+        Assert.Equal("ThemeRestoreRetry", viewModel.SessionStatusKey);
+        Assert.Equal(ThemeApplicationState.Failed, viewModel.SessionState);
+        Assert.Equal(CdpPortStatus.Open, viewModel.PortStatus);
+        Assert.Equal(1, renderer.StartCalls);
+        Assert.Equal(1, renderer.RestoreCalls);
+        Assert.Contains(log.Entries, entry => entry.Feature == "appearance" && entry.EventName == "restore-failed");
+
+        await viewModel.RestoreAsync();
+
+        Assert.Equal("ThemeRestoredConnected", viewModel.SessionStatusKey);
+        Assert.Equal(ThemeApplicationState.NoTheme, viewModel.SessionState);
+        Assert.Equal(CdpPortStatus.Open, viewModel.PortStatus);
+        Assert.Equal(1, renderer.StartCalls);
+        Assert.Equal(2, renderer.RestoreCalls);
+        Assert.Contains(log.Entries, entry => entry.Feature == "appearance" && entry.EventName == "restore-pending");
+    }
+
+    [Fact]
     public async Task CancelledRestoreKeepsDeferredTransparencyInSyncWithTheLiveWallpaper()
     {
         var token = TestContext.Current.CancellationToken;
@@ -633,10 +714,15 @@ public sealed class AppearanceViewModelTests
         public ValidatedTheme? Theme { get; private set; }
         public int Transparency { get; private set; }
         public int TintWrites { get; private set; }
+        public int StartCalls { get; private set; }
+        public int RestoreCalls { get; private set; }
+        public Func<CancellationToken, Task>? BeforeCompletingTint { get; init; }
+        public Queue<RendererRestoreResult>? RestoreResults { get; init; }
         public TaskCompletionSource? WaitBeforeRestore { get; init; }
 
         public Task<RendererConnectionResult> StartAsync(CancellationToken token, bool useWallpaperProfile = false)
         {
+            StartCalls++;
             PortStatus = CdpPortStatus.Open;
             return Task.FromResult(new RendererConnectionResult(CdpCapability.Started, PortStatus));
         }
@@ -651,15 +737,27 @@ public sealed class AppearanceViewModelTests
         public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token) =>
             Task.FromResult(Transparency == transparency);
 
-        public Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken token)
+        public async Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken token)
         {
             TintWrites++;
             Transparency = transparency;
-            return Task.FromResult(ThemeChangeResult.Completed);
+            if (BeforeCompletingTint is { } complete)
+                await complete(token);
+            return ThemeChangeResult.Completed;
         }
 
         public async Task<RendererRestoreResult> RestoreAsync(CancellationToken token)
         {
+            RestoreCalls++;
+            if (RestoreResults is { } results)
+            {
+                var result = results.Dequeue();
+                PortStatus = result.PortStatus;
+                if (result.AppearanceRestored)
+                    Theme = null;
+                return result;
+            }
+
             if (WaitBeforeRestore is not { } waiting)
                 throw new NotSupportedException();
 
@@ -667,6 +765,19 @@ public sealed class AppearanceViewModelTests
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             throw new InvalidOperationException("The test must cancel Restore during the process check.");
         }
+    }
+
+    private sealed class RecordingDiagnosticLog : IDiagnosticLog
+    {
+        public List<DiagnosticEvent> Entries { get; } = [];
+
+        public Task WriteAsync(DiagnosticEvent entry, CancellationToken cancellationToken)
+        {
+            Entries.Add(entry);
+            return Task.CompletedTask;
+        }
+
+        public Task<string> ExportSanitizedAsync(CancellationToken cancellationToken) => Task.FromResult(string.Empty);
     }
 
     private sealed class WaitingImporter : IThemeArchiveImporter

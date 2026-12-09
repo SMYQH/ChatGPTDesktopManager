@@ -65,6 +65,9 @@ public sealed partial class WallpaperRenderingTests
             Assert.Equal("background-missing", root.GetProperty("tintWithoutWallpaper").GetString());
             Assert.Equal("verified", root.GetProperty("appliedTint").GetString());
             Assert.Equal("verified", root.GetProperty("applied").GetString());
+            Assert.Equal("surface-missing", root.GetProperty("tintBetweenRoutes").GetString());
+            Assert.Equal("surface-missing", root.GetProperty("tintWithCssHiddenRoute").GetString());
+            Assert.Equal("verified", root.GetProperty("tintAfterRouteReturns").GetString());
             Assert.Equal("color(srgb 1 1 1 / 0.7)", root.GetProperty("defaultBackground").GetString());
             Assert.Equal(new[] { "rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "none", "none",
                     "rgba(0, 0, 0, 0)", "color(srgb 1 1 1 / 0.8)", "rgb(200, 200, 200)" },
@@ -76,6 +79,8 @@ public sealed partial class WallpaperRenderingTests
                 Assert.True(obstruction.Value.GetString() == "background-covered",
                     $"The wallpaper probe missed {obstruction.Name} on the menu strip: {obstruction.Value}");
             Assert.Equal("verified", root.GetProperty("clearedMenuStrip").GetString());
+            Assert.Equal("background-missing", root.GetProperty("wallpaperRemovedDuringDecode").GetString());
+            Assert.Equal("background-covered", root.GetProperty("opaqueTintDuringDecode").GetString());
             Assert.Equal("background-covered", root.GetProperty("settingsOpenedDuringDecode").GetString());
             Assert.Equal("verified", root.GetProperty("expanded").GetString());
             Assert.Equal("background-covered", root.GetProperty("obstructed").GetString());
@@ -125,7 +130,7 @@ public sealed partial class WallpaperRenderingTests
 
     [Fact(Skip = "Set DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM to the Chromium executable to run the headless regression.",
         SkipUnless = nameof(HeadlessChromiumRequested))]
-    public async Task Headless_chromium_screenshot_composites_wallpaper_under_the_windows_chrome()
+    public async Task Headless_chromium_screenshot_composites_wallpaper_under_chrome_and_structural_surfaces()
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
@@ -146,12 +151,12 @@ public sealed partial class WallpaperRenderingTests
 
             var applied = await CaptureHeadlessScreenshotAsync(executable, profile.FullName, fixturePath,
                 "applied", token);
-            AssertChromeStripPixels(applied, Color.FromRgb(255, 102, 102), Color.FromRgb(102, 102, 255),
+            AssertWallpaperPixels(applied, Color.FromRgb(255, 102, 102), Color.FromRgb(102, 102, 255),
                 "applied");
 
-            var baseline = await CaptureHeadlessScreenshotAsync(executable, profile.FullName, fixturePath,
-                "baseline", token);
-            AssertChromeStripPixels(baseline, Colors.White, Colors.White, "baseline");
+            var restored = await CaptureHeadlessScreenshotAsync(executable, profile.FullName, fixturePath,
+                "restored", token);
+            AssertWallpaperPixels(restored, Colors.White, Colors.White, "restored");
         }
         catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
         {
@@ -231,23 +236,38 @@ public sealed partial class WallpaperRenderingTests
                     const settle = () => new Promise(resolve =>
                         requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
-                    const makePixelFixtureTransparent = () => {
-                        const headerStyle = document.createElement("style");
-                        headerStyle.textContent = "main > header { background: transparent !important; }";
-                        document.head.append(headerStyle);
-                    };
-
-                    if (pixelState === "baseline") {
-                        makePixelFixtureTransparent();
+                    if (pixelState === "applied" || pixelState === "restored") {
+                        // Put each surface in its own row so another layer cannot mask its paint.
+                        const layoutStyle = document.createElement("style");
+                        layoutStyle.textContent = `
+                            main > header { background: transparent !important; }
+                            [data-app-shell-focus-area="main"] > :is([data-composer-layout],
+                                [data-composer-utility-rail], [data-composer-attachment-pill],
+                                .alert-surface, .app-shell-content-fade) { display: none; }
+                            .settings-surface { inset: 0 0 auto; height: 24px; }
+                            [data-composer-body] { inset: 28px 0 auto; height: 24px; }
+                            [data-app-shell-main-content-top-fade] { inset: 56px 0 auto; }
+                            [data-transcript-spacing] { inset: 84px 0 auto; width: auto; }
+                            .thread-scroll-container > div:has(> [data-thread-scroll-footer]) {
+                                inset: 112px 0 auto; height: 24px;
+                            }
+                        `;
                         const wallpaperStyle = document.createElement("style");
                         const tintStyle = document.createElement("style");
-                        document.head.append(wallpaperStyle, tintStyle);
+                        document.head.append(layoutStyle, wallpaperStyle, tintStyle);
+                        document.querySelector('[data-app-shell-focus-area]').hidden = false;
+                        document.body.style.setProperty("--color-token-main-surface-primary", "white");
                         wallpaperStyle.textContent = __WALLPAPER__;
                         tintStyle.textContent = __ADJUSTED_TINT__;
-                        wallpaperStyle.textContent = "";
-                        tintStyle.textContent = "";
-                        wallpaperStyle.remove();
-                        tintStyle.remove();
+
+                        const adjusted = await verify(adjustedPercent);
+                        if (adjusted !== "verified")
+                            throw new Error("The applied pixel fixture did not verify: " + adjusted);
+
+                        if (pixelState === "restored") {
+                            wallpaperStyle.textContent = "";
+                            tintStyle.textContent = "";
+                        }
                         await settle();
                         await report("complete", { pixelState });
                         return;
@@ -271,16 +291,6 @@ public sealed partial class WallpaperRenderingTests
                     const applied = await verify();
                     const defaultBackground = getComputedStyle(document.body).backgroundColor;
                     const appliedChrome = readChrome();
-                    if (pixelState === "applied") {
-                        makePixelFixtureTransparent();
-                        tintStyle.textContent = __ADJUSTED_TINT__;
-                        const adjusted = await verify(adjustedPercent);
-                        if (adjusted !== "verified")
-                            throw new Error("The applied pixel fixture did not verify: " + adjusted);
-                        await settle();
-                        await report("complete", { pixelState, adjusted });
-                        return;
-                    }
                     const menu = document.querySelector("#application-menu-content");
                     menu.hidden = false;
                     const openedMenuHidden = menu.hidden;
@@ -300,20 +310,40 @@ public sealed partial class WallpaperRenderingTests
                     const clearedMenuStrip = await verify();
                     menu.hidden = true;
 
+                    const activeSurface = document.querySelector("main[data-app-shell-main-surface]:not([hidden])");
+                    activeSurface.hidden = true;
+                    const tintBetweenRoutes = tint();
+                    activeSurface.hidden = false;
+                    activeSurface.style.visibility = "hidden";
+                    const tintWithCssHiddenRoute = tint();
+                    activeSurface.style.removeProperty("visibility");
+                    const tintAfterRouteReturns = tint();
+
+                    const verifyDuringDecode = async update => {
+                        const decode = Image.prototype.decode;
+                        Image.prototype.decode = function () {
+                            update();
+                            return decode.call(this);
+                        };
+                        try {
+                            return await verify();
+                        } finally {
+                            Image.prototype.decode = decode;
+                        }
+                    };
+                    const rootStyle = document.documentElement.style;
+                    const wallpaperRemovedDuringDecode = await verifyDuringDecode(() =>
+                        rootStyle.setProperty("background-image", "none", "important"));
+                    rootStyle.removeProperty("background-image");
+                    const opaqueTintDuringDecode = await verifyDuringDecode(() =>
+                        document.body.style.setProperty("background-color", "white", "important"));
+                    document.body.style.removeProperty("background-color");
                     const settings = document.querySelector(".settings-surface");
-                    const decode = Image.prototype.decode;
-                    let settingsOpenedDuringDecode;
-                    Image.prototype.decode = function () {
+                    const settingsOpenedDuringDecode = await verifyDuringDecode(() => {
                         focusArea.hidden = false;
                         settings.style.setProperty("background", "white", "important");
-                        return decode.call(this);
-                    };
-                    try {
-                        settingsOpenedDuringDecode = await verify();
-                    } finally {
-                        Image.prototype.decode = decode;
-                        settings.removeAttribute("style");
-                    }
+                    });
+                    settings.removeAttribute("style");
                     const expanded = await verify();
                     const appliedStructuralPaint = readStructuralPaint();
                     settings.style.setProperty("background", "white", "important");
@@ -382,9 +412,11 @@ public sealed partial class WallpaperRenderingTests
                     const restoredStructuralPaint = readStructuralPaint();
                     await report("complete", {
                         surfaceReady: surfaceReady(), before, beforeChrome, tintWithoutWallpaper,
-                        appliedTint, applied, defaultBackground, appliedChrome,
+                        appliedTint, applied, tintBetweenRoutes, tintWithCssHiddenRoute, tintAfterRouteReturns,
+                        defaultBackground, appliedChrome,
                         openedMenuHidden, openedMenuBackground, openedMenu, menuStripObstructions, clearedMenuStrip,
-                        settingsOpenedDuringDecode, expanded, obstructed, cleared, obstructedComposer,
+                        wallpaperRemovedDuringDecode, opaqueTintDuringDecode, settingsOpenedDuringDecode,
+                        expanded, obstructed, cleared, obstructedComposer,
                         obstructedFooter, clearedFooter,
                         obstructedDiffRow, clearedDiffRow, obstructedMainContentTopFade, clearedMainContentTopFade,
                         beforeStructuralPaint, appliedStructuralPaint, restoredStructuralPaint,
@@ -686,16 +718,27 @@ public sealed partial class WallpaperRenderingTests
         return screenshot;
     }
 
-    private static void AssertChromeStripPixels(BitmapSource screenshot, Color expectedMenuStrip,
-        Color expectedTitleBar, string state)
+    private static void AssertWallpaperPixels(BitmapSource screenshot, Color expectedLeft,
+        Color expectedRight, string state)
     {
         Assert.Equal(480, screenshot.PixelWidth);
         Assert.Equal(300, screenshot.PixelHeight);
-        var menuStrip = ReadPixel(screenshot, 80, 4);
-        var titleBar = ReadPixel(screenshot, screenshot.PixelWidth - 16, 4);
-        Assert.True(Near(menuStrip, expectedMenuStrip) && Near(titleBar, expectedTitleBar),
-            $"Unexpected {state} Windows chrome pixels: menu strip {menuStrip} (expected {expectedMenuStrip}), " +
-            $"title bar {titleBar} (expected {expectedTitleBar}).");
+        AssertPixel(80, 4, "menu strip", expectedLeft);
+        AssertPixel(464, 4, "title bar", expectedRight);
+
+        foreach (var (surface, y) in new[] { ("Settings", 64), ("composer", 88), ("top fade", 108),
+                     ("task diff", 144), ("thread footer", 172) })
+        {
+            AssertPixel(80, y, surface, expectedLeft);
+            AssertPixel(464, y, surface, expectedRight);
+        }
+
+        void AssertPixel(int x, int y, string surface, Color expected)
+        {
+            var actual = ReadPixel(screenshot, x, y);
+            Assert.True(Near(actual, expected),
+                $"Unexpected {state} {surface} pixel at ({x},{y}): {actual} (expected {expected}).");
+        }
     }
 
     private static JsonDocument ReadHeadlessResult(HeadlessProcessResult process)
