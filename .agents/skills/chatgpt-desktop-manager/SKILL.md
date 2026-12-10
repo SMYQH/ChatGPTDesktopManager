@@ -37,6 +37,10 @@ For wallpaper work, read [CDP compatibility](../../../docs/decisions/0003-cdp-co
 
 Honor the requested test mode. Use the [headless wallpaper regression](../../../docs/RELEASING.md#headless-wallpaper-regression) to check compiled styles and probes without launching either app. Keep the multi-megabyte PNG fixture to catch Chromium dropping a long data URL declaration. Leave `DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS` unset in headless runs because it enables a WPF window. During authorized desktop testing, use the [signed-in wallpaper regression](../../../docs/RELEASING.md#signed-in-wallpaper-regression) to verify paint, tint-only updates, process continuity, and recovery.
 
+Check structural background, backdrop filter, and generated pseudo-elements when a composer or task panel still obscures the wallpaper. Reproduce the installed element and its official paint in the fixture, then verify applied and restored paint. In signed-in tests, record paint values and process continuity without collecting conversation or account text.
+
+Recheck cancellation after writing the recovery record and queuing the debugger warning, before the activation call. If activation is skipped, clear its record only after Windows confirms every ChatGPT process has exited. If cancellation arrives after activation, keep the record for Restore. Bound the wait for startup listener probes by the startup deadline and discard late probe results.
+
 After a live tint failure with a successful save, keep the saved value for both explicit Apply and Pause followed by Resume. Regression tests should first confirm the previous tint was restored, then confirm Resume uses the saved value in the same session.
 
 Delegate clearly scoped, independent tasks to subagents when the current request calls for delegation. Keep the live desktop session with one agent and give parallel code changes disjoint file scopes.

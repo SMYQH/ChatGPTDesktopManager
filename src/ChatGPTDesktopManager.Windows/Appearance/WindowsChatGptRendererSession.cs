@@ -107,23 +107,16 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(useWallpaperProfile ? 30 : 20));
             // In wallpaper profile mode, a fresh port file proves Chromium opened the selected profile.
-            int verifiedPort;
-            while (true)
-            {
-                if ((port ?? WallpaperDebugPort.Read(_wallpaperProfile, launched.Before)) is { } candidate
-                    && OwnerMatches(candidate))
-                {
-                    verifiedPort = candidate;
-                    break;
-                }
-                if (process.HasExited)
-                    return new(CdpCapability.ProcessUnverified, PortStatus);
-                await Task.Delay(250, timeout.Token).ConfigureAwait(false);
-            }
+            var verifiedPort = await WaitForVerifiedListenerAsync(
+                () => (port ?? WallpaperDebugPort.Read(_wallpaperProfile, launched.Before)) is { } candidate
+                    && OwnerMatches(candidate) ? candidate : null,
+                () => process.HasExited, timeout.Token).ConfigureAwait(false);
+            if (verifiedPort is not { } listenerPort)
+                return new(CdpCapability.ProcessUnverified, PortStatus);
 
             failure = CdpCapability.RendererUnverified;
             await _diagnostics.RecordElapsedAsync("appearance", "launch-listener-verified", elapsed).ConfigureAwait(false);
-            var connection = await LoopbackCdpConnection.ConnectAsync(verifiedPort, () => OwnerMatches(verifiedPort), timeout.Token)
+            var connection = await LoopbackCdpConnection.ConnectAsync(listenerPort, () => OwnerMatches(listenerPort), timeout.Token)
                 .ConfigureAwait(false);
             return AttachConnection(connection) ? new(CdpCapability.Started, CdpPortStatus.Open) : new(failure, PortStatus);
         }
@@ -139,6 +132,20 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         catch (Exception error) when (IsRendererError(error))
         {
             return new(failure, PortStatus);
+        }
+    }
+
+    internal static async Task<int?> WaitForVerifiedListenerAsync(Func<int?> probe, Func<bool> processHasExited,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            // Port file reads and native listener checks can outlast the startup deadline.
+            var verifiedPort = await Task.Run(probe, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (verifiedPort is not null || processHasExited())
+                return verifiedPort;
+            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -158,8 +165,12 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
     {
         var activation = await Task.Run<(int ProcessId, DateTime Before)?>(() =>
         {
+            cancellationToken.ThrowIfCancellationRequested();
             WriteRestartMarker();
             RecoveryStateChanged?.Invoke(this, EventArgs.Empty);
+            if (cancellationToken.IsCancellationRequested)
+                return null;
+
             var before = DateTime.UtcNow;
             try
             {
@@ -183,6 +194,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 // Keep the recovery warning if Windows cannot confirm closure or remove the record.
             }
         }
+        cancellationToken.ThrowIfCancellationRequested();
         return activation;
     }
 

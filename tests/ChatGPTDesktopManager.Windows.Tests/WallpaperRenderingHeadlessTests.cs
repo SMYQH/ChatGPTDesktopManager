@@ -20,6 +20,39 @@ public sealed partial class WallpaperRenderingTests
     private const int LargeWallpaperWidth = 1280;
     private const int LargeWallpaperHeight = 720;
     private const int LargeWallpaperBase64Characters = 3_000_000;
+    private const string InstalledComposerStyle = """
+        [data-composer-layout] {
+            background: transparent;
+            backdrop-filter: blur(12px);
+        }
+        """;
+    private const string InstalledSummaryStyle = """
+        [data-summary-panel-variant="summary"] {
+            position: absolute;
+            top: 120px;
+            right: 20px;
+            width: 200px;
+            height: 80px;
+            z-index: 1;
+            background: white;
+        }
+        [data-summary-panel-variant="summary"] > header,
+        [data-summary-panel-variant="summary"] div > header {
+            position: absolute;
+            left: 0;
+            width: 40px;
+            height: 20px;
+            background: white;
+        }
+        [data-summary-panel-variant="summary"] > header { top: 0; }
+        [data-summary-panel-variant="summary"] div > header { top: 30px; }
+        [data-summary-panel-variant="summary"] header::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: white;
+        }
+        """;
 
     public static bool HeadlessChromiumRequested =>
         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(HeadlessBrowserSetting));
@@ -183,8 +216,191 @@ public sealed partial class WallpaperRenderingTests
         }
     }
 
+    [Fact(Skip = "Set DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM to the Chromium executable to run the headless regression.",
+        SkipUnless = nameof(HeadlessChromiumRequested))]
+    public async Task Headless_chromium_clears_the_installed_light_composer_blur_at_60_percent_and_restores_it()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        var executable = Path.GetFullPath(Environment.GetEnvironmentVariable(HeadlessBrowserSetting)
+            ?? throw new InvalidOperationException($"{HeadlessBrowserSetting} is not set."));
+        Assert.True(File.Exists(executable), $"Chromium executable does not exist: {executable}");
+
+        var styles = await ImportWallpaperStylesAsync(token);
+        var adjustedTint = RenderTint(AdjustedTransparency);
+        var profile = Directory.CreateTempSubdirectory("desktop-manager-wallpaper-headless-composer-");
+        try
+        {
+            var resultPath = $"/result/{Guid.NewGuid():N}";
+            // The installed shadow is not asserted: only a painted stripe would make its exact value part of this regression.
+            var fixture = BuildHeadlessFixture(styles, adjustedTint, RenderTint(WallpaperTransparency.Maximum),
+                RenderTint(WallpaperTransparency.Minimum), resultPath, reproduceInstalledComposerBlur: true);
+
+            HeadlessProcessResult process;
+            try
+            {
+                process = await RunHeadlessChromiumWithResultAsync(executable, profile.FullName, fixture, resultPath,
+                    token);
+            }
+            catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Headless Chromium did not finish within 60 seconds: {executable}");
+            }
+
+            Assert.True(process.ExitCode is null or 0,
+                $"Headless Chromium failed.\n{process.StandardError}\n{process.StandardOutput}\n{ReadFailure(process)}");
+            Assert.True(process.FixtureState == "complete",
+                $"Headless fixture did not reach its completion marker.\n{process.StandardError}\n" +
+                $"{process.StandardOutput}\n{ReadFailure(process)}");
+
+            using var result = ReadHeadlessResult(process);
+            var root = result.RootElement;
+            var fixturePath = Path.Combine(profile.FullName, "wallpaper-rendering.html");
+            await File.WriteAllTextAsync(fixturePath,
+                BuildHeadlessFixture(styles, adjustedTint, RenderTint(WallpaperTransparency.Maximum),
+                    RenderTint(WallpaperTransparency.Minimum), reproduceInstalledComposerBlur: true), token);
+            var applied = await CaptureHeadlessScreenshotAsync(executable, profile.FullName, fixturePath,
+                "composer-applied", token);
+            var restored = await CaptureHeadlessScreenshotAsync(executable, profile.FullName, fixturePath,
+                "composer-restored", token);
+
+            var beforeComposerPaint = root.GetProperty("beforeComposerPaint");
+            var adjustedComposerPaint = root.GetProperty("adjustedComposerPaint");
+            var restoredComposerPaint = root.GetProperty("restoredComposerPaint");
+            Assert.Multiple(
+                () => Assert.Equal("verified", root.GetProperty("adjustedTint").GetString()),
+                () => Assert.Equal("color(srgb 1 1 1 / 0.4)", root.GetProperty("adjustedBackground").GetString()),
+                () => Assert.Equal("rgba(0, 0, 0, 0)",
+                    beforeComposerPaint.GetProperty("backgroundColor").GetString()),
+                () => Assert.Equal("none", beforeComposerPaint.GetProperty("backgroundImage").GetString()),
+                () => Assert.Equal("blur(12px)", beforeComposerPaint.GetProperty("backdropFilter").GetString()),
+                () => Assert.Equal("rgba(0, 0, 0, 0)",
+                    adjustedComposerPaint.GetProperty("backgroundColor").GetString()),
+                () => Assert.Equal("none", adjustedComposerPaint.GetProperty("backgroundImage").GetString()),
+                () => Assert.Equal("none", adjustedComposerPaint.GetProperty("backdropFilter").GetString()),
+                () => Assert.Equal("rgba(0, 0, 0, 0)",
+                    restoredComposerPaint.GetProperty("backgroundColor").GetString()),
+                () => Assert.Equal("none", restoredComposerPaint.GetProperty("backgroundImage").GetString()),
+                () => Assert.Equal("blur(12px)", restoredComposerPaint.GetProperty("backdropFilter").GetString()),
+                () => Assert.Equal(480, applied.PixelWidth),
+                () => Assert.Equal(300, applied.PixelHeight),
+                () => AssertComposerPixel(applied, 80, 64, "applied", "light wallpaper", Color.FromRgb(255, 102, 102)),
+                () => AssertComposerPixel(applied, 464, 64, "applied", "light wallpaper", Color.FromRgb(102, 102, 255)),
+                () => AssertComposerPixel(applied, 84, 88, "applied", "composer backdrop", Colors.Black),
+                () => AssertComposerPixel(applied, 92, 88, "applied", "composer backdrop", Colors.White),
+                () => Assert.Equal(480, restored.PixelWidth),
+                () => Assert.Equal(300, restored.PixelHeight),
+                () => AssertComposerPixel(restored, 80, 64, "restored", "light surface", Colors.White),
+                () => AssertComposerPixel(restored, 464, 64, "restored", "light surface", Colors.White),
+                () => AssertComposerPixel(restored, 84, 88, "restored", "composer backdrop",
+                    Color.FromRgb(128, 128, 128)),
+                () => AssertComposerPixel(restored, 92, 88, "restored", "composer backdrop",
+                    Color.FromRgb(128, 128, 128)));
+        }
+        catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Headless Chromium composer checks did not finish within 60 seconds: {executable}");
+        }
+        finally
+        {
+            await DeleteProfileAsync(profile.FullName);
+        }
+    }
+
+    [Fact(Skip = "Set DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM to the Chromium executable to run the headless regression.",
+        SkipUnless = nameof(HeadlessChromiumRequested))]
+    public async Task Headless_chromium_clears_visible_task_summary_layers_and_restores_them()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        var executable = Path.GetFullPath(Environment.GetEnvironmentVariable(HeadlessBrowserSetting)
+            ?? throw new InvalidOperationException($"{HeadlessBrowserSetting} is not set."));
+        Assert.True(File.Exists(executable), $"Chromium executable does not exist: {executable}");
+
+        var styles = await ImportWallpaperStylesAsync(token);
+        var adjustedTint = RenderTint(AdjustedTransparency);
+        var profile = Directory.CreateTempSubdirectory("desktop-manager-wallpaper-headless-summary-");
+        try
+        {
+            var resultPath = $"/result/{Guid.NewGuid():N}";
+            var fixture = BuildHeadlessFixture(styles, adjustedTint, RenderTint(WallpaperTransparency.Maximum),
+                RenderTint(WallpaperTransparency.Minimum), resultPath, reproduceInstalledSummary: true);
+
+            HeadlessProcessResult process;
+            try
+            {
+                process = await RunHeadlessChromiumWithResultAsync(executable, profile.FullName, fixture, resultPath,
+                    token);
+            }
+            catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Headless Chromium did not finish within 60 seconds: {executable}");
+            }
+
+            Assert.True(process.ExitCode is null or 0,
+                $"Headless Chromium failed.\n{process.StandardError}\n{process.StandardOutput}\n{ReadFailure(process)}");
+            Assert.True(process.FixtureState == "complete",
+                $"Headless fixture did not reach its completion marker.\n{process.StandardError}\n" +
+                $"{process.StandardOutput}\n{ReadFailure(process)}");
+
+            using var result = ReadHeadlessResult(process);
+            var root = result.RootElement;
+            var before = root.GetProperty("beforeSummaryPaint");
+            var adjusted = root.GetProperty("adjustedSummaryPaint");
+            var restored = root.GetProperty("restoredSummaryPaint");
+            var obstruction = root.GetProperty("summaryObstruction");
+            var beforeVisibility = root.GetProperty("beforeSummaryVisibility");
+            var adjustedVisibility = root.GetProperty("adjustedSummaryVisibility");
+            var restoredVisibility = root.GetProperty("restoredSummaryVisibility");
+            const string opaque = "rgb(255, 255, 255)";
+            const string transparent = "rgba(0, 0, 0, 0)";
+            Assert.Multiple(
+                () => Assert.Equal("verified", root.GetProperty("adjustedTint").GetString()),
+                () => Assert.Equal("color(srgb 1 1 1 / 0.4)", root.GetProperty("adjustedBackground").GetString()),
+                () => Assert.Equal("background-covered", obstruction.GetProperty("obstructed").GetString()),
+                () => Assert.Equal("verified", obstruction.GetProperty("cleared").GetString()),
+                () => AssertSummaryVisibility(beforeVisibility, "before"),
+                () => AssertSummaryVisibility(adjustedVisibility, "adjusted"),
+                () => AssertSummaryVisibility(restoredVisibility, "restored"),
+                () => AssertSummaryLayer(before.GetProperty("panel"), "before", "panel", opaque),
+                () => AssertSummaryLayer(before.GetProperty("directHeader"), "before", "direct header", opaque),
+                () => AssertSummaryLayer(before.GetProperty("nestedHeader"), "before", "nested header", opaque),
+                () => AssertSummaryLayer(before.GetProperty("directHeaderBefore"), "before",
+                    "direct header ::before", opaque, generated: true),
+                () => AssertSummaryLayer(before.GetProperty("nestedHeaderBefore"), "before",
+                    "nested header ::before", opaque, generated: true),
+                () => AssertSummaryLayer(adjusted.GetProperty("panel"), "adjusted", "panel", transparent),
+                () => AssertSummaryLayer(adjusted.GetProperty("directHeader"), "adjusted", "direct header",
+                    transparent),
+                () => AssertSummaryLayer(adjusted.GetProperty("nestedHeader"), "adjusted", "nested header",
+                    transparent),
+                () => AssertSummaryLayer(adjusted.GetProperty("directHeaderBefore"), "adjusted",
+                    "direct header ::before", transparent, generated: true),
+                () => AssertSummaryLayer(adjusted.GetProperty("nestedHeaderBefore"), "adjusted",
+                    "nested header ::before", transparent, generated: true),
+                () => AssertSummaryLayer(restored.GetProperty("panel"), "restored", "panel", opaque),
+                () => AssertSummaryLayer(restored.GetProperty("directHeader"), "restored", "direct header", opaque),
+                () => AssertSummaryLayer(restored.GetProperty("nestedHeader"), "restored", "nested header", opaque),
+                () => AssertSummaryLayer(restored.GetProperty("directHeaderBefore"), "restored",
+                    "direct header ::before", opaque, generated: true),
+                () => AssertSummaryLayer(restored.GetProperty("nestedHeaderBefore"), "restored",
+                    "nested header ::before", opaque, generated: true));
+        }
+        catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Headless Chromium summary checks did not finish within 60 seconds: {executable}");
+        }
+        finally
+        {
+            await DeleteProfileAsync(profile.FullName);
+        }
+    }
+
     private static string BuildHeadlessFixture((string Wallpaper, string Tint) styles, string adjustedTint,
-        string transparentTint, string opaqueTint, string? resultPath = null)
+        string transparentTint, string opaqueTint, string? resultPath = null,
+        bool reproduceInstalledComposerBlur = false, bool reproduceInstalledSummary = false)
     {
         var script = """
             <script>
@@ -215,6 +431,23 @@ public sealed partial class WallpaperRenderingTests
                     const adjustedPercent = __ADJUSTED_PERCENT__;
                     const transparentPercent = __TRANSPARENT_PERCENT__;
                     const opaquePercent = __OPAQUE_PERCENT__;
+                    const installedComposerStyle = document.createElement("style");
+                    installedComposerStyle.textContent = __INSTALLED_COMPOSER_STYLE__;
+                    document.head.append(installedComposerStyle);
+                    const installedSummaryStyle = document.createElement("style");
+                    installedSummaryStyle.textContent = __INSTALLED_SUMMARY_STYLE__;
+                    document.head.append(installedSummaryStyle);
+                    const summaryInstalled = installedSummaryStyle.textContent !== "";
+                    if (summaryInstalled) {
+                        const summaryPanel = document.createElement("div");
+                        summaryPanel.setAttribute("data-summary-panel-variant", "summary");
+                        summaryPanel.innerHTML =
+                            '<header id="direct-summary-header" ' +
+                            'class="bg-surface-elevated-secondary before:bg-surface-elevated-secondary"></header>' +
+                            '<div><header id="nested-summary-header" ' +
+                            'class="bg-surface-elevated-secondary before:bg-surface-elevated-secondary"></header></div>';
+                        document.querySelector("[data-app-shell-main-content-layout]").append(summaryPanel);
+                    }
                     const surfaceReady = () => (__SURFACE_READY__);
                     const verify = (expectedPercent = defaultPercent) => (__VERIFY__)(expectedPercent);
                     const tint = (expectedPercent = defaultPercent) => (__TINT__)(expectedPercent);
@@ -246,6 +479,54 @@ public sealed partial class WallpaperRenderingTests
                         const style = getComputedStyle(document.querySelector(selector), pseudo);
                         return [style.backgroundColor, style.backgroundImage];
                     };
+                    const readComposerPaint = () => {
+                        const style = getComputedStyle(document.querySelector("[data-composer-layout]"));
+                        return {
+                            backgroundColor: style.backgroundColor,
+                            backgroundImage: style.backgroundImage,
+                            backdropFilter: style.backdropFilter
+                        };
+                    };
+                    const readGeneratedPaint = (selector, pseudo) => {
+                        const style = getComputedStyle(document.querySelector(selector), pseudo);
+                        return [style.content, style.backgroundColor, style.backgroundImage];
+                    };
+                    const summaryPanelSelector = '[data-summary-panel-variant="summary"]';
+                    const summaryHeaderSelector =
+                        'header[class~="bg-surface-elevated-secondary"]';
+                    const isVisible = element => {
+                        const rect = element.getBoundingClientRect();
+                        return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 &&
+                            rect.top < window.innerHeight && rect.left < window.innerWidth &&
+                            element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+                    };
+                    const readSummaryVisibility = () => summaryInstalled ? {
+                        panel: isVisible(document.querySelector(summaryPanelSelector)),
+                        directHeader: isVisible(document.querySelector(
+                            summaryPanelSelector + " > " + summaryHeaderSelector)),
+                        nestedHeader: isVisible(document.querySelector(
+                            summaryPanelSelector + " div > " + summaryHeaderSelector))
+                    } : null;
+                    const readSummaryPaint = () => summaryInstalled ? {
+                        panel: readPaint(summaryPanelSelector),
+                        directHeader: readPaint(summaryPanelSelector + " > " + summaryHeaderSelector),
+                        nestedHeader: readPaint(summaryPanelSelector + " div > " + summaryHeaderSelector),
+                        directHeaderBefore: readGeneratedPaint(
+                            summaryPanelSelector + " > " + summaryHeaderSelector, "::before"),
+                        nestedHeaderBefore: readGeneratedPaint(
+                            summaryPanelSelector + " div > " + summaryHeaderSelector, "::before")
+                    } : null;
+                    const verifySummaryObstruction = async () => {
+                        if (!summaryInstalled)
+                            return null;
+                        const obstruction = document.createElement("style");
+                        obstruction.textContent =
+                            "#direct-summary-header::before { background: white !important; }";
+                        document.head.append(obstruction);
+                        const obstructed = await verify(adjustedPercent);
+                        obstruction.remove();
+                        return { obstructed, cleared: await verify(adjustedPercent) };
+                    };
                     const footerSelector = ".thread-scroll-container > div:has(> [data-thread-scroll-footer])";
                     const readStructuralPaint = () => ({
                         settings: readPaint(".settings-surface"),
@@ -263,6 +544,45 @@ public sealed partial class WallpaperRenderingTests
                     const pixelState = new URLSearchParams(location.search).get("pixel-state");
                     const settle = () => new Promise(resolve =>
                         requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+                    if (pixelState === "composer-applied" || pixelState === "composer-restored") {
+                        // Keep a striped conversation backdrop under the composer so blur and clear pixels differ.
+                        const focusArea = document.querySelector('[data-app-shell-focus-area="main"]');
+                        const composerLayout = focusArea.querySelector("[data-composer-layout]");
+                        const backdropProbe = document.createElement("div");
+                        backdropProbe.setAttribute("data-composer-backdrop-probe", "");
+                        focusArea.insertBefore(backdropProbe, composerLayout);
+                        const layoutStyle = document.createElement("style");
+                        layoutStyle.textContent = `
+                            [data-app-shell-focus-area="main"] > :not([data-composer-layout],
+                                [data-composer-backdrop-probe]) { display: none; }
+                            [data-composer-layout], [data-composer-backdrop-probe] {
+                                position: absolute; inset: 28px 0 auto; height: 24px;
+                            }
+                            [data-composer-backdrop-probe] {
+                                background: repeating-linear-gradient(90deg, black 0, black 8px,
+                                    white 8px, white 16px);
+                            }
+                        `;
+                        const wallpaperStyle = document.createElement("style");
+                        const tintStyle = document.createElement("style");
+                        document.head.append(layoutStyle, wallpaperStyle, tintStyle);
+                        focusArea.hidden = false;
+                        wallpaperStyle.textContent = __WALLPAPER__;
+                        tintStyle.textContent = __ADJUSTED_TINT__;
+
+                        const adjusted = await verify(adjustedPercent);
+                        if (adjusted !== "verified")
+                            throw new Error("The applied composer pixel fixture did not verify: " + adjusted);
+
+                        if (pixelState === "composer-restored") {
+                            wallpaperStyle.textContent = "";
+                            tintStyle.textContent = "";
+                        }
+                        await settle();
+                        await report("complete", { pixelState });
+                        return;
+                    }
 
                     if (pixelState === "applied" || pixelState === "applied-dark" || pixelState === "restored") {
                         // Put each surface in its own row so another layer cannot mask its paint.
@@ -308,6 +628,9 @@ public sealed partial class WallpaperRenderingTests
                     const focusArea = document.querySelector("[data-app-shell-focus-area]");
                     focusArea.hidden = false;
                     const beforeStructuralPaint = readStructuralPaint();
+                    const beforeComposerPaint = readComposerPaint();
+                    const beforeSummaryPaint = readSummaryPaint();
+                    const beforeSummaryVisibility = readSummaryVisibility();
                     focusArea.hidden = true;
                     const wallpaperStyle = document.createElement("style");
                     const tintStyle = document.createElement("style");
@@ -417,6 +740,12 @@ public sealed partial class WallpaperRenderingTests
                     tintStyle.textContent = __ADJUSTED_TINT__;
                     const adjustedTint = tint(adjustedPercent);
                     const adjustedBackground = getComputedStyle(document.body).backgroundColor;
+                    focusArea.hidden = false;
+                    const adjustedComposerPaint = readComposerPaint();
+                    focusArea.hidden = true;
+                    const summaryObstruction = await verifySummaryObstruction();
+                    const adjustedSummaryPaint = readSummaryPaint();
+                    const adjustedSummaryVisibility = readSummaryVisibility();
                     document.body.style.setProperty("background-color", "white", "important");
                     const overriddenTint = tint(adjustedPercent);
                     document.body.style.removeProperty("background-color");
@@ -440,6 +769,9 @@ public sealed partial class WallpaperRenderingTests
                     const restoredChrome = readChrome();
                     focusArea.hidden = false;
                     const restoredStructuralPaint = readStructuralPaint();
+                    const restoredComposerPaint = readComposerPaint();
+                    const restoredSummaryPaint = readSummaryPaint();
+                    const restoredSummaryVisibility = readSummaryVisibility();
                     await report("complete", {
                         surfaceReady: surfaceReady(), before, beforeChrome, tintWithoutWallpaper,
                         appliedTint, applied, tintBetweenRoutes, tintWithCssHiddenRoute, tintWithCollapsedRoute,
@@ -453,6 +785,9 @@ public sealed partial class WallpaperRenderingTests
                         obstructedFooter, clearedFooter,
                         obstructedDiffRow, clearedDiffRow, obstructedMainContentTopFade, clearedMainContentTopFade,
                         beforeStructuralPaint, appliedStructuralPaint, restoredStructuralPaint,
+                        beforeComposerPaint, adjustedComposerPaint, restoredComposerPaint,
+                        beforeSummaryPaint, adjustedSummaryPaint, restoredSummaryPaint, summaryObstruction,
+                        beforeSummaryVisibility, adjustedSummaryVisibility, restoredSummaryVisibility,
                         staleVerify, staleTint, overriddenTintPropertyVerify, overriddenTintPropertyTint,
                         adjustedTint, adjustedBackground, overriddenTint, darkTint, darkBackground,
                         transparentTint, transparent, transparentBackground, opaqueTint, opaque, opaqueBackground,
@@ -480,6 +815,12 @@ public sealed partial class WallpaperRenderingTests
             .Replace("__TRANSPARENT_PERCENT__", SurfacePercentLiteral(WallpaperTransparency.Maximum), StringComparison.Ordinal)
             .Replace("__OPAQUE_PERCENT__", SurfacePercentLiteral(WallpaperTransparency.Minimum), StringComparison.Ordinal)
             .Replace("__RESULT_PATH__", JsonSerializer.Serialize(resultPath), StringComparison.Ordinal)
+            .Replace("__INSTALLED_COMPOSER_STYLE__",
+                InlineScriptString(reproduceInstalledComposerBlur ? InstalledComposerStyle : string.Empty),
+                StringComparison.Ordinal)
+            .Replace("__INSTALLED_SUMMARY_STYLE__",
+                InlineScriptString(reproduceInstalledSummary ? InstalledSummaryStyle : string.Empty),
+                StringComparison.Ordinal)
             .Replace("__WALLPAPER__", InlineScriptString(styles.Wallpaper), StringComparison.Ordinal)
             .Replace("__DEFAULT_TINT__", InlineScriptString(styles.Tint), StringComparison.Ordinal)
             .Replace("__ADJUSTED_TINT__", InlineScriptString(adjustedTint), StringComparison.Ordinal)
@@ -775,6 +1116,32 @@ public sealed partial class WallpaperRenderingTests
         var screenshot = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
         screenshot.Freeze();
         return screenshot;
+    }
+
+    private static void AssertSummaryVisibility(JsonElement visibility, string state)
+    {
+        foreach (var layer in visibility.EnumerateObject())
+            Assert.True(layer.Value.GetBoolean(), $"The {state} summary {layer.Name} was not visible.");
+    }
+
+    private static void AssertSummaryLayer(JsonElement paint, string state, string surface, string expectedBackground,
+        bool generated = false)
+    {
+        var content = generated ? paint[0].GetString() : null;
+        var offset = generated ? 1 : 0;
+        var background = paint[offset].GetString();
+        var image = paint[offset + 1].GetString();
+        Assert.True((!generated || content == "\"\"") && background == expectedBackground && image == "none",
+            $"Unexpected {state} {surface} paint: content {content ?? "not generated"}, " +
+            $"background {background} (expected {expectedBackground}), image {image}.");
+    }
+
+    private static void AssertComposerPixel(BitmapSource screenshot, int x, int y, string state, string surface,
+        Color expected)
+    {
+        var actual = ReadPixel(screenshot, x, y);
+        Assert.True(Near(actual, expected),
+            $"Unexpected {state} {surface} pixel at ({x},{y}): {actual} (expected {expected}).");
     }
 
     private static void AssertWallpaperPixels(BitmapSource screenshot, Color expectedLeft,

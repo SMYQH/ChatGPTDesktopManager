@@ -9,6 +9,9 @@ internal static class WallpaperStyle
     private const string ActivePage = """:not([data-app-shell-active-page="false"], [data-app-shell-active-page="false"] *, [hidden], [hidden] *)""";
     internal const string MainSurface = """:is([data-app-shell-main-surface], main.main-surface, main[class*="MainContentSurface"])""" + ActivePage;
     private const string ThreadFooter = """.thread-scroll-container > :has(> [data-thread-scroll-footer])""";
+    private const string ComposerSurface = MainSurface + " [data-composer-layout]" + ActivePage;
+    private const string TaskSummary = """[data-summary-panel-variant="summary"]""";
+    private const string TaskSummaryHeader = TaskSummary + """ header[class~="bg-surface-elevated-secondary"]""";
     private const string TurnDiffCard = """[data-transcript-spacing] [class~="bg-surface-elevated-secondary/50"]:has(> [class~="group/turn-diff-header"])""";
     private const string ApplicationMenuShell = """:root[data-codex-window-chrome="application-menu"] body:has(""" + MainSurface + ")";
     private const string ApplicationMenuBar = $$"""
@@ -37,6 +40,7 @@ internal static class WallpaperStyle
             [data-composer-attachment-pill],
             {{ThreadFooter}},
             {{TurnDiffCard}},
+            {{TaskSummary}}, {{TaskSummaryHeader}},
             [data-app-shell-pane-frame], [data-app-shell-pane-frame] .bg-surface,
             :is(div, section, aside).bg-token-main-surface-primary
         ){{ActivePage}},
@@ -92,8 +96,16 @@ internal static class WallpaperStyle
                     (parseFloat(paint.borderBottomWidth) > 0 && paint.borderBottomColor !== "rgba(0, 0, 0, 0)"))
                     return false;
             }
+            for (const composer of document.querySelectorAll(`{{ComposerSurface}}`)) {
+                if (visible(composer) && getComputedStyle(composer).backdropFilter !== "none")
+                    return false;
+            }
             for (const footer of document.querySelectorAll(`{{MainSurface}} {{ThreadFooter}}{{ActivePage}}`)) {
                 if (visible(footer) && (!clear(getComputedStyle(footer, "::before")) || !clear(getComputedStyle(footer, "::after"))))
+                    return false;
+            }
+            for (const header of document.querySelectorAll(`{{MainSurface}} {{TaskSummaryHeader}}{{ActivePage}}`)) {
+                if (visible(header) && !clear(getComputedStyle(header, "::before")))
                     return false;
             }
             return true;
@@ -184,9 +196,13 @@ internal static class WallpaperStyle
                 border-bottom-color: transparent !important;
                 box-shadow: none !important;
             }
+            {{ComposerSurface}} {
+                backdrop-filter: none !important;
+            }
             {{ApplicationMenuShell}} :is(#application-menu-content[data-radix-menubar-content], [data-radix-menubar-sub-content]) {
                 background-color: rgb(from var(--color-codex-application-menu, Canvas) r g b / 80%) !important;
             }
+            {{MainSurface}} {{TaskSummaryHeader}}{{ActivePage}}::before,
             {{MainSurface}} {{ThreadFooter}}{{ActivePage}}::before,
             {{MainSurface}} {{ThreadFooter}}{{ActivePage}}::after {
                 background: transparent !important;

@@ -245,6 +245,105 @@ public sealed class RendererBoundaryTests
     }
 
     [Fact]
+    public async Task CancellingStartupDiscardsALateListenerProbe()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var probeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = WindowsChatGptRendererSession.WaitForVerifiedListenerAsync(() =>
+        {
+            probeStarted.TrySetResult();
+            finishProbe.Task.GetAwaiter().GetResult();
+            return 43210;
+        }, () => false, cancellation.Token);
+
+        try
+        {
+            await probeStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), token);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => waiting.WaitAsync(TimeSpan.FromSeconds(3), token));
+        }
+        finally
+        {
+            finishProbe.TrySetResult();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellingEnableAfterTheWarningSkipsLaunch(bool chatGptRunning)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        try
+        {
+            var warned = false;
+            var launches = 0;
+            using var renderer = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
+                _ => Task.FromResult(new ChatGptProcessState(warned && chatGptRunning ? [DateTimeOffset.UtcNow] : [],
+                    HasUnknownProcess: false)),
+                findOfficialExecutable: _ => @"C:\WindowsApps\app\ChatGPT.exe",
+                launch: (_, _, _) =>
+                {
+                    launches++;
+                    return int.MaxValue;
+                });
+            renderer.RecoveryStateChanged += (_, _) =>
+            {
+                if (renderer.PortStatus == CdpPortStatus.ClosureUnconfirmed)
+                {
+                    warned = true;
+                    cancellation.Cancel();
+                }
+            };
+            var service = new ThemeApplicationService(renderer);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StartAsync(true, cancellation.Token));
+
+            Assert.True(warned);
+            Assert.Equal(0, launches);
+            Assert.Equal(chatGptRunning, File.Exists(marker));
+            Assert.Equal(chatGptRunning ? CdpPortStatus.ClosureUnconfirmed : CdpPortStatus.Closed, service.PortStatus);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CancellingDuringActivationKeepsTheRecoveryRecord()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        try
+        {
+            using var renderer = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
+                _ => Task.FromResult(new ChatGptProcessState([], HasUnknownProcess: false)));
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => renderer.ActivateWithRecoveryAsync(() =>
+            {
+                cancellation.Cancel();
+                return int.MaxValue;
+            }, cancellation.Token));
+
+            Assert.True(File.Exists(marker));
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, renderer.PortStatus);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task StartupClosedApplyAndRestoreDoNotLaunchChatGpt()
     {
         var directory = Directory.CreateTempSubdirectory();

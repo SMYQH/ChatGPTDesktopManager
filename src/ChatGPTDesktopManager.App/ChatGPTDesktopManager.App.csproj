@@ -10,7 +10,7 @@
     <PlatformTarget Condition="'$(Platform)' == 'ARM64'">arm64</PlatformTarget>
     <PlatformTarget Condition="'$(PlatformTarget)' == ''">x64</PlatformTarget>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$(PlatformTarget)</RuntimeIdentifier>
-    <Version>0.0.9</Version>
+    <Version>0.1.0</Version>
     <UseWinUI>true</UseWinUI>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <WinUISDKReferences>false</WinUISDKReferences>
