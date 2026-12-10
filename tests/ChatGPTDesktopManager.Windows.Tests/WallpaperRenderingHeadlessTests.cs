@@ -398,6 +398,232 @@ public sealed partial class WallpaperRenderingTests
         }
     }
 
+    [Fact(Skip = "Set DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM to the Chromium executable to run the headless regression.",
+        SkipUnless = nameof(HeadlessChromiumRequested))]
+    public async Task Headless_chromium_clears_expanded_changes_panes_and_restores_them()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        var executable = Path.GetFullPath(Environment.GetEnvironmentVariable(HeadlessBrowserSetting)
+            ?? throw new InvalidOperationException($"{HeadlessBrowserSetting} is not set."));
+        Assert.True(File.Exists(executable), $"Chromium executable does not exist: {executable}");
+
+        var styles = await ImportWallpaperStylesAsync(token);
+        var profile = Directory.CreateTempSubdirectory("desktop-manager-wallpaper-headless-changes-");
+        try
+        {
+            var resultPath = $"/result/{Guid.NewGuid():N}";
+            var fixture = BuildChangesHeadlessFixture(styles, RenderTint(AdjustedTransparency), resultPath);
+            var process = await RunHeadlessChromiumWithResultAsync(executable, profile.FullName, fixture, resultPath,
+                token);
+            Assert.True(process.ExitCode is null or 0,
+                $"Headless Chromium failed.\n{process.StandardError}\n{process.StandardOutput}\n{ReadFailure(process)}");
+            Assert.True(process.FixtureState == "complete",
+                $"Headless fixture did not reach its completion marker.\n{ReadFailure(process)}");
+            using var result = ReadHeadlessResult(process);
+            Assert.Equal("verified", result.RootElement.GetProperty("state").GetString());
+        }
+        catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Headless Chromium Changes checks did not finish within 60 seconds: {executable}");
+        }
+        finally
+        {
+            await DeleteProfileAsync(profile.FullName);
+        }
+    }
+
+    private static string BuildChangesHeadlessFixture((string Wallpaper, string Tint) styles, string adjustedTint,
+        string resultPath)
+    {
+        var script = """
+            <script>
+            (async () => {
+                const report = async (state, value) => {
+                    const response = await fetch(__RESULT_PATH__, {
+                        method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ state, value })
+                    });
+                    if (!response.ok) throw new Error("The fixture result endpoint returned " + response.status + ".");
+                };
+                try {
+                    document.body.style.setProperty("--color-surface", "white");
+                    const installed = document.createElement("style");
+                    installed.textContent = `
+                        [data-changes-review] {
+                            position: absolute; top: 60px; left: 20px; width: 220px; height: 140px;
+                            background: var(--app-shell-panel-background, var(--color-surface));
+                        }
+                        [data-changes-review] > [data-app-action-review-scroll],
+                        [data-changes-review] [class~="group/file-diff"],
+                        [data-changes-review] [class~="group/file-diff"] > div[role="presentation"], diffs-container {
+                            --codex-diffs-surface: var(--color-surface);
+                            background: var(--codex-diffs-surface);
+                        }
+                        [data-changes-review] > [data-app-action-review-scroll],
+                        [data-changes-review] [class~="group/file-diff"] { position: absolute; inset: 0; }
+                        [data-changes-review] [class~="group/file-diff"] > div[role="presentation"] {
+                            position: absolute; inset: 0 0 auto; height: 20px;
+                        }
+                        [data-changes-review] diffs-container { position: absolute; inset: 24px 0 0; }
+                        [data-changes-unrelated] { position: absolute; top: 170px; left: 260px; width: 120px; height: 80px; }
+                    `;
+                    document.head.append(installed);
+
+                    const createHost = () => {
+                        const host = document.createElement("diffs-container");
+                        host.attachShadow({ mode: "open" }).innerHTML = `
+                            <style>
+                              :host {
+                                --diffs-light-bg: rgb(204, 255, 204); --diffs-dark-bg: rgb(255, 204, 204);
+                                background-color: var(--codex-diffs-surface);
+                              }
+                              [data-diffs-header], :is([data-diff], [data-file]) {
+                                --codex-diffs-surface: var(--color-surface);
+                                --diffs-bg: var(--codex-diffs-surface) !important;
+                                background-color: var(--diffs-bg);
+                                position: absolute; left: 0; width: 100%; height: 16px;
+                              }
+                              [data-diffs-header] { top: 0; }
+                              [data-diff] { top: 20px; height: 32px; }
+                              [data-file] { top: 56px; }
+                              [data-diff-gutter], [data-diff-line] {
+                                position: absolute; top: 0; width: 20px; height: 16px;
+                              }
+                              [data-diff-gutter="added"] { left: 0; background-color: var(--diffs-light-bg); }
+                              [data-diff-gutter="deleted"] { left: 24px; background-color: var(--diffs-dark-bg); }
+                              [data-diff-line][data-selected="true"] { left: 48px; background-color: rgb(0, 0, 255); }
+                            </style>
+                            <div data-diffs-header></div>
+                            <div data-diff>
+                              <span data-diff-gutter="added"></span><span data-diff-gutter="deleted"></span>
+                              <span data-diff-line data-selected="true"></span>
+                            </div>
+                            <div data-file></div>`;
+                        return host;
+                    };
+                    const createReview = parent => {
+                        const backing = document.createElement("div");
+                        backing.className = "bg-[var(--app-shell-panel-background,var(--color-surface))]";
+                        backing.setAttribute("data-changes-review", "");
+                        const scroll = document.createElement("div");
+                        scroll.setAttribute("data-app-action-review-scroll", "");
+                        const card = document.createElement("div");
+                        card.className = "group/file-diff";
+                        const sticky = document.createElement("div");
+                        sticky.className = "sticky";
+                        sticky.setAttribute("role", "presentation");
+                        const host = createHost();
+                        card.append(sticky, host);
+                        scroll.append(card);
+                        backing.append(scroll);
+                        parent.append(backing);
+                        return { layers: { backing, scroll, card, sticky, host }, host };
+                    };
+                    const layout = document.querySelector(
+                        'main[data-app-shell-main-surface]:not([data-app-shell-active-page="false"]) ' +
+                        "[data-app-shell-main-content-layout]");
+                    layout.style.position = "relative";
+                    const active = createReview(layout);
+                    const inactive = createReview(document.querySelector(
+                        'main[data-app-shell-active-page="false"]'));
+                    const unrelated = createHost();
+                    unrelated.setAttribute("data-changes-unrelated", "");
+                    layout.append(unrelated);
+
+                    const white = "rgb(255, 255, 255)", clear = "rgba(0, 0, 0, 0)";
+                    const expect = (condition, message) => { if (!condition) throw new Error(message); };
+                    const expectPaint = (element, color, label) => {
+                        const style = getComputedStyle(element);
+                        expect(style.backgroundColor === color && style.backgroundImage === "none",
+                            label + ": " + style.backgroundColor + ", " + style.backgroundImage);
+                    };
+                    const expectHost = (host, color, surface, label) => {
+                        const style = getComputedStyle(host), shadow = host.shadowRoot;
+                        expectPaint(host, color, label + " host");
+                        expect(style.getPropertyValue("--color-surface").trim() === surface &&
+                            style.getPropertyValue("--codex-diffs-surface").trim() === surface,
+                            label + " host surface: " + style.getPropertyValue("--color-surface") + ", " +
+                            style.getPropertyValue("--codex-diffs-surface"));
+                        for (const selector of ["[data-diffs-header]", "[data-diff]", "[data-file]"]) {
+                            const wrapper = getComputedStyle(shadow.querySelector(selector));
+                            expect(wrapper.backgroundColor === color && wrapper.backgroundImage === "none" &&
+                                wrapper.getPropertyValue("--codex-diffs-surface").trim() === surface &&
+                                wrapper.getPropertyValue("--diffs-bg").trim() === surface, label + " " + selector + ": " +
+                                wrapper.backgroundColor + ", " + wrapper.getPropertyValue("--diffs-bg"));
+                        }
+                        expect(style.getPropertyValue("--diffs-light-bg").trim() === "rgb(204, 255, 204)" &&
+                            style.getPropertyValue("--diffs-dark-bg").trim() === "rgb(255, 204, 204)",
+                            label + " accent defaults changed");
+                        for (const [selector, color] of [["[data-diff-gutter=\"added\"]", "rgb(204, 255, 204)"],
+                            ["[data-diff-gutter=\"deleted\"]", "rgb(255, 204, 204)"],
+                            ["[data-diff-line][data-selected=\"true\"]", "rgb(0, 0, 255)"]])
+                            expectPaint(shadow.querySelector(selector), color, label + " " + selector);
+                    };
+                    const expectReview = (review, color, surface, label) => {
+                        for (const [name, element] of Object.entries(review.layers))
+                            expectPaint(element, color, label + " " + name);
+                        expectHost(review.host, color, surface, label);
+                    };
+                    const visible = element => {
+                        const rect = element.getBoundingClientRect();
+                        return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 &&
+                            rect.top < innerHeight && rect.left < innerWidth &&
+                            element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+                    };
+                    const expectVisible = label => {
+                        const shadow = active.host.shadowRoot;
+                        for (const element of [...Object.values(active.layers),
+                            ...["[data-diffs-header]", "[data-diff]", "[data-file]", "[data-diff-gutter]",
+                                "[data-diff-line]"].map(selector => shadow.querySelector(selector))])
+                            expect(visible(element), label + " hidden layer");
+                    };
+                    const expectOfficial = (color, surface, label) => {
+                        expectReview(active, color, surface, label + " active");
+                        expectReview(inactive, white, "white", label + " inactive");
+                        expectHost(unrelated, white, "white", label + " unrelated");
+                        expectVisible(label);
+                    };
+
+                    expectOfficial(white, "white", "before");
+                    const wallpaper = document.createElement("style"), tint = document.createElement("style");
+                    document.head.append(wallpaper, tint);
+                    wallpaper.textContent = __WALLPAPER__;
+                    tint.textContent = __ADJUSTED_TINT__;
+                    const verify = () => (__VERIFY__)(__ADJUSTED_PERCENT__);
+                    expect(await verify() === "verified", "applied Changes probe did not verify");
+                    const header = active.host.shadowRoot.querySelector("[data-diffs-header]");
+                    header.style.setProperty("background-color", "white", "important");
+                    expect(await verify() === "background-covered", "shadow header obstruction was not detected");
+                    header.style.removeProperty("background-color");
+                    expect(await verify() === "verified", "shadow header obstruction did not clear");
+                    expectOfficial(clear, "transparent", "applied");
+                    wallpaper.textContent = "";
+                    tint.textContent = "";
+                    expectOfficial(white, "white", "restored");
+                    await report("complete", { state: "verified" });
+                } catch (error) {
+                    try {
+                        await report("failed", { error: error instanceof Error ? error.stack ?? error.message : String(error) });
+                    } catch (reportError) {
+                        console.error("The fixture could not report its failure.", reportError);
+                    }
+                }
+            })();
+            </script>
+            """;
+
+        script = script
+            .Replace("__VERIFY__", WallpaperStyle.VerifyFunction, StringComparison.Ordinal)
+            .Replace("__ADJUSTED_PERCENT__", SurfacePercentLiteral(AdjustedTransparency), StringComparison.Ordinal)
+            .Replace("__RESULT_PATH__", InlineScriptString(resultPath), StringComparison.Ordinal)
+            .Replace("__WALLPAPER__", InlineScriptString(styles.Wallpaper), StringComparison.Ordinal)
+            .Replace("__ADJUSTED_TINT__", InlineScriptString(adjustedTint), StringComparison.Ordinal);
+        return FixtureHtml.Replace("</html>", script + "</html>", StringComparison.Ordinal)
+            .Replace("default-src 'none';", "default-src 'none'; connect-src 'self';", StringComparison.Ordinal);
+    }
+
     private static string BuildHeadlessFixture((string Wallpaper, string Tint) styles, string adjustedTint,
         string transparentTint, string opaqueTint, string? resultPath = null,
         bool reproduceInstalledComposerBlur = false, bool reproduceInstalledSummary = false)

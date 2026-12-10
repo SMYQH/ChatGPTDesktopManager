@@ -13,6 +13,11 @@ internal static class WallpaperStyle
     private const string TaskSummary = """[data-summary-panel-variant="summary"]""";
     private const string TaskSummaryHeader = TaskSummary + """ header[class~="bg-surface-elevated-secondary"]""";
     private const string TurnDiffCard = """[data-transcript-spacing] [class~="bg-surface-elevated-secondary/50"]:has(> [class~="group/turn-diff-header"])""";
+    private const string ReviewScroll = "[data-app-action-review-scroll]";
+    private const string ReviewBacking = """div[class~="bg-[var(--app-shell-panel-background,var(--color-surface))]"]:has(""" + ReviewScroll + ActivePage + ")";
+    private const string ReviewFile = ReviewScroll + """ [class~="group/file-diff"]""";
+    private const string ReviewFileHeader = ReviewFile + """ > div[role="presentation"][class~="sticky"]""";
+    private const string ReviewDiffHost = ReviewScroll + " diffs-container";
     private const string ApplicationMenuShell = """:root[data-codex-window-chrome="application-menu"] body:has(""" + MainSurface + ")";
     private const string ApplicationMenuBar = $$"""
         {{ApplicationMenuShell}} [data-app-shell-titlebar][data-app-shell-application-menu-bar="true"],
@@ -41,6 +46,7 @@ internal static class WallpaperStyle
             {{ThreadFooter}},
             {{TurnDiffCard}},
             {{TaskSummary}}, {{TaskSummaryHeader}},
+            {{ReviewBacking}}, {{ReviewScroll}}, {{ReviewFile}}, {{ReviewFileHeader}}, {{ReviewDiffHost}},
             [data-app-shell-pane-frame], [data-app-shell-pane-frame] .bg-surface,
             :is(div, section, aside).bg-token-main-surface-primary
         ){{ActivePage}},
@@ -107,6 +113,13 @@ internal static class WallpaperStyle
             for (const header of document.querySelectorAll(`{{MainSurface}} {{TaskSummaryHeader}}{{ActivePage}}`)) {
                 if (visible(header) && !clear(getComputedStyle(header, "::before")))
                     return false;
+            }
+            for (const host of document.querySelectorAll(`{{MainSurface}} {{ReviewDiffHost}}{{ActivePage}}`)) {
+                if (!visible(host) || !host.shadowRoot) continue;
+                for (const layer of host.shadowRoot.querySelectorAll("[data-diffs-header], [data-diff], [data-file]")) {
+                    if (visible(layer) && !clear(getComputedStyle(layer)))
+                        return false;
+                }
             }
             return true;
         };
@@ -198,6 +211,10 @@ internal static class WallpaperStyle
             }
             {{ComposerSurface}} {
                 backdrop-filter: none !important;
+            }
+            {{MainSurface}} {{ReviewDiffHost}}{{ActivePage}} {
+                /* The shadow tree derives its wallpaper-facing background from this inherited token. */
+                --color-surface: transparent !important;
             }
             {{ApplicationMenuShell}} :is(#application-menu-content[data-radix-menubar-content], [data-radix-menubar-sub-content]) {
                 background-color: rgb(from var(--color-codex-application-menu, Canvas) r g b / 80%) !important;
