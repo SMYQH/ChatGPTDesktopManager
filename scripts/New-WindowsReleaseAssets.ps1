@@ -1,11 +1,13 @@
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'PrepareAssets')]
 param(
     [Parameter(Mandatory)]
     [string] $Tag,
-    [Parameter(Mandatory)]
+    [Parameter(Mandatory, ParameterSetName = 'PrepareAssets')]
     [string] $DeliveryDirectory,
-    [Parameter(Mandatory)]
-    [string] $OutputDirectory
+    [Parameter(Mandatory, ParameterSetName = 'PrepareAssets')]
+    [string] $OutputDirectory,
+    [Parameter(Mandatory, ParameterSetName = 'ValidateTag')]
+    [switch] $ValidateTagOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,6 +17,7 @@ $version = ([xml](Get-Content -LiteralPath $project -Raw)).SelectSingleNode('/Pr
 if ($Tag -cne "v$version" -or $Tag -cnotmatch '^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$') {
     throw "The release tag must match the three-part project version v$version."
 }
+if ($ValidateTagOnly) { return }
 
 $delivery = (Resolve-Path -LiteralPath $DeliveryDirectory).Path
 $setup = Join-Path $delivery 'Setup.exe'

@@ -23,6 +23,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Verify the release tag matches the project version
+        shell: pwsh
+        run: ./scripts/New-WindowsReleaseAssets.ps1 -Tag $env:GITHUB_REF_NAME -ValidateTagOnly
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
@@ -54,6 +57,8 @@ jobs:
   publish:
     needs: delivery
     runs-on: windows-2025
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
     permissions:
       contents: write
     steps:
@@ -78,9 +83,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $files = @(Get-ChildItem -LiteralPath 'artifacts/public-release' -File)
+          $headers = @{
+            Accept = 'application/vnd.github+json'
+            Authorization = "Bearer $env:GH_TOKEN"
+          }
+          $release = Invoke-RestMethod -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/tags/$env:GITHUB_REF_NAME" `
+            -Headers $headers -SkipHttpErrorCheck -StatusCodeVariable status
+          if ($status -eq 200) {
+            $missing = @(foreach ($file in $files) {
+              $asset = $release.assets | Where-Object name -CEQ $file.Name
+              if (!$asset) {
+                $file.FullName
+                continue
+              }
+              $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($asset.state -ne 'uploaded' -or $asset.digest -cne "sha256:$hash") {
+                throw "Release asset '$($file.Name)' differs from this build."
+              }
+            })
+            if ($missing.Count) {
+              gh release upload $env:GITHUB_REF_NAME @missing --repo $env:GITHUB_REPOSITORY
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            return
+          }
+          if ($status -ne 404) { throw "Could not look up release $env:GITHUB_REF_NAME (HTTP $status)." }
+
           $changes = (git for-each-ref '--format=%(if:equals=tag)%(objecttype)%(then)%(contents:body)%(end)' $env:GITHUB_REF) -join "`n"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $files = @(Get-ChildItem -LiteralPath 'artifacts/public-release' -File | ForEach-Object FullName)
+          $paths = @($files.FullName)
           $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           $distribution = @"
           ## 下载与验证
@@ -93,5 +125,5 @@ jobs:
           "@
           $sections = @($changes.Trim(), $distribution) | Where-Object { $_ }
           $sections -join "`n`n" | Set-Content -LiteralPath $notes -Encoding utf8
-          gh release create $env:GITHUB_REF_NAME @files --repo $env:GITHUB_REPOSITORY --verify-tag --title "ChatGPT Desktop Manager $env:GITHUB_REF_NAME" --notes-file $notes
+          gh release create $env:GITHUB_REF_NAME @paths --repo $env:GITHUB_REPOSITORY --verify-tag --title "ChatGPT Desktop Manager $env:GITHUB_REF_NAME" --notes-file $notes
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
