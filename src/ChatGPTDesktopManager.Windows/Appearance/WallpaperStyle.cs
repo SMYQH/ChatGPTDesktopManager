@@ -91,8 +91,9 @@ internal static class WallpaperStyle
         const structureClear = () => {
             const visible = {{IsVisible}};
             const clear = paint => paint.backgroundImage === "none" && paint.backgroundColor === "rgba(0, 0, 0, 0)";
+            // Only a layer that still paints needs a viewport check.
             for (const layer of document.querySelectorAll(`{{BackgroundLayers}}`)) {
-                if (visible(layer) && !clear(getComputedStyle(layer)))
+                if (!clear(getComputedStyle(layer)) && visible(layer))
                     return false;
             }
             for (const bar of document.querySelectorAll(`{{ApplicationMenuBar}}`)) {
@@ -117,7 +118,7 @@ internal static class WallpaperStyle
             for (const host of document.querySelectorAll(`{{MainSurface}} {{ReviewDiffHost}}{{ActivePage}}`)) {
                 if (!visible(host) || !host.shadowRoot) continue;
                 for (const layer of host.shadowRoot.querySelectorAll("[data-diffs-header], [data-diff], [data-file]")) {
-                    if (visible(layer) && !clear(getComputedStyle(layer)))
+                    if (!clear(getComputedStyle(layer)) && visible(layer))
                         return false;
                 }
             }

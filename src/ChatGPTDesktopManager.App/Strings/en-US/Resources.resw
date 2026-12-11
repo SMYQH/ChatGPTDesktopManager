@@ -140,6 +140,7 @@
   <data name="ThemeTransparencyDescription.Text" xml:space="preserve"><value>A higher value shows more wallpaper; 0% keeps the surface opaque. Each theme keeps its own value.</value></data>
   <data name="ThemeTransparencyValue" xml:space="preserve"><value>Transparency: {0}%</value></data>
   <data name="ThemeTransparencyDefault" xml:space="preserve"><value>Transparency: {0}% · default</value></data>
+  <data name="ThemeTransparencyLoading" xml:space="preserve"><value>Loading transparency…</value></data>
   <data name="ThemeTransparencyReset.Content" xml:space="preserve"><value>Reset to default</value></data>
   <data name="ThemeTransparencySaveFailed" xml:space="preserve"><value>The transparency setting could not be saved.</value></data>
   <data name="ThemeTransparencySavedNotApplied" xml:space="preserve"><value>Wallpaper transparency saved. ChatGPT could not confirm the change. Select this wallpaper and choose Apply selected theme to retry.</value></data>

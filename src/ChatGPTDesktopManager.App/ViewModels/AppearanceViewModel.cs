@@ -18,6 +18,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     private CancellationTokenSource? _operation;
     private int _transparency = WallpaperTransparency.Default;
     private bool _followsDefault = true;
+    private bool _isTransparencyLoading;
     private int _transparencyLoad;
     private readonly SemaphoreSlim _transparencyOperations = new(1, 1);
     private readonly object _transparencyStateLock = new();
@@ -38,11 +39,14 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         get => _selected;
         set
         {
-            if (!SetProperty(ref _selected, value))
+            if (_selected == value)
                 return;
 
+            var load = Interlocked.Increment(ref _transparencyLoad);
+            IsTransparencyLoading = value?.Wallpaper is not null;
+            SetProperty(ref _selected, value);
             OnPropertyChanged(nameof(CanAdjustTransparency));
-            _ = LoadTransparencyAsync(value?.Id);
+            _ = LoadTransparencyAsync(value?.Wallpaper is null ? null : value.Id, load);
         }
     }
 
@@ -61,6 +65,12 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     }
 
     public bool CanAdjustTransparency => Selected?.Wallpaper is not null;
+
+    public bool IsTransparencyLoading
+    {
+        get => _isTransparencyLoading;
+        private set => SetProperty(ref _isTransparencyLoading, value);
+    }
 
     public string? LibraryStatusKey
     {
@@ -363,19 +373,20 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         }, canCancel: false);
     }
 
-    private async Task LoadTransparencyAsync(string? themeId)
+    private async Task LoadTransparencyAsync(string? themeId, int load)
     {
-        var load = Interlocked.Increment(ref _transparencyLoad);
         if (themeId is not null && GetPendingTransparency(themeId) is { } pending)
         {
             SetTransparency(pending, themeId, trackChange: false);
             FollowsDefault = false;
+            IsTransparencyLoading = false;
             return;
         }
         if (themeId is null || transparencyStore is null)
         {
             SetTransparency(WallpaperTransparency.Default, themeId, trackChange: false);
             FollowsDefault = true;
+            IsTransparencyLoading = false;
             return;
         }
 
@@ -383,6 +394,9 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         await _transparencyOperations.WaitAsync();
         try
         {
+            if (load != Volatile.Read(ref _transparencyLoad))
+                return;
+
             try
             {
                 var stored = await transparencyStore.ReadAsync(themeId, CancellationToken.None);
@@ -406,6 +420,8 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         }
         finally
         {
+            if (load == Volatile.Read(ref _transparencyLoad))
+                IsTransparencyLoading = false;
             _transparencyOperations.Release();
         }
     }

@@ -136,7 +136,8 @@ public sealed partial class AppearancePage : Page
             return;
         }
 
-        if (e.PropertyName is nameof(AppearanceViewModel.Transparency) or nameof(AppearanceViewModel.FollowsDefault))
+        if (e.PropertyName is nameof(AppearanceViewModel.Transparency) or nameof(AppearanceViewModel.FollowsDefault)
+            or nameof(AppearanceViewModel.IsTransparencyLoading))
         {
             RefreshTransparencyControls();
             return;
@@ -220,7 +221,7 @@ public sealed partial class AppearancePage : Page
 
     private void OnTransparencyChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
-        if (_updatingSlider)
+        if (_updatingSlider || ViewModel.IsTransparencyLoading)
             return;
 
         ViewModel.ChooseTransparency((int)Math.Round(e.NewValue, MidpointRounding.AwayFromZero));
@@ -340,8 +341,10 @@ public sealed partial class AppearancePage : Page
     private void RefreshTransparencyControls()
     {
         var adjustable = ViewModel.CanAdjustTransparency;
-        var available = !ViewModel.IsBusy;
+        var loading = ViewModel.IsTransparencyLoading;
+        var available = !ViewModel.IsBusy && !loading;
         TransparencyPanel.Visibility = adjustable ? Visibility.Visible : Visibility.Collapsed;
+        TransparencySlider.Visibility = loading ? Visibility.Collapsed : Visibility.Visible;
         TransparencySlider.IsEnabled = available && adjustable;
         TransparencyResetButton.IsEnabled = available && adjustable && !ViewModel.FollowsDefault;
         if (Math.Abs(TransparencySlider.Value - ViewModel.Transparency) > 0.5)
@@ -350,7 +353,10 @@ public sealed partial class AppearancePage : Page
             TransparencySlider.Value = ViewModel.Transparency;
             _updatingSlider = false;
         }
-        UpdateTransparencyLabel();
+        if (loading)
+            TransparencyValue.Text = Strings.Get("ThemeTransparencyLoading");
+        else
+            UpdateTransparencyLabel();
     }
 
     private static void ShowStatus(TextBlock status, string? key)

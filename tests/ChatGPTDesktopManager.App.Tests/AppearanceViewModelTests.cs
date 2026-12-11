@@ -605,6 +605,59 @@ public sealed class AppearanceViewModelTests
     }
 
     [Fact]
+    public async Task SupersededTransparencyReadKeepsLatestSelectionLoading()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(2);
+        var previous = new ThemeManifest(1, "previous", "Previous", "", "assets/previous.png");
+        var superseded = new ThemeManifest(1, "superseded", "Superseded", "", "assets/superseded.png");
+        var latest = new ThemeManifest(1, "latest", "Latest", "", "assets/latest.png");
+        var supersededRead = new BlockingTransparencyStore(55);
+        var latestRead = new BlockingTransparencyStore(80);
+        var transparency = new MemoryTransparencyStore((id, cancellationToken) => id switch
+        {
+            "superseded" => supersededRead.ReadAsync(id, cancellationToken),
+            "latest" => latestRead.ReadAsync(id, cancellationToken),
+            _ => null
+        });
+        await transparency.WriteAsync(previous.Id, 40, token);
+        var library = new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore());
+        var viewModel = new AppearanceViewModel(library, transparencyStore: transparency) { Selected = previous };
+        Assert.Equal(40, viewModel.Transparency);
+        Assert.False(viewModel.IsTransparencyLoading);
+
+        var loadingFinished = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(AppearanceViewModel.IsTransparencyLoading) && !viewModel.IsTransparencyLoading)
+                loadingFinished.TrySetResult(viewModel.Transparency);
+        };
+
+        try
+        {
+            viewModel.Selected = superseded;
+            Assert.True(viewModel.IsTransparencyLoading);
+            await supersededRead.ReadStarted.Task.WaitAsync(timeout, token);
+
+            viewModel.Selected = latest;
+            Assert.True(viewModel.IsTransparencyLoading);
+            supersededRead.ContinueRead.SetResult();
+            await latestRead.ReadStarted.Task.WaitAsync(timeout, token);
+
+            Assert.True(viewModel.IsTransparencyLoading);
+            Assert.False(loadingFinished.Task.IsCompleted);
+        }
+        finally
+        {
+            supersededRead.ContinueRead.TrySetResult();
+            latestRead.ContinueRead.TrySetResult();
+        }
+
+        Assert.Equal(80, await loadingFinished.Task.WaitAsync(timeout, token));
+        Assert.False(viewModel.IsTransparencyLoading);
+    }
+
+    [Fact]
     public async Task SelectingAThemeLoadsItsStoredTransparency()
     {
         var token = TestContext.Current.CancellationToken;
@@ -912,13 +965,15 @@ public sealed class AppearanceViewModelTests
         public Task WriteAsync(string themeId, int? transparency, CancellationToken token) => Task.CompletedTask;
     }
 
-    private sealed class MemoryTransparencyStore : IWallpaperTransparencyStore
+    private sealed class MemoryTransparencyStore(Func<string, CancellationToken, Task<int?>?>? readOverride = null)
+        : IWallpaperTransparencyStore
     {
         private readonly Dictionary<string, int> _values = new(StringComparer.Ordinal);
 
         public int Writes { get; private set; }
 
         public Task<int?> ReadAsync(string themeId, CancellationToken token) =>
+            readOverride?.Invoke(themeId, token) ??
             Task.FromResult(_values.TryGetValue(themeId, out var value) ? value : (int?)null);
 
         public Task WriteAsync(string themeId, int? transparency, CancellationToken token)

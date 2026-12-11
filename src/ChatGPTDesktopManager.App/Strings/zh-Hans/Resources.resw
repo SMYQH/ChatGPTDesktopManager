@@ -140,6 +140,7 @@
   <data name="ThemeTransparencyDescription.Text" xml:space="preserve"><value>数值越高，壁纸越明显；0% 表示表面完全不透明。每个主题单独记住此设置。</value></data>
   <data name="ThemeTransparencyValue" xml:space="preserve"><value>透明度：{0}%</value></data>
   <data name="ThemeTransparencyDefault" xml:space="preserve"><value>透明度：{0}% · 默认</value></data>
+  <data name="ThemeTransparencyLoading" xml:space="preserve"><value>正在加载透明度…</value></data>
   <data name="ThemeTransparencyReset.Content" xml:space="preserve"><value>恢复默认</value></data>
   <data name="ThemeTransparencySaveFailed" xml:space="preserve"><value>无法保存透明度设置。</value></data>
   <data name="ThemeTransparencySavedNotApplied" xml:space="preserve"><value>壁纸透明度已保存。ChatGPT 未能确认更改。请选择此壁纸并点击“应用所选主题”重试。</value></data>

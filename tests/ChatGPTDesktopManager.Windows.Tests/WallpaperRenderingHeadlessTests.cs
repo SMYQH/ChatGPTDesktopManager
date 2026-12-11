@@ -124,7 +124,9 @@ public sealed partial class WallpaperRenderingTests
             Assert.Equal("background-covered", root.GetProperty("opaqueTintDuringDecode").GetString());
             Assert.Equal("background-covered", root.GetProperty("settingsOpenedDuringDecode").GetString());
             Assert.Equal("verified", root.GetProperty("expanded").GetString());
+            Assert.Empty(ReadStrings(root.GetProperty("clearLayerGeometryReads")));
             Assert.Equal("background-covered", root.GetProperty("obstructed").GetString());
+            Assert.Equal("verified", root.GetProperty("offscreenOpaqueSettings").GetString());
             Assert.Equal("verified", root.GetProperty("cleared").GetString());
             Assert.Equal("background-covered", root.GetProperty("obstructedComposer").GetString());
             Assert.Equal("background-covered", root.GetProperty("obstructedComposerDisclaimer").GetString());
@@ -918,13 +920,30 @@ public sealed partial class WallpaperRenderingTests
                         settings.style.setProperty("background", "white", "important");
                     });
                     settings.removeAttribute("style");
+                    const composerBody = document.querySelector("[data-composer-body]");
+                    const structuralLayers = { settings, composerBody };
+                    const clearLayerGeometryReads = [];
+                    for (const [name, element] of Object.entries(structuralLayers)) {
+                        for (const method of ["getBoundingClientRect", "checkVisibility"]) {
+                            const original = element[method];
+                            element[method] = function (...args) {
+                                clearLayerGeometryReads.push(`${name}.${method}`);
+                                return original.apply(this, args);
+                            };
+                        }
+                    }
                     const expanded = await verify();
+                    for (const element of Object.values(structuralLayers)) {
+                        delete element.getBoundingClientRect;
+                        delete element.checkVisibility;
+                    }
                     const appliedStructuralPaint = readStructuralPaint();
                     settings.style.setProperty("background", "white", "important");
                     const obstructed = await verify();
+                    settings.style.transform = "translateX(-200vw)";
+                    const offscreenOpaqueSettings = await verify();
                     settings.removeAttribute("style");
                     const cleared = await verify();
-                    const composerBody = document.querySelector("[data-composer-body]");
                     composerBody.style.setProperty("background-color", "white", "important");
                     const obstructedComposer = await verify();
                     composerBody.removeAttribute("style");
@@ -1006,7 +1025,7 @@ public sealed partial class WallpaperRenderingTests
                         openedMenuHidden, openedMenuBackground, openedMenu, menuStripObstructions, obstructedMenuDecodes,
                         clearedMenuStrip,
                         wallpaperRemovedDuringDecode, opaqueTintDuringDecode, settingsOpenedDuringDecode,
-                        expanded, obstructed, cleared, obstructedComposer,
+                        expanded, clearLayerGeometryReads, obstructed, offscreenOpaqueSettings, cleared, obstructedComposer,
                         obstructedComposerDisclaimer, clearedComposerDisclaimer,
                         obstructedFooter, clearedFooter,
                         obstructedDiffRow, clearedDiffRow, obstructedMainContentTopFade, clearedMainContentTopFade,
