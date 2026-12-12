@@ -57,6 +57,7 @@ public partial class App : Microsoft.UI.Xaml.Application
         {
             await AppActivityLog.RecordAsync("app", "started");
             await AppActivityLog.RecordAsync("app", ManagerDeployment.InstalledExecutable is null ? "launch-portable" : "launch-installed");
+            await Task.Run(new Windows.Packages.ManagerInstaller(ManagerDeployment.DataDirectory).CleanupPreviousDownloads);
         });
     }
 

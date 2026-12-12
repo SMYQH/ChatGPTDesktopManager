@@ -244,6 +244,9 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 or "wallpaper-import-started" or "wallpaper-import-completed" or "wallpaper-import-failed" or "wallpaper-import-cancelled",
             "updates" => name is "manager-check-completed" or "manager-check-failed"
                 or "manager-check-started" or "manager-check-current" or "manager-check-available" or "manager-check-unavailable"
+                or "manager-check-unverified" or "manager-download-started" or "manager-download-verified"
+                or "manager-download-invalid" or "manager-download-cancelled" or "manager-download-failed"
+                or "manager-install-started" or "manager-install-launched" or "manager-install-cancelled" or "manager-install-failed"
                 or "schedule-save-completed" or "schedule-save-failed" or "notification-registration-failed"
                 or "schedule-save-started" or "schedule-save-conflict" or "schedule-save-access-denied"
                 or "schedule-state-inactive" or "schedule-state-conflict" or "schedule-state-failed"

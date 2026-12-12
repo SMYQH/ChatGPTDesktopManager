@@ -37,11 +37,15 @@ public sealed partial class MainWindow : Window
         Title = Strings.Get("AppTitle");
         AppTitleBar.Title = Title;
 
-        _shell = new ShellPage(AppWindow.Id);
+        _shell = new ShellPage(AppWindow.Id, Close);
         RootFrame.Content = _shell;
         AppWindow.Closing += (_, args) => args.Cancel = !CanCloseAfterSaving();
         _shell.ThemeRiskChanged += ToggleTray;
-        Closed += (_, _) => _tray?.Dispose();
+        Closed += (_, _) =>
+        {
+            _shell.DiscardManagerDownload();
+            _tray?.Dispose();
+        };
         ToggleTray(_shell.ThemeRisk);
     }
 

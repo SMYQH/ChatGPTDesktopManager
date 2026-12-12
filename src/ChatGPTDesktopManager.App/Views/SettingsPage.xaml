@@ -66,13 +66,16 @@
             <StackPanel Spacing="8">
                 <TextBlock x:Uid="SettingsManager" Style="{StaticResource SubtitleTextBlockStyle}" />
                 <TextBlock Text="{x:Bind ViewModel.InstalledVersionText}" TextWrapping="Wrap" />
-                <Button x:Uid="SettingsManagerCheck" x:Name="CheckButton" Click="OnCheck" />
+                <Button x:Uid="SettingsManagerCheck" x:Name="CheckButton" Click="OnCheck"
+                        AutomationProperties.AutomationId="CheckButton" />
                 <TextBlock x:Name="ManagerStatus" TextWrapping="Wrap" Visibility="Collapsed"
-                           AutomationProperties.LiveSetting="Polite" />
+                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ManagerStatus" />
+                <ProgressBar x:Name="ManagerProgress" Visibility="Collapsed" Maximum="100"
+                             Value="{x:Bind ViewModel.Percent, Mode=OneWay}" AutomationProperties.LabeledBy="{x:Bind ManagerStatus}" />
+                <Button x:Name="ManagerAction" Visibility="Collapsed" Click="OnManagerAction"
+                        Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="ManagerAction" />
                 <TextBox x:Uid="SettingsManagerDigest" x:Name="ManagerDigest" IsReadOnly="True" TextWrapping="Wrap"
                          Text="{x:Bind ViewModel.ManagerPackageSha256, Mode=OneWay}" Visibility="Collapsed" />
-                <HyperlinkButton x:Uid="SettingsOpenRelease" x:Name="ReleaseLink"
-                                 NavigateUri="{x:Bind ViewModel.Release, Mode=OneWay}" Visibility="Collapsed" />
             </StackPanel>
         </Border>
     </StackPanel>

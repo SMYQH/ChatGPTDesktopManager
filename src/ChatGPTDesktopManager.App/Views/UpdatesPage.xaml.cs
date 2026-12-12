@@ -8,6 +8,9 @@ public sealed partial class UpdatesPage : UserControl
 {
     private const double SideBySideMinimumWidth = 880;
 
+    internal bool IsBusy => ((InstallPage)Package.Content).ViewModel.IsBusy
+        || ((ManagedUpdatePolicyPage)Policy.Content).ViewModel.IsBusy;
+
     public UpdatesPage(InstallViewModel packages, Microsoft.UI.WindowId windowId, ManagedUpdatePolicyViewModel policy, bool canChangePolicy)
     {
         InitializeComponent();

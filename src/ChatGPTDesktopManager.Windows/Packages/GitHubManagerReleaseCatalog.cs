@@ -10,7 +10,7 @@ public sealed class GitHubManagerReleaseCatalog : IManagerReleaseCatalog
 {
     private const string Project = "SMYQH/ChatGPTDesktopManager";
     private const string Endpoint = "https://api.github.com/repos/" + Project + "/releases/latest";
-    private const string Releases = "https://github.com/" + Project + "/releases/";
+    internal const string Releases = "https://github.com/" + Project + "/releases/";
     private const string InstallerName = "Setup.exe";
     private const int MaximumResponseBytes = 256 * 1024;
     private const int InitialResponseBytes = 8 * 1024;
@@ -89,7 +89,7 @@ public sealed class GitHubManagerReleaseCatalog : IManagerReleaseCatalog
                 && HasText(asset, "state", "uploaded") && HasText(asset, "browser_download_url", download)
                 && asset.TryGetProperty("size", out var size) && size.ValueKind == JsonValueKind.Number
                 && size.TryGetInt64(out var length) && length > 0)
-                return new ManagerRelease(version, new Uri(page), InstallerName, ReadSha256(asset));
+                return new ManagerRelease(version, new Uri(page), InstallerName, ReadSha256(asset), length);
         }
 
         return null;

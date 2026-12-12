@@ -1,6 +1,7 @@
 namespace ChatGPTDesktopManager.Application.Updates;
 
-public sealed record ManagerRelease(Version Version, Uri ReleasePage, string PackageFileName, string? PackageSha256 = null);
+public sealed record ManagerRelease(Version Version, Uri ReleasePage, string PackageFileName, string? PackageSha256 = null,
+    long PackageSize = 0);
 
 public interface IManagerReleaseCatalog
 {

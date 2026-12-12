@@ -77,6 +77,7 @@ public sealed class GitHubManagerReleaseCatalogTests
         Assert.NotNull(result);
         Assert.Equal("Setup.exe", result.PackageFileName);
         Assert.Equal(new string('b', 64), result.PackageSha256);
+        Assert.Equal(1024, result.PackageSize);
     }
 
     [Theory]

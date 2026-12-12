@@ -23,8 +23,12 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     public event Action<bool>? ThemeRiskChanged;
     public bool ThemeRisk => _renderer.PortStatus != CdpPortStatus.Closed;
 
-    public ShellPage(Microsoft.UI.WindowId windowId)
+    private readonly Action _closeAfterUpdate;
+    private bool _startingUpdate;
+
+    public ShellPage(Microsoft.UI.WindowId windowId, Action closeAfterUpdate)
     {
+        _closeAfterUpdate = closeAfterUpdate;
         _viewModel = new ShellViewModel(this);
         _windowId = windowId;
         InitializeComponent();
@@ -55,6 +59,8 @@ public sealed partial class ShellPage : Page, IAppNavigationService
 
     public bool CanClose()
     {
+        if (_startingUpdate)
+            return false;
         if (_pages.GetValueOrDefault(ShellSection.Appearance) is AppearancePage current && current.ViewModel.IsBusy)
             return false;
         if (!ThemeRisk)
@@ -63,6 +69,30 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         ThemeNotice.Title = Strings.Get("ThemeMustRestoreBeforeExit");
         Select(ShellSection.Appearance);
         return false;
+    }
+
+    internal void DiscardManagerDownload() =>
+        (_pages.GetValueOrDefault(ShellSection.Settings) as SettingsPage)?.ViewModel.DiscardDownload();
+
+    private async Task<bool> StartManagerUpdateAsync(VerifiedManagerInstaller installer)
+    {
+        if (!CanClose() || _pages.GetValueOrDefault(ShellSection.Install) is UpdatesPage { IsBusy: true })
+            return false;
+        _startingUpdate = true;
+        Navigation.IsEnabled = false;
+        try
+        {
+            using var operation = UpdateSettings.Store.AcquirePackageOperation();
+            await FlushWallpaperTransparencyAsync();
+            if (ThemeRisk || AppearanceModel?.IsBusy == true)
+                return false;
+            return await Task.Run(() => installer.LaunchAsync(ManagerDeployment.InstalledExecutable is not null));
+        }
+        finally
+        {
+            _startingUpdate = false;
+            Navigation.IsEnabled = true;
+        }
     }
 
     public AppearanceViewModel? AppearanceModel =>
@@ -229,7 +259,8 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         if (section == ShellSection.Settings)
         {
             var manager = new ManagerUpdateCoordinator(new GitHubManagerReleaseCatalog(), ManagerDeployment.Version);
-            return new SettingsPage(new SettingsViewModel(manager, AppActivityLog.Log), _windowId);
+            return new SettingsPage(new SettingsViewModel(manager, new ManagerInstaller(AppDataDirectory), AppActivityLog.Log),
+                _windowId, StartManagerUpdateAsync, _closeAfterUpdate);
         }
 
         if (section == ShellSection.Diagnostics)

@@ -53,12 +53,48 @@ Root: HKLM; Subkey: "{#ProtocolKey}"; ValueType: string; ValueData: "URL:Dream S
 Root: HKLM; Subkey: "{#ProtocolKey}"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Check: RegisterThemeProtocol
 Root: HKLM; Subkey: "{#ProtocolKey}\shell\open\command"; ValueType: string; ValueData: """{app}\{#ManagerExe}"" ""----ms-protocol:%1"""; Check: RegisterThemeProtocol
 
+[Run]
+Filename: "{app}\{#ManagerExe}"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: IsManagerUpdate
+
 [UninstallRun]
 Filename: "{app}\{#ManagerExe}"; Parameters: "--remove-manager-schedules"; WorkingDir: "{app}"; Flags: runhidden; RunOnceId: "RemoveManagerSchedules"
 
 [Code]
 var
   ShouldRegisterThemeProtocol: Boolean;
+  ManagerUpdate: Boolean;
+
+function IsManagerUpdate: Boolean;
+begin
+  Result := ManagerUpdate;
+end;
+
+function InitializeSetup: Boolean;
+var
+  Token: String;
+  I: Integer;
+begin
+  Result := True;
+  Token := ExpandConstant('{param:ManagerUpdate|}');
+  if Token = '' then Exit;
+  Result := False;
+  if Length(Token) <> 32 then Exit;
+  for I := 1 to Length(Token) do
+    if Pos(Token[I], '0123456789abcdef') = 0 then Exit;
+
+  { Acknowledge elevation before the manager exits. Keep the normal AppMutex check as a second guard. }
+  CreateMutex('ChatGPTDesktopManager.Update.' + Token);
+  for I := 1 to 300 do
+  begin
+    if not CheckForMutexes('ChatGPTDesktopManager.IsRunning') then
+    begin
+      ManagerUpdate := True;
+      Result := True;
+      Exit;
+    end;
+    Sleep(100);
+  end;
+end;
 
 function GetFileAttributesW(FileName: String): LongWord;
   external 'GetFileAttributesW@kernel32.dll stdcall';

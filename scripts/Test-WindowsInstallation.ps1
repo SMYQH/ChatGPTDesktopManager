@@ -119,8 +119,33 @@ try {
         $savedData[$path] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
     }
 
-    $reinstall = Start-Process -FilePath $setup.FullName -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+    # Hold the installed app's mutex until Setup confirms it is ready for the handoff.
+    $token = [Guid]::NewGuid().ToString('N')
+    $lifetime = [Threading.Mutex]::new($false, 'ChatGPTDesktopManager.IsRunning')
+    try {
+        $updateArguments = $arguments + @('/NOCLOSEAPPLICATIONS', "/ManagerUpdate=$token")
+        $reinstall = Start-Process -FilePath $setup.FullName -ArgumentList $updateArguments -PassThru -WindowStyle Hidden
+        $ready = $null
+        $wait = [Diagnostics.Stopwatch]::StartNew()
+        while (![Threading.Mutex]::TryOpenExisting("ChatGPTDesktopManager.Update.$token", [ref] $ready)) {
+            if ($reinstall.HasExited -or $wait.Elapsed.TotalSeconds -gt 60) { throw 'Setup failed to signal readiness.' }
+            Start-Sleep -Milliseconds 100
+        }
+        $ready.Dispose()
+        if ($reinstall.HasExited) { throw 'Setup exited before the running manager could close.' }
+    }
+    finally { $lifetime.Dispose() }
+    if (!$reinstall.WaitForExit(120000)) { throw 'Setup did not finish after the manager closed.' }
     if ($reinstall.ExitCode -ne 0) { throw "Second Setup exit code $($reinstall.ExitCode)." }
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 250
+        $restarted = Get-Process -Name 'ChatGPTDesktopManager.App' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle } | Select-Object -First 1
+    } until ($restarted -or $wait.Elapsed.TotalSeconds -gt 30)
+    if (!$restarted) { throw 'The updated manager did not reopen.' }
+    if (!$restarted.CloseMainWindow() -or !$restarted.WaitForExit(15000)) { throw 'The updated manager did not close.' }
+    'Setup waited for the manager and reopened the installed application.'
     Assert-InstalledManager $setup.VersionInfo.FileVersionRaw
     foreach ($iconFile in 'AppIcon.ico', 'AppIcon.png') {
         if (!(Test-Path -LiteralPath (Join-Path $program "Assets/$iconFile") -PathType Leaf)) {

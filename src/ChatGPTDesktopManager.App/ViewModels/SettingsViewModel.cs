@@ -10,7 +10,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace ChatGPTDesktopManager.App.ViewModels;
 
-public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnosticLog? diagnostics = null) : ObservableObject
+public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerInstaller installer,
+    IDiagnosticLog? diagnostics = null) : ObservableObject
 {
     private bool _busy;
     private string _cacheDirectory = "";
@@ -18,7 +19,10 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
     private bool _keepPackage = true;
     private string _cacheMessage = "";
     private string _managerMessage = "";
-    private Uri? _release;
+    private ManagerRelease? _release;
+    private VerifiedManagerInstaller? _prepared;
+    private CancellationTokenSource? _download;
+    private int _percent;
     private string? _managerPackageSha256;
 
     public string InstalledVersionText => string.Format(CultureInfo.CurrentCulture,
@@ -45,7 +49,10 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
 
     public string CacheMessage { get => _cacheMessage; private set => SetProperty(ref _cacheMessage, value); }
     public string ManagerMessage { get => _managerMessage; private set => SetProperty(ref _managerMessage, value); }
-    public Uri? Release { get => _release; private set => SetProperty(ref _release, value); }
+    public ManagerRelease? Release { get => _release; private set => SetProperty(ref _release, value); }
+    public bool ReadyToInstall => _prepared is not null;
+    public bool IsDownloading => _download is not null;
+    public int Percent { get => _percent; private set => SetProperty(ref _percent, value); }
     public string? ManagerPackageSha256 { get => _managerPackageSha256; private set => SetProperty(ref _managerPackageSha256, value); }
     public bool IsBusy { get => _busy; private set => SetProperty(ref _busy, value); }
 
@@ -113,6 +120,7 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
         var outcome = "unavailable";
         return RunAsync("updates", "manager-check", async () =>
         {
+            DiscardDownload();
             Release = null;
             ManagerPackageSha256 = null;
             ManagerMessage = "";
@@ -125,14 +133,101 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
             };
             if (result.Status == ManagerUpdateStatus.Available && result.Release is { } release)
             {
+                if (!ManagerInstaller.CanDownload(release, manager.InstalledVersion))
+                {
+                    ManagerMessage = Strings.Get("SettingsManagerUnverified");
+                    outcome = "unverified";
+                    return;
+                }
                 ManagerMessage = string.Format(CultureInfo.CurrentCulture, Strings.Get("SettingsManagerAvailable"),
-                    DisplayVersion(release.Version), release.PackageFileName);
-                Release = release.ReleasePage;
+                    DisplayVersion(release.Version), release.PackageSize / 1048576d);
+                Release = release;
                 ManagerPackageSha256 = release.PackageSha256;
             }
             else
                 ManagerMessage = Strings.Get("SettingsManager" + result.Status);
         }, () => ManagerMessage = Strings.Get("SettingsManagerFailed"), () => outcome);
+    }
+
+    public void CancelDownload() => _download?.Cancel();
+
+    public void DiscardDownload()
+    {
+        CancelDownload();
+        _prepared?.Dispose();
+        _prepared = null;
+        OnPropertyChanged(nameof(ReadyToInstall));
+    }
+
+    public Task DownloadManagerAsync()
+    {
+        if (Release is not { } release || ReadyToInstall)
+            return Task.CompletedTask;
+        var outcome = "verified";
+        return RunAsync("updates", "manager-download", async () =>
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(20));
+            using var cancel = new CancellationTokenSource();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancel.Token);
+            _download = cancel;
+            Percent = 0;
+            OnPropertyChanged(nameof(IsDownloading));
+            ManagerMessage = Strings.Get("SettingsManagerDownloading");
+            var progress = new Progress<int>(value =>
+            {
+                if (_download == cancel)
+                    Percent = value;
+            });
+            try
+            {
+                _prepared = await Task.Run(() => installer.DownloadAsync(release, manager.InstalledVersion,
+                    progress, linked.Token));
+                if (cancel.IsCancellationRequested)
+                {
+                    DiscardDownload();
+                    cancel.Token.ThrowIfCancellationRequested();
+                }
+                OnPropertyChanged(nameof(ReadyToInstall));
+                ManagerMessage = string.Format(CultureInfo.CurrentCulture,
+                    Strings.Get(ManagerDeployment.InstalledExecutable is null ? "SettingsManagerPortable" : "SettingsManagerReady"),
+                    DisplayVersion(release.Version));
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                outcome = "cancelled";
+                ManagerMessage = Strings.Get("SettingsManagerCancelled");
+            }
+            catch (InvalidDataException)
+            {
+                outcome = "invalid";
+                ManagerMessage = Strings.Get("SettingsManagerUnverified");
+            }
+            finally
+            {
+                _download = null;
+                OnPropertyChanged(nameof(IsDownloading));
+            }
+        }, () => ManagerMessage = Strings.Get("SettingsManagerDownloadFailed"), () => outcome);
+    }
+
+    public async Task<bool> LaunchManagerAsync(Func<VerifiedManagerInstaller, Task<bool>> launch)
+    {
+        var started = false;
+        if (_prepared is not { } prepared)
+            return false;
+        await RunAsync("updates", "manager-install", async () =>
+        {
+            ManagerMessage = Strings.Get("SettingsManagerStarting");
+            started = await launch(prepared);
+            ManagerMessage = Strings.Get(started ? "SettingsManagerStarted" : "SettingsManagerNotStarted");
+            if (started)
+            {
+                DiscardDownload();
+                Release = null;
+                ManagerPackageSha256 = null;
+            }
+        }, () => ManagerMessage = Strings.Get("SettingsManagerNotStarted"), () => started ? "launched" : "cancelled");
+        return started;
     }
 
     private static string DisplayVersion(Version version) =>

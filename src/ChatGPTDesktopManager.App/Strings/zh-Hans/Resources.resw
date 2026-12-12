@@ -176,10 +176,9 @@
   <data name="SettingsManagerCheck.Content" xml:space="preserve"><value>检查管理器更新</value></data>
   <data name="SettingsManagerUnavailable" xml:space="preserve"><value>配置的来源当前没有管理器版本。</value></data>
   <data name="SettingsManagerCurrent" xml:space="preserve"><value>管理器已是最新版本。</value></data>
-  <data name="SettingsManagerAvailable" xml:space="preserve"><value>管理器 {0} 已发布。请在发行页面选择 {1}，并核对 SHA-256 校验和。</value></data>
+  <data name="SettingsManagerAvailable" xml:space="preserve"><value>管理器 {0} 已发布（{1:N1} MiB）。可从 GitHub 下载并验证 Setup.exe。</value></data>
   <data name="SettingsManagerDigest.Header" xml:space="preserve"><value>来自 GitHub 的 SHA-256</value></data>
   <data name="SettingsManagerFailed" xml:space="preserve"><value>无法检查管理器更新。</value></data>
-  <data name="SettingsOpenRelease.Content" xml:space="preserve"><value>打开发行页面</value></data>
   <data name="ScheduleTitle.Text" xml:space="preserve"><value>ChatGPT 桌面版更新计划</value></data>
   <data name="ScheduleManual" xml:space="preserve"><value>手动</value></data>
   <data name="ScheduleNotifyDaily" xml:space="preserve"><value>每日检查并通知</value></data>
@@ -239,4 +238,16 @@
   <data name="PackageAppXDisabled" xml:space="preserve"><value>AppX 部署服务 (AppXSvc) 已禁用。</value></data>
   <data name="PackageLicensingDisabled" xml:space="preserve"><value>客户端许可证服务 (ClipSVC) 已禁用。</value></data>
   <data name="PackagePolicyWarning" xml:space="preserve"><value>设备策略限制安装受信任的应用。请联系管理员。</value></data>
+  <data name="SettingsManagerUnverified" xml:space="preserve"><value>无法验证安装程序，请重新检查更新。未执行安装。</value></data>
+  <data name="SettingsManagerDownloading" xml:space="preserve"><value>正在下载并验证 Setup.exe…</value></data>
+  <data name="SettingsManagerDownload" xml:space="preserve"><value>下载更新</value></data>
+  <data name="SettingsManagerDownloadFailed" xml:space="preserve"><value>下载失败。请检查网络连接和可用空间后重试。</value></data>
+  <data name="SettingsManagerCancelled" xml:space="preserve"><value>已取消下载，可重新下载。</value></data>
+  <data name="SettingsManagerRun" xml:space="preserve"><value>启动安装程序</value></data>
+  <data name="SettingsManagerInstall" xml:space="preserve"><value>安装并重启管理器</value></data>
+  <data name="SettingsManagerReady" xml:space="preserve"><value>已核对 {0} 的 SHA-256 和版本。Windows 将请求批准运行未签名的 Setup.exe。管理器将关闭并在更新后重新打开。</value></data>
+  <data name="SettingsManagerPortable" xml:space="preserve"><value>已核对 {0} 的 SHA-256 和版本。便携副本保持不变。未签名的 Setup.exe 将在获得管理员批准后把管理器安装到 Program Files。</value></data>
+  <data name="SettingsManagerStarting" xml:space="preserve"><value>正在等待安装程序和 Windows 授权…</value></data>
+  <data name="SettingsManagerStarted" xml:space="preserve"><value>安装程序已启动。</value></data>
+  <data name="SettingsManagerNotStarted" xml:space="preserve"><value>更新未启动。请完成其他操作后重试，并在提示时批准安装。</value></data>
 </root>

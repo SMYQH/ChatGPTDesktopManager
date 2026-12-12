@@ -85,6 +85,10 @@ dotnet test tests/ChatGPTDesktopManager.Windows.Tests/ChatGPTDesktopManager.Wind
 
 ## GitHub release assets
 
+Manager versions starting with v0.2.1 download the stable release installer from Settings. An update requires the exact GitHub asset URL, size and SHA-256 digest. Setup's product name and four-part file version must match. Preserve the `/ManagerUpdate` handshake in future installers. After elevation the installer acknowledges the launch token, waits for the installed manager to close and relaunches it as the original user. Portable copies open the regular Setup wizard. The digest verifies the downloaded bytes against GitHub metadata. The installer remains unsigned.
+
+On disposable runners, the second installation in `Test-WindowsInstallation.ps1` holds the manager mutex until Setup signals readiness and checks that the installed window reopens. On an ordinary Windows account also test declining UAC, retrying and accepting it. Confirm that the original manager stays open after cancellation and that the new version retains preferences.
+
 Put the version summary on the first line of the annotated tag message. After a blank line, write the changes in Markdown. Windows Release uses that body in the published release notes.
 
 Check Windows CI for the release commit before pushing an approved `vMAJOR.MINOR.PATCH` tag that matches the app version. Windows Release builds the tagged x64 and ARM64 payloads, packages them, and runs the release asset checks. It publishes `Setup.exe`, the corresponding AGPL-3.0 source ZIP and `SHA256SUMS.txt`. The source ZIP contains build instructions, the license and notices. Obtain `protable.zip` from the workflow's `windows-portable` artifact. The first release used the `windows-delivery` artifact. Check Settings against the uploaded installer after publication. A source-only release leaves the installer offer unavailable. [Windows Release](https://github.com/SMYQH/ChatGPTDesktopManager/actions/workflows/release.yml) · [GitHub release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)

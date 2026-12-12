@@ -176,10 +176,9 @@
   <data name="SettingsManagerCheck.Content" xml:space="preserve"><value>Check for manager updates</value></data>
   <data name="SettingsManagerUnavailable" xml:space="preserve"><value>No manager release is available from the configured source.</value></data>
   <data name="SettingsManagerCurrent" xml:space="preserve"><value>The manager is up to date.</value></data>
-  <data name="SettingsManagerAvailable" xml:space="preserve"><value>Manager {0} is available. Choose {1} on the release page and verify its SHA-256 checksum.</value></data>
+  <data name="SettingsManagerAvailable" xml:space="preserve"><value>Manager {0} is available ({1:N1} MiB). Download and verify Setup.exe from GitHub.</value></data>
   <data name="SettingsManagerDigest.Header" xml:space="preserve"><value>SHA-256 from GitHub</value></data>
   <data name="SettingsManagerFailed" xml:space="preserve"><value>Could not check for manager updates.</value></data>
-  <data name="SettingsOpenRelease.Content" xml:space="preserve"><value>Open release</value></data>
   <data name="ScheduleTitle.Text" xml:space="preserve"><value>ChatGPT desktop update schedule</value></data>
   <data name="ScheduleManual" xml:space="preserve"><value>Manual</value></data>
   <data name="ScheduleNotifyDaily" xml:space="preserve"><value>Check daily and notify</value></data>
@@ -239,4 +238,16 @@
   <data name="PackageAppXDisabled" xml:space="preserve"><value>AppX Deployment Service (AppXSvc) is disabled.</value></data>
   <data name="PackageLicensingDisabled" xml:space="preserve"><value>Client License Service (ClipSVC) is disabled.</value></data>
   <data name="PackagePolicyWarning" xml:space="preserve"><value>Device policy restricts installation of trusted apps. Check with your administrator.</value></data>
+  <data name="SettingsManagerUnverified" xml:space="preserve"><value>Could not verify this installer. Check for updates again. Nothing was installed.</value></data>
+  <data name="SettingsManagerDownloading" xml:space="preserve"><value>Downloading and verifying Setup.exe…</value></data>
+  <data name="SettingsManagerDownload" xml:space="preserve"><value>Download update</value></data>
+  <data name="SettingsManagerDownloadFailed" xml:space="preserve"><value>Download failed. Check your connection and free space, then retry.</value></data>
+  <data name="SettingsManagerCancelled" xml:space="preserve"><value>Download canceled. You can try again.</value></data>
+  <data name="SettingsManagerRun" xml:space="preserve"><value>Open Setup</value></data>
+  <data name="SettingsManagerInstall" xml:space="preserve"><value>Install and restart manager</value></data>
+  <data name="SettingsManagerReady" xml:space="preserve"><value>Verified the SHA-256 and version for {0}. Windows will ask for approval to run unsigned Setup.exe. The manager will close and reopen after the update.</value></data>
+  <data name="SettingsManagerPortable" xml:space="preserve"><value>Verified the SHA-256 and version for {0}. This portable copy stays unchanged. Unsigned Setup.exe installs the manager in Program Files with administrator approval.</value></data>
+  <data name="SettingsManagerStarting" xml:space="preserve"><value>Waiting for Setup and Windows approval…</value></data>
+  <data name="SettingsManagerStarted" xml:space="preserve"><value>Setup started.</value></data>
+  <data name="SettingsManagerNotStarted" xml:space="preserve"><value>Update did not start. Finish other operations and approve Setup when prompted, then try again.</value></data>
 </root>
