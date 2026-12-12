@@ -141,7 +141,7 @@ try {
     do {
         Start-Sleep -Milliseconds 250
         $restarted = Get-Process -Name 'ChatGPTDesktopManager.App' -ErrorAction SilentlyContinue |
-            Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle } | Select-Object -First 1
+            Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
     } until ($restarted -or $wait.Elapsed.TotalSeconds -gt 30)
     if (!$restarted) { throw 'The updated manager did not reopen.' }
     if (!$restarted.CloseMainWindow() -or !$restarted.WaitForExit(15000)) { throw 'The updated manager did not close.' }
@@ -225,6 +225,10 @@ try {
         throw 'The scheduled update created a download cache without ChatGPT installed.'
     }
     'Install and updates repaired the daily task. Task Scheduler ran it successfully with ChatGPT absent.'
+}
+catch {
+    Write-Warning "Installation check failed before cleanup at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
+    throw
 }
 finally {
     try {
