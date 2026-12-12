@@ -3,7 +3,7 @@
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:controls="using:ChatGPTDesktopManager.App.Controls">
-    <Border Style="{StaticResource SettingsCardStyle}">
+    <Border Style="{StaticResource SettingsCardStyle}" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
         <StackPanel Spacing="8">
             <TextBlock x:Name="PackageHeading" x:Uid="PackageHeading" Style="{StaticResource SubtitleTextBlockStyle}"
                        AutomationProperties.HeadingLevel="2" TextWrapping="Wrap" />
@@ -12,12 +12,17 @@
                 <TextBlock x:Name="PlatformDetails" TextWrapping="Wrap" />
                 <TextBlock x:Name="StorageDetails" AutomationProperties.AutomationId="PackageStorageDetails"
                            TextWrapping="Wrap" />
+                <TextBlock x:Name="DeploymentWarnings" TextWrapping="Wrap" Visibility="Collapsed" />
             </StackPanel>
             <controls:WrapPanel>
                 <Button x:Uid="PackageCheck" AutomationProperties.AutomationId="CheckPackage"
                         Command="{x:Bind ViewModel.CheckCommand}" />
                 <Button x:Name="InstallButton" Command="{x:Bind ViewModel.InstallCommand}"
                         Style="{StaticResource AccentButtonStyle}" />
+                <Button x:Name="LocalButton" x:Uid="PackageLocal" Click="OnChooseLocal"
+                        AutomationProperties.AutomationId="InstallLocalPackage" />
+                <Button x:Name="OpenButton" x:Uid="PackageOpen" Click="OnOpen" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="OpenChatGpt" />
                 <Button x:Name="ReinstallButton" x:Uid="PackageReinstall" AutomationProperties.AutomationId="ReinstallPackage"
                         Command="{x:Bind ViewModel.ReinstallCommand}" Visibility="Collapsed" />
                 <Button x:Name="StopButton" Command="{x:Bind ViewModel.StopCommand}" Visibility="Collapsed" />

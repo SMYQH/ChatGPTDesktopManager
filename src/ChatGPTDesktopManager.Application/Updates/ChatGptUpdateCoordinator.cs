@@ -22,7 +22,7 @@ public sealed class ChatGptUpdateCoordinator(
     IChatGptInstallation installation,
     IPackageDownloadService download,
     IChatGptPackageInstaller installer,
-    string downloadDirectory)
+    string downloadDirectory, Action<string>? removeInstalledDownload = null)
 {
     public Task<ChatGptReleaseStatus> CheckAsync(CancellationToken cancellationToken) =>
         CheckAsync(architecture, catalog, installation, cancellationToken);
@@ -138,6 +138,8 @@ public sealed class ChatGptUpdateCoordinator(
             return new(installed is null ? PackageOperationStatus.NotInstalled : status, installed);
         }
 
+        if (status == PackageOperationStatus.Completed)
+            removeInstalledDownload?.Invoke(destination);
         return new(status, status == PackageOperationStatus.Completed ? release.Version : null);
     }
 }

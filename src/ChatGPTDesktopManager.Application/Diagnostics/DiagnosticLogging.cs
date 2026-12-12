@@ -5,13 +5,14 @@ namespace ChatGPTDesktopManager.Application.Diagnostics;
 public static class DiagnosticLogging
 {
     public static async Task RecordAsync(this IDiagnosticLog? log, string feature, string activity,
-        DiagnosticMeasurement? measurement = null)
+        DiagnosticMeasurement? measurement = null, int? nativeError = null, Version? packageVersion = null)
     {
         if (log is null)
             return;
         try
         {
-            await log.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, feature, activity, Measurement: measurement),
+            await log.WriteAsync(new DiagnosticEvent(DateTimeOffset.UtcNow, feature, activity,
+                NativeError: nativeError, Measurement: measurement, PackageVersion: packageVersion),
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

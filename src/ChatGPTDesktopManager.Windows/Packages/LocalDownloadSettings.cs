@@ -65,7 +65,7 @@ public sealed class LocalDownloadSettings(string stateDirectory)
         }
     }
 
-    internal static string ValidateLocalDirectory(string path)
+    public static string ValidateLocalDirectory(string path)
     {
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
             throw new ArgumentException("Select a directory on a local fixed drive.", nameof(path));

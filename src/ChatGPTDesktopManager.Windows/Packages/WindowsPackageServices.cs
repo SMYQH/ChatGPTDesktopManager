@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Application.Updates;
@@ -15,13 +16,36 @@ public sealed class WindowsPackageServices
     private readonly IDiagnosticLog? _diagnostics;
 
     public WindowsPackageServices(Func<string, PackageRelease, CancellationToken, Task<PackageOperationStatus>>? requestElevation = null,
-        IDiagnosticLog? diagnostics = null)
+        IDiagnosticLog? diagnostics = null, Func<CancellationToken, Task<bool>>? confirmClose = null)
     {
         _diagnostics = diagnostics;
-        _installer = new WindowsChatGptPackageInstaller(_verifier, requestElevation, diagnostics);
+        _installer = new WindowsChatGptPackageInstaller(_verifier, requestElevation, diagnostics, confirmClose);
     }
 
     public UninstallChatGpt CreateUninstall() => new(_installer);
+
+    public async Task<ChatGptInstallResult> InstallLocalAsync(string path, CancellationToken token)
+    {
+        try
+        {
+            var release = await _verifier.InspectLocalAsync(path, RequireArchitecture(), token).ConfigureAwait(false);
+            var status = await _installer.InstallAsync(path, release, token).ConfigureAwait(false);
+            var installed = await _installer.GetInstalledVersionAsync(CancellationToken.None).ConfigureAwait(false);
+            return new(status, installed);
+        }
+        catch (PackageVerificationException error)
+        {
+            return new(PackageOperationStatus.InvalidPackage, VerificationFailure: error.Failure);
+        }
+    }
+
+    public static Task OpenChatGptAsync() => Task.Run(() =>
+    {
+        if (WindowsChatGptPackageInstaller.FindInstalled(new global::Windows.Management.Deployment.PackageManager())
+            is not { IsDevelopmentMode: false })
+            throw new InvalidOperationException("The installed package is unavailable.");
+        Appearance.ChatGptDebugLauncher.Activate(null);
+    });
 
     public Task<PackageOperationStatus> ReinstallAsync(CancellationToken cancellationToken) =>
         _installer.ReinstallAsync(cancellationToken);
@@ -47,14 +71,40 @@ public sealed class WindowsPackageServices
         {
             space = null;
         }
-        return new PackageEnvironment(windowsVersion, windowsSupported, ReadArchitecture(), space);
+        return new PackageEnvironment(windowsVersion, windowsSupported, ReadArchitecture(), space, ReadWarnings());
     }, cancellationToken);
 
-    public ChatGptUpdateCoordinator CreateCoordinator(string cacheDirectory, bool resumeAfterRestart = true)
+    private static DeploymentWarning ReadWarnings()
+    {
+        static int? Read(string path, string name)
+        {
+            try
+            {
+                using var key = Registry.LocalMachine.OpenSubKey(path);
+                return key?.GetValue(name) as int?;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                return null;
+            }
+        }
+        return GetWarnings(Read(@"SYSTEM\CurrentControlSet\Services\AppXSvc", "Start"),
+            Read(@"SYSTEM\CurrentControlSet\Services\ClipSVC", "Start"),
+            Read(@"SOFTWARE\Policies\Microsoft\Windows\Appx", "AllowAllTrustedApps"));
+    }
+
+    internal static DeploymentWarning GetWarnings(int? deployment, int? licensing, int? policy) =>
+        (deployment == 4 ? DeploymentWarning.AppXSvc : 0)
+        | (licensing == 4 ? DeploymentWarning.ClipSVC : 0)
+        | (policy == 0 ? DeploymentWarning.Policy : 0);
+
+    public ChatGptUpdateCoordinator CreateCoordinator(DownloadPreferences preferences)
     {
         var architecture = RequireArchitecture();
-        var downloader = new ResumablePackageDownloadService(cacheDirectory, _verifier, resumeAfterRestart, _diagnostics);
-        return new ChatGptUpdateCoordinator(architecture, _catalog, _installer, downloader, _installer, cacheDirectory);
+        var downloader = new ResumablePackageDownloadService(preferences.CacheDirectory, _verifier,
+            preferences.ResumeAfterRestart, _diagnostics);
+        return new ChatGptUpdateCoordinator(architecture, _catalog, _installer, downloader, _installer,
+            preferences.CacheDirectory, preferences.KeepPackage ? null : PackageCacheRetention.RemoveInstalled);
     }
 
     private static PackageArchitecture RequireArchitecture() => ReadArchitecture() ?? throw new PlatformNotSupportedException();

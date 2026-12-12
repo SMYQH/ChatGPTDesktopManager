@@ -31,8 +31,7 @@ internal static class ScheduledChatGptUpdate
             }
 
             activity = "scheduled-failed";
-            var coordinator = new WindowsPackageServices(diagnostics: AppActivityLog.Log).CreateCoordinator(preferences.Downloads.CacheDirectory,
-                preferences.Downloads.ResumeAfterRestart);
+            var coordinator = new WindowsPackageServices(diagnostics: AppActivityLog.Log).CreateCoordinator(preferences.Downloads);
             var current = await coordinator.CheckForInstalledUpdateAsync(cancellationToken).ConfigureAwait(false);
             if (current.Failure != ChatGptReleaseCheckFailure.None)
             {
@@ -71,11 +70,7 @@ internal static class ScheduledChatGptUpdate
             {
                 PackageOperationStatus.Completed => "scheduled-installed",
                 PackageOperationStatus.Busy => "scheduled-deferred",
-                PackageOperationStatus.InvalidPackage => "scheduled-invalid-package",
-                PackageOperationStatus.AccessDenied => "scheduled-access-denied",
-                PackageOperationStatus.SourceChanged => "scheduled-source-changed",
-                PackageOperationStatus.InsufficientSpace => "scheduled-insufficient-space",
-                _ => "scheduled-failed"
+                _ => "scheduled-" + result.Status.DiagnosticOutcome()
             };
             return await ShowAsync(installed ? "ScheduledUpdateInstalled" : "ScheduledUpdateAvailable").ConfigureAwait(false);
         }
@@ -99,7 +94,7 @@ internal static class ScheduledChatGptUpdate
 
     private static async Task<int> ShowAsync(string key)
     {
-        var toast = new AppNotificationBuilder().AddText(Strings.Get("AppTitle")).AddText(Strings.Get(key)).BuildNotification();
+        var toast = new AppNotificationBuilder().MuteAudio().AddText(Strings.Get("AppTitle")).AddText(Strings.Get(key)).BuildNotification();
         var notifications = AppNotificationManager.Default;
         try
         {

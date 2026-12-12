@@ -82,12 +82,12 @@ internal static class PackageCacheRetention
         }
     }
 
-    private static void TryRemovePriorPackage(string receiptPath, string prefix, Version replacementVersion)
+    internal static void RemoveInstalled(string package)
     {
+        var receiptPath = package + ReceiptSuffix;
         try
         {
-            var package = receiptPath[..^ReceiptSuffix.Length];
-            if (!IsOlderPackage(package, prefix, replacementVersion) || !MatchesReceipt(receiptPath, package))
+            if (!MatchesReceipt(receiptPath, package))
                 return;
 
             File.Delete(package);
@@ -97,6 +97,13 @@ internal static class PackageCacheRetention
         {
             // Retry later if a lock or access error prevents removal.
         }
+    }
+
+    private static void TryRemovePriorPackage(string receiptPath, string prefix, Version replacementVersion)
+    {
+        var package = receiptPath[..^ReceiptSuffix.Length];
+        if (IsOlderPackage(package, prefix, replacementVersion))
+            RemoveInstalled(package);
     }
 
     private static bool IsOlderPackage(string path, string prefix, Version replacementVersion)

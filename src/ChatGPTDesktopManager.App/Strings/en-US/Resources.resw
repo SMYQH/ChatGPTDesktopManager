@@ -34,7 +34,12 @@
   <data name="InstallSeparateStorageDetails" xml:space="preserve"><value>{0:N2} GiB free on the download drive · {1:N2} GiB free on the Windows drive</value></data>
   <data name="InstallStorageUnavailable" xml:space="preserve"><value>Could not read available disk space. Check the download location in Settings.</value></data>
   <data name="PackageCompleted" xml:space="preserve"><value>Operation completed.</value></data>
-  <data name="PackageRegistrationPending" xml:space="preserve"><value>Update staged. Fully quit ChatGPT, including its tray icon, then reopen it to finish the update.</value></data>
+  <data name="PackageRegistrationPending" xml:space="preserve"><value>Windows staged the update. The previous version is still active. Save your work, then select Finish update.</value></data>
+  <data name="PackageFinishUpdate" xml:space="preserve"><value>Finish update</value></data>
+  <data name="PackageCloseTitle" xml:space="preserve"><value>Close ChatGPT to finish the update?</value></data>
+  <data name="PackageCloseMessage" xml:space="preserve"><value>ChatGPT or a background service is still running. Windows can force ChatGPT and its Codex sandbox service to close. Save your work first. Running tasks may stop and unsaved changes may be lost.</value></data>
+  <data name="PackageCloseConfirm" xml:space="preserve"><value>Close and update</value></data>
+  <data name="PackageCloseLater" xml:space="preserve"><value>Later</value></data>
   <data name="PackageAlreadyCurrent" xml:space="preserve"><value>ChatGPT is up to date.</value></data>
   <data name="PackageNotInstalled" xml:space="preserve"><value>ChatGPT is not installed.</value></data>
   <data name="PackageBusy" xml:space="preserve"><value>Fully quit ChatGPT, including its tray icon. Wait for other package operations to finish, then retry.</value></data>
@@ -52,7 +57,7 @@
   <data name="PackageVerificationVersion" xml:space="preserve"><value>The package version differs from the official release.</value></data>
   <data name="PackageVerificationInaccessible" xml:space="preserve"><value>The package could not be opened for verification.</value></data>
   <data name="PackageCancelled" xml:space="preserve"><value>Operation canceled.</value></data>
-  <data name="PackageFailed" xml:space="preserve"><value>Operation failed. Check your connection or try again.</value></data>
+  <data name="PackageFailed" xml:space="preserve"><value>Operation failed. Open Diagnostics and copy the recent activity for troubleshooting.</value></data>
   <data name="PackageSourceChanged" xml:space="preserve"><value>The official package changed. Check for updates again.</value></data>
   <data name="PackageVersions" xml:space="preserve"><value>Installed: {0}    Available: {1}</value></data>
   <data name="PackageInstalledVersion" xml:space="preserve"><value>Installed version {0}</value></data>
@@ -209,4 +214,29 @@
   <data name="CommunityCanceled" xml:space="preserve"><value>Community theme operation canceled.</value></data>
   <data name="CommunityImported" xml:space="preserve"><value>Theme imported and selected in your local library.</value></data>
   <data name="CommunityImportFailed" xml:space="preserve"><value>Could not import the theme. Reload the catalog before trying again.</value></data>
+  <data name="PackagePrerequisiteFailed" xml:space="preserve"><value>An installation prerequisite is missing. Check Windows version and package requirements.</value></data>
+  <data name="PackagePolicyBlocked" xml:space="preserve"><value>Windows policy blocked installation. Check app installation restrictions with your administrator.</value></data>
+  <data name="PackageDependencyFailed" xml:space="preserve"><value>Windows detected a package conflict or missing dependency. Check Windows Update and retry.</value></data>
+  <data name="PackageServiceDisabled" xml:space="preserve"><value>A required Windows service is disabled. Ask your administrator to check AppXSvc and ClipSVC.</value></data>
+  <data name="PackageRegistrationFailed" xml:space="preserve"><value>Windows could not register the package. Check the AppXDeploymentServer event log.</value></data>
+  <data name="PackageDeploymentFailed" xml:space="preserve"><value>Windows could not install the package. Check the AppXDeploymentServer event log.</value></data>
+  <data name="PackageUntrustedCertificate" xml:space="preserve"><value>Windows does not trust the package certificate. Check your system clock and root certificates.</value></data>
+  <data name="PackageLocal.Content" xml:space="preserve"><value>Install local MSIX…</value></data>
+  <data name="PackageOpen.Content" xml:space="preserve"><value>Open ChatGPT</value></data>
+  <data name="PackageOpenFailed" xml:space="preserve"><value>Could not open ChatGPT. Check the installed version.</value></data>
+  <data name="PackageLocalTitle" xml:space="preserve"><value>Verify and install this local package?</value></data>
+  <data name="PackageLocalConfirm" xml:space="preserve"><value>Verify and install</value></data>
+  <data name="PackageLocalFailed" xml:space="preserve"><value>Choose one accessible local .msix file.</value></data>
+  <data name="InstallLocalWorking" xml:space="preserve"><value>Verifying and installing the local package…</value></data>
+  <data name="PackageLocalPending" xml:space="preserve"><value>Windows staged this update. Save your work and select the local package again to finish.</value></data>
+  <data name="SettingsKeepLabel.Text" xml:space="preserve"><value>Keep the downloaded MSIX after installation</value></data>
+  <data name="SettingsOpenCache.Content" xml:space="preserve"><value>Open saved folder</value></data>
+  <data name="SettingsOpenCacheFailed" xml:space="preserve"><value>Could not open the saved download folder.</value></data>
+  <data name="SettingsLanguage.Header" xml:space="preserve"><value>Manager language</value></data>
+  <data name="SettingsLanguageSystem.Content" xml:space="preserve"><value>Use system language</value></data>
+  <data name="SettingsLanguageRestart" xml:space="preserve"><value>Restart the manager to apply the language.</value></data>
+  <data name="SettingsLanguageFailed" xml:space="preserve"><value>Could not save the language.</value></data>
+  <data name="PackageAppXDisabled" xml:space="preserve"><value>AppX Deployment Service (AppXSvc) is disabled.</value></data>
+  <data name="PackageLicensingDisabled" xml:space="preserve"><value>Client License Service (ClipSVC) is disabled.</value></data>
+  <data name="PackagePolicyWarning" xml:space="preserve"><value>Device policy restricts installation of trusted apps. Check with your administrator.</value></data>
 </root>

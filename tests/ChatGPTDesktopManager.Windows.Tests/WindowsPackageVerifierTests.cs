@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Core.Packages;
 using ChatGPTDesktopManager.Windows.Packages;
 
@@ -59,6 +60,22 @@ public sealed class WindowsPackageVerifierTests
             var result = await verifier.VerifyAsync(path, release, TestContext.Current.CancellationToken);
             Assert.Equal(failure, result.Failure);
             Assert.Equal(failure == PackageVerificationFailure.None, result.IsValid);
+
+            // Offline installs have no catalog size, hash, or version. All other checks still apply.
+            if (failure is PackageVerificationFailure.Length or PackageVerificationFailure.Hash or PackageVerificationFailure.Version)
+                return;
+            if (result.IsValid)
+            {
+                var local = await verifier.InspectLocalAsync(path, PackageArchitecture.X64, TestContext.Current.CancellationToken);
+                Assert.Equal(release, local);
+            }
+            else
+            {
+                var error = await Assert.ThrowsAsync<PackageVerificationException>(() =>
+                    verifier.InspectLocalAsync(path, PackageArchitecture.X64, TestContext.Current.CancellationToken));
+                Assert.Equal(failure, error.Failure);
+            }
+            Assert.True(File.Exists(path));
         }
         finally
         {

@@ -10,7 +10,10 @@ namespace ChatGPTDesktopManager.Windows.Packages;
 
 public sealed class ResumablePackageDownloadService : IPackageDownloadService
 {
-    private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(25);
+    private const int RangeSize = 4 * 1024 * 1024;
+    private const int Parallelism = 4;
+    private const int MaxRetries = 3;
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(100);
     private readonly string _root;
     private readonly IPackageVerifier _verifier;
@@ -125,10 +128,11 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         {
             if (offset < release.Size)
             {
-                using var request = CreateRequest(release, etag, offset);
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
-                    cancellationToken).ConfigureAwait(false);
-                var append = ValidateResponse(response, release, etag, offset);
+                var (initial, end) = await OpenTransferAsync(release, etag, offset, cancellationToken).ConfigureAwait(false);
+                using var response = initial;
+                var append = ValidateResponse(response, release, etag, offset, end);
+                if (!append)
+                    end = null;
                 offset = append ? offset : 0;
 
                 await using var file = new FileStream(partial, ownsPartial ? FileMode.Open : FileMode.CreateNew, FileAccess.Write,
@@ -148,27 +152,50 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 progress.Report(new DownloadProgress(offset, release.Size, resumable));
                 try
                 {
-                    await CopyBodyAsync(response.Content, file, offset, release.Size, resumable, progress, cancellationToken)
+                    await CopyBodyAsync(response.Content, file, offset, end + 1 ?? release.Size, resumable,
+                        end.HasValue ? null : progress, cancellationToken)
                         .ConfigureAwait(false);
+                    if (end.HasValue)
+                    {
+                        progress.Report(new DownloadProgress(file.Position, release.Size, true));
+                        await CopyRangesAsync(release, etag!, file, progress, cancellationToken).ConfigureAwait(false);
+                    }
                 }
-                catch (Exception error) when (error is (EndOfStreamException or OperationCanceledException
-                    or HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded })
+                catch (Exception error) when ((IsInterrupted(error) || error is RangeUnavailableException)
                     && resumable && !cancellationToken.IsCancellationRequested
-                    && file.Position > offset && file.Position < release.Size)
+                    && file.Position < release.Size)
                 {
-                    var resumeOffset = file.Position;
-                    await _diagnostics.RecordAsync("install", "download-retry", new(DiagnosticUnit.Bytes, resumeOffset))
-                        .ConfigureAwait(false);
-                    using var retry = CreateRequest(release, etag, resumeOffset);
-                    using var continuation = await _http.SendAsync(retry, HttpCompletionOption.ResponseHeadersRead,
-                        cancellationToken).ConfigureAwait(false);
-                    // Preserve the checkpoint when the server offers a complete response to the range request.
-                    if (!ValidateResponse(continuation, release, etag, resumeOffset))
-                        throw;
-
-                    progress.Report(new DownloadProgress(resumeOffset, release.Size, true));
-                    await CopyBodyAsync(continuation.Content, file, resumeOffset, release.Size, true, progress, cancellationToken)
-                        .ConfigureAwait(false);
+                    response.Dispose();
+                    if (error is RangeUnavailableException)
+                        await _diagnostics.RecordAsync("install", "download-fallback").ConfigureAwait(false);
+                    for (var retry = 0; ; retry++)
+                    {
+                        var resumeOffset = file.Position;
+                        await BackoffAsync(retry, resumeOffset, cancellationToken).ConfigureAwait(false);
+                        using var continuation = await SendAsync(release, etag, resumeOffset, null, cancellationToken)
+                            .ConfigureAwait(false);
+                        // Preserve the checkpoint when the server offers a complete response to the range request.
+                        if (!ValidateResponse(continuation, release, etag, resumeOffset) && resumeOffset > 0)
+                        {
+                            if (error is not RangeUnavailableException)
+                                throw;
+                            // A validated full response can replace the prefix when a proxy stops honoring ranges.
+                            file.SetLength(0);
+                            file.Position = resumeOffset = 0;
+                        }
+                        progress.Report(new DownloadProgress(resumeOffset, release.Size, true));
+                        try
+                        {
+                            await CopyBodyAsync(continuation.Content, file, resumeOffset, release.Size, true, progress, cancellationToken)
+                                .ConfigureAwait(false);
+                            break;
+                        }
+                        catch (Exception next) when (IsInterrupted(next) && retry + 1 < MaxRetries
+                            && file.Position < release.Size && !cancellationToken.IsCancellationRequested)
+                        {
+                            // Retry only the unwritten suffix of this revision.
+                        }
+                    }
                 }
             }
 
@@ -210,18 +237,123 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
         }
     }
 
-    private static HttpRequestMessage CreateRequest(PackageRelease release, EntityTagHeaderValue? etag, long offset)
+    private sealed class RangeUnavailableException : IOException;
+
+    private static bool RejectsRange(HttpResponseMessage response, PackageRelease release) =>
+        response.RequestMessage?.RequestUri == release.DownloadUri
+        && response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.MethodNotAllowed
+            or HttpStatusCode.NotImplemented or HttpStatusCode.RequestedRangeNotSatisfiable;
+
+    private async Task<(HttpResponseMessage Response, long? End)> OpenTransferAsync(
+        PackageRelease release, EntityTagHeaderValue? etag, long offset, CancellationToken token)
+    {
+        long? end = etag is not null && release.Size - offset >= Parallelism * RangeSize ? offset + 1024 * 1024 - 1 : null;
+        var response = await SendAsync(release, etag, offset, end, token).ConfigureAwait(false);
+        if (end is null || !RejectsRange(response, release))
+            return (response, end);
+
+        response.Dispose();
+        await _diagnostics.RecordAsync("install", "download-fallback").ConfigureAwait(false);
+        return (await SendAsync(release, etag, offset, null, token).ConfigureAwait(false), null);
+    }
+
+    private static bool IsInterrupted(Exception error) => error is EndOfStreamException or OperationCanceledException
+        or HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded or HttpRequestError.ConnectionError };
+
+    private async Task BackoffAsync(int attempt, long offset, CancellationToken token)
+    {
+        await _diagnostics.RecordAsync("install", "download-retry", new(DiagnosticUnit.Bytes, offset)).ConfigureAwait(false);
+        await Task.Delay(TimeSpan.FromMilliseconds(500 << attempt), token).ConfigureAwait(false);
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(PackageRelease release, EntityTagHeaderValue? etag,
+        long offset, long? end, CancellationToken token)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            using var request = CreateRequest(release, etag, offset, end);
+            try
+            {
+                var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
+                    .ConfigureAwait(false);
+                if (attempt >= MaxRetries || response.RequestMessage?.RequestUri != release.DownloadUri
+                    || (int)response.StatusCode is not (408 or 429 or 500 or 502 or 503 or 504))
+                    return response;
+                response.Dispose();
+            }
+            catch (Exception error) when (attempt < MaxRetries && !token.IsCancellationRequested
+                && error is OperationCanceledException or HttpRequestException
+                    { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError
+                        or HttpRequestError.ResponseEnded })
+            {
+                // A transient connection failure can happen before the first response byte.
+            }
+            await BackoffAsync(attempt, offset, token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task CopyRangesAsync(PackageRelease release, EntityTagHeaderValue etag, FileStream file,
+        IProgress<DownloadProgress> progress, CancellationToken token)
+    {
+        await _diagnostics.RecordAsync("install", "download-parallel", new(DiagnosticUnit.Count, Parallelism))
+            .ConfigureAwait(false);
+        // Commit only contiguous bytes. The normal checkpoint survives cancellation, crashes and cache moves.
+        var buffers = new byte[Parallelism][];
+        try
+        {
+            for (var i = 0; i < buffers.Length; i++)
+                buffers[i] = ArrayPool<byte>.Shared.Rent(RangeSize);
+            while (file.Position < release.Size)
+            {
+                var batch = new List<Task<int>>(Parallelism);
+                for (var i = 0; i < Parallelism; i++)
+                {
+                    var start = file.Position + i * RangeSize;
+                    if (start >= release.Size)
+                        break;
+                    batch.Add(FetchAsync(start, buffers[i]));
+                }
+                var lengths = await Task.WhenAll(batch).ConfigureAwait(false);
+                for (var i = 0; i < lengths.Length; i++)
+                {
+                    await file.WriteAsync(buffers[i].AsMemory(0, lengths[i]), token).ConfigureAwait(false);
+                    progress.Report(new DownloadProgress(file.Position, release.Size, true));
+                }
+            }
+            await file.FlushAsync(token).ConfigureAwait(false);
+        }
+        finally
+        {
+            foreach (var buffer in buffers)
+                if (buffer is not null)
+                    ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        async Task<int> FetchAsync(long start, byte[] buffer)
+        {
+            var length = (int)Math.Min(RangeSize, release.Size - start);
+            var end = start + length - 1;
+            using var response = await SendAsync(release, etag, start, end, token).ConfigureAwait(false);
+            if (RejectsRange(response, release) || !ValidateResponse(response, release, etag, start, end))
+                throw new RangeUnavailableException();
+            using var destination = new MemoryStream(buffer, 0, length, writable: true);
+            await CopyBodyAsync(response.Content, destination, 0, length, true, null, token).ConfigureAwait(false);
+            return length;
+        }
+    }
+
+    private static HttpRequestMessage CreateRequest(PackageRelease release, EntityTagHeaderValue? etag, long offset, long? end)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, release.DownloadUri);
         if (etag is not null)
             request.Headers.IfMatch.Add(etag);
-        if (offset > 0)
-            request.Headers.Range = new RangeHeaderValue(offset, null);
+        if (offset > 0 || end.HasValue)
+            request.Headers.Range = new RangeHeaderValue(offset, end);
         return request;
     }
 
     private static bool ValidateResponse(HttpResponseMessage response, PackageRelease release,
-        EntityTagHeaderValue? etag, long offset)
+        EntityTagHeaderValue? etag, long offset, long? end = null)
     {
         if (response.RequestMessage?.RequestUri != release.DownloadUri
             || response.Content.Headers.ContentEncoding.Count > 0)
@@ -236,17 +368,18 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
             && response.Content.Headers.ContentLength == release.Size
             && response.Content.Headers.ContentRange is null)
             return false;
-        if (response.StatusCode == HttpStatusCode.PartialContent && offset > 0
-            && response.Content.Headers.ContentLength == release.Size - offset
+        var last = end ?? release.Size - 1;
+        if (response.StatusCode == HttpStatusCode.PartialContent && (offset > 0 || end.HasValue)
+            && response.Content.Headers.ContentLength == last - offset + 1
             && response.Content.Headers.ContentRange is { Unit: "bytes" } range
-            && range.From == offset && range.To == release.Size - 1 && range.Length == release.Size)
+            && range.From == offset && range.To == last && range.Length == release.Size)
             return true;
 
         throw new InvalidDataException("Unexpected package length or range.");
     }
 
     private async Task CopyBodyAsync(HttpContent content, Stream file, long offset, long size,
-        bool resumable, IProgress<DownloadProgress> progress, CancellationToken cancellationToken)
+        bool resumable, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken)
     {
         await using var body = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -274,7 +407,7 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                 if (lastReportTime is { } previous && _timeProvider.GetElapsedTime(previous, reportTime) < ProgressInterval)
                     continue;
 
-                progress.Report(new DownloadProgress(offset, size, resumable));
+                progress?.Report(new DownloadProgress(offset, size, resumable));
                 lastReport = offset;
                 lastReportTime = reportTime;
             }

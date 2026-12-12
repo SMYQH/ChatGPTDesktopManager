@@ -31,10 +31,31 @@ internal static class Program
         }
 
         WinRT.ComWrappersSupport.InitializeComWrappers();
+        if (args is ["--check" or "--version" or "--help" or "--install" or "--silent" or "--force-close", ..])
+        {
+            if (PackageCommand.Parse(args) is not { } command)
+                return 1;
+            using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(40));
+            return Task.Run(() => command.RunAsync(deadline.Token)).GetAwaiter().GetResult();
+        }
+
         if (args is [ElevatedChatGptInstall.Command, ..])
             return args is [_, var user, var path, var version, var size, var digest]
                 ? (int)ElevatedChatGptInstall.ExecuteAsync(user, path, version, size, digest).GetAwaiter().GetResult()
                 : (int)PackageOperationStatus.InvalidPackage;
+
+        var language = new LanguageSettings(ManagerDeployment.DataDirectory).Read();
+        if (language.Length > 0)
+        {
+            try
+            {
+                Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language;
+            }
+            catch (Exception error) when (error is ArgumentException or COMException or InvalidOperationException)
+            {
+                // Keep the system language if this Windows runtime rejects the override.
+            }
+        }
 
         if (args is ["--scheduled-chatgpt-update"])
         {

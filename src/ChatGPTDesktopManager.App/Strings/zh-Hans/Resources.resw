@@ -37,7 +37,12 @@
   <data name="PackageAlreadyCurrent" xml:space="preserve"><value>ChatGPT 已是最新版本。</value></data>
   <data name="PackageNotInstalled" xml:space="preserve"><value>未安装 ChatGPT。</value></data>
   <data name="PackageBusy" xml:space="preserve"><value>请完全退出 ChatGPT（包括系统托盘中的程序），等待其他程序包操作完成后重试。</value></data>
-  <data name="PackageRegistrationPending" xml:space="preserve"><value>更新已暂存。请完全退出 ChatGPT（包括系统托盘中的程序），然后重新打开以完成更新。</value></data>
+  <data name="PackageRegistrationPending" xml:space="preserve"><value>Windows 已暂存更新，旧版仍在使用。请先保存工作，再选择“完成更新”。</value></data>
+  <data name="PackageFinishUpdate" xml:space="preserve"><value>完成更新</value></data>
+  <data name="PackageCloseTitle" xml:space="preserve"><value>关闭 ChatGPT 以完成更新？</value></data>
+  <data name="PackageCloseMessage" xml:space="preserve"><value>ChatGPT 或后台服务仍在运行。Windows 可以强制关闭 ChatGPT 及其 Codex 沙盒服务。请先保存工作，正在运行的任务可能中断，未保存的更改可能丢失。</value></data>
+  <data name="PackageCloseConfirm" xml:space="preserve"><value>关闭并更新</value></data>
+  <data name="PackageCloseLater" xml:space="preserve"><value>稍后</value></data>
   <data name="PackageInsufficientSpace" xml:space="preserve"><value>请释放下载或安装所需的磁盘空间后重试。</value></data>
   <data name="PackageAccessDenied" xml:space="preserve"><value>Windows 阻止了此账号部署应用。</value></data>
   <data name="PackagePreservationUnavailable" xml:space="preserve"><value>Windows 无法在保留数据的同时卸载此包。ChatGPT 仍已安装。</value></data>
@@ -52,7 +57,7 @@
   <data name="PackageVerificationVersion" xml:space="preserve"><value>安装包版本与官方版本不符。</value></data>
   <data name="PackageVerificationInaccessible" xml:space="preserve"><value>无法打开安装包进行验证。</value></data>
   <data name="PackageCancelled" xml:space="preserve"><value>操作已取消。</value></data>
-  <data name="PackageFailed" xml:space="preserve"><value>操作失败。请检查网络或重试。</value></data>
+  <data name="PackageFailed" xml:space="preserve"><value>操作失败。请在“诊断”中复制最近的活动记录以排查问题。</value></data>
   <data name="PackageSourceChanged" xml:space="preserve"><value>官方安装包已变更。请重新检查更新。</value></data>
   <data name="PackageVersions" xml:space="preserve"><value>已安装：{0}    可用：{1}</value></data>
   <data name="PackageInstalledVersion" xml:space="preserve"><value>已安装版本 {0}</value></data>
@@ -209,4 +214,29 @@
   <data name="CommunityCanceled" xml:space="preserve"><value>社区主题操作已取消。</value></data>
   <data name="CommunityImported" xml:space="preserve"><value>主题已导入并在本地主题库中选中。</value></data>
   <data name="CommunityImportFailed" xml:space="preserve"><value>无法导入主题。请重新加载目录后重试。</value></data>
+  <data name="PackagePrerequisiteFailed" xml:space="preserve"><value>未满足安装先决条件。请检查 Windows 版本和程序包要求。</value></data>
+  <data name="PackagePolicyBlocked" xml:space="preserve"><value>Windows 策略阻止了安装。请联系管理员检查应用安装限制。</value></data>
+  <data name="PackageDependencyFailed" xml:space="preserve"><value>Windows 检测到程序包冲突或缺少依赖项。请检查 Windows 更新后重试。</value></data>
+  <data name="PackageServiceDisabled" xml:space="preserve"><value>所需的 Windows 服务已禁用。请联系管理员检查 AppXSvc 和 ClipSVC。</value></data>
+  <data name="PackageRegistrationFailed" xml:space="preserve"><value>Windows 无法注册程序包。请检查 AppXDeploymentServer 事件日志。</value></data>
+  <data name="PackageDeploymentFailed" xml:space="preserve"><value>Windows 无法安装程序包。请检查 AppXDeploymentServer 事件日志。</value></data>
+  <data name="PackageUntrustedCertificate" xml:space="preserve"><value>Windows 不信任程序包证书。请检查系统时间和根证书。</value></data>
+  <data name="PackageLocal.Content" xml:space="preserve"><value>安装本地 MSIX…</value></data>
+  <data name="PackageOpen.Content" xml:space="preserve"><value>打开 ChatGPT</value></data>
+  <data name="PackageOpenFailed" xml:space="preserve"><value>无法打开 ChatGPT。请检查已安装的版本。</value></data>
+  <data name="PackageLocalTitle" xml:space="preserve"><value>验证并安装此本地程序包？</value></data>
+  <data name="PackageLocalConfirm" xml:space="preserve"><value>验证并安装</value></data>
+  <data name="PackageLocalFailed" xml:space="preserve"><value>请选择一个可访问的本地 .msix 文件。</value></data>
+  <data name="InstallLocalWorking" xml:space="preserve"><value>正在验证并安装本地程序包…</value></data>
+  <data name="PackageLocalPending" xml:space="preserve"><value>Windows 已暂存更新。请保存工作，重新选择本地程序包以完成更新。</value></data>
+  <data name="SettingsKeepLabel.Text" xml:space="preserve"><value>安装后保留下载的 MSIX 程序包</value></data>
+  <data name="SettingsOpenCache.Content" xml:space="preserve"><value>打开已保存的目录</value></data>
+  <data name="SettingsOpenCacheFailed" xml:space="preserve"><value>无法打开已保存的下载目录。</value></data>
+  <data name="SettingsLanguage.Header" xml:space="preserve"><value>管理器语言</value></data>
+  <data name="SettingsLanguageSystem.Content" xml:space="preserve"><value>跟随系统</value></data>
+  <data name="SettingsLanguageRestart" xml:space="preserve"><value>重启管理器后语言设置生效。</value></data>
+  <data name="SettingsLanguageFailed" xml:space="preserve"><value>无法保存语言设置。</value></data>
+  <data name="PackageAppXDisabled" xml:space="preserve"><value>AppX 部署服务 (AppXSvc) 已禁用。</value></data>
+  <data name="PackageLicensingDisabled" xml:space="preserve"><value>客户端许可证服务 (ClipSVC) 已禁用。</value></data>
+  <data name="PackagePolicyWarning" xml:space="preserve"><value>设备策略限制安装受信任的应用。请联系管理员。</value></data>
 </root>

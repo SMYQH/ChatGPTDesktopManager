@@ -13,9 +13,8 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
 
     public Task WriteAsync(DiagnosticEvent entry, CancellationToken cancellationToken)
     {
-        if (!IsAllowed(entry.Feature, entry.EventName)
-            || IsNativeError(entry.Feature, entry.EventName) != (entry.NativeError is < 0)
-            || (entry.Measurement is { } measurement && (entry.NativeError is not null || !IsValid(measurement))))
+        if (!IsAllowed(entry.Feature, entry.EventName) || FormatDetail(entry.Feature, entry.EventName,
+            entry.NativeError, entry.Measurement, entry.PackageVersion) is not { } detail)
             return Task.CompletedTask;
 
         return Task.Run(async () =>
@@ -26,8 +25,6 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 Directory.CreateDirectory(_directory);
                 using var access = await AcquireFileAccessAsync(cancellationToken).ConfigureAwait(false);
                 var current = Path.Combine(_directory, "activity.log");
-                var detail = entry.NativeError is < 0 and { } error ? $"\t0x{error:X8}"
-                    : entry.Measurement is { } metric ? "\t" + Format(metric) : "";
                 var line = string.Create(CultureInfo.InvariantCulture, $"{entry.Timestamp:O}\t{entry.Feature}\t{entry.EventName}{detail}\n");
 
                 if (File.Exists(current) && new FileInfo(current).Length + Encoding.UTF8.GetByteCount(line) > MaxFileBytes)
@@ -66,39 +63,7 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
 
                     using var reader = new StreamReader(stream);
                     while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
-                    {
-                        var fields = line.Split('\t', 5);
-                        if (fields.Length is not (3 or 4))
-                            continue;
-
-                        var feature = fields[1];
-                        var eventName = fields[2];
-                        if (!IsAllowed(feature, eventName)
-                            || !DateTimeOffset.TryParseExact(fields[0], "O", CultureInfo.InvariantCulture,
-                                DateTimeStyles.None, out var timestamp))
-                            continue;
-
-                        var hasNativeError = IsNativeError(feature, eventName);
-                        if (hasNativeError && fields.Length != 4)
-                            continue;
-                        var detail = "";
-                        if (hasNativeError)
-                        {
-                            var code = fields[3].AsSpan();
-                            if (code.Length != 10 || !code.StartsWith("0x", StringComparison.Ordinal)
-                                || !int.TryParse(code[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var error)
-                                || error >= 0)
-                                continue;
-                            detail = $"\t0x{error:X8}";
-                        }
-                        else if (fields.Length == 4)
-                        {
-                            if (ReadMeasurement(fields[3].AsSpan()) is not { } metric)
-                                continue;
-                            detail = "\t" + Format(metric);
-                        }
-                        export.Append(CultureInfo.InvariantCulture, $"{timestamp:O}\t{feature}\t{eventName}{detail}").AppendLine();
-                    }
+                        AppendSanitized(export, line);
                 }
                 return export.ToString();
             }
@@ -125,6 +90,67 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
         }
     }
 
+    private static void AppendSanitized(StringBuilder export, ReadOnlySpan<char> line)
+    {
+        var first = line.IndexOf('\t');
+        if (first < 0 || !DateTimeOffset.TryParseExact(line[..first], "O",
+            CultureInfo.InvariantCulture, DateTimeStyles.None, out var timestamp))
+            return;
+
+        var fields = line[(first + 1)..];
+        var second = fields.IndexOf('\t');
+        if (second < 0)
+            return;
+        var feature = fields[..second];
+        var activity = fields[(second + 1)..];
+        var third = activity.IndexOf('\t');
+        var name = third < 0 ? activity : activity[..third];
+        if (!IsAllowed(feature, name))
+            return;
+
+        var detail = third < 0 ? FormatDetail(feature, name) : ReadDetail(feature, name, activity[(third + 1)..]);
+        if (detail is not null)
+            export.Append(CultureInfo.InvariantCulture, $"{timestamp:O}\t").Append(feature).Append('\t').Append(name)
+                .AppendLine(detail);
+    }
+
+    private static string? ReadDetail(ReadOnlySpan<char> feature, ReadOnlySpan<char> name, ReadOnlySpan<char> text)
+    {
+        if (text.Contains('\t'))
+            return null;
+        if (text.Length == 10 && text.StartsWith("0x", StringComparison.Ordinal)
+            && int.TryParse(text[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var error))
+            return FormatDetail(feature, name, error);
+        const string prefix = "version=";
+        if (text.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            var value = text[prefix.Length..];
+            return value.Length <= "65535.65535.65535.65535".Length && value.IndexOfAnyExcept("0123456789.") < 0
+                && Version.TryParse(value, out var version)
+                ? FormatDetail(feature, name, version: version) : null;
+        }
+        return ReadMeasurement(text) is { } metric ? FormatDetail(feature, name, measurement: metric) : null;
+    }
+
+    // Use the same field types and limits for new records and files edited outside the manager.
+    private static string? FormatDetail(ReadOnlySpan<char> feature, ReadOnlySpan<char> name,
+        int? nativeError = null, DiagnosticMeasurement? measurement = null, Version? version = null)
+    {
+        if (IsNativeError(feature, name))
+            return nativeError < 0 && measurement is null && version is null ? $"\t0x{nativeError:X8}" : null;
+        if (nativeError is not null)
+            return null;
+        if (feature is "install" && name is "deploy-version-before" or "deploy-version-target" or "deploy-version-after")
+            return measurement is null && version is
+                { Major: <= ushort.MaxValue, Minor: <= ushort.MaxValue, Build: >= 0 and <= ushort.MaxValue,
+                    Revision: >= 0 and <= ushort.MaxValue } ? $"\tversion={version}" : null;
+        if (version is not null)
+            return null;
+        if (measurement is not { } metric)
+            return "";
+        return IsValid(metric) ? Format(metric) : null;
+    }
+
     private static DiagnosticMeasurement? ReadMeasurement(ReadOnlySpan<char> text)
     {
         var separator = text.IndexOf('=');
@@ -139,7 +165,7 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
             "count" => DiagnosticUnit.Count,
             _ => null
         };
-        return unit is { } known && IsValid(new(known, value)) ? new(known, value) : null;
+        return unit is { } known ? new(known, value) : null;
     }
 
     private static bool IsValid(DiagnosticMeasurement measurement) => measurement.Unit switch
@@ -159,7 +185,7 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
             DiagnosticUnit.Count => "count",
             _ => throw new ArgumentOutOfRangeException(nameof(measurement))
         };
-        return string.Create(CultureInfo.InvariantCulture, $"{key}={measurement.Value}");
+        return string.Create(CultureInfo.InvariantCulture, $"\t{key}={measurement.Value}");
     }
 
     private static bool IsAllowed(ReadOnlySpan<char> feature, ReadOnlySpan<char> name)
@@ -175,12 +201,13 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
             "app" => name is "started" or "launch-installed" or "launch-portable"
                 or "activation-notification" or "activation-theme-link" or "activation-link-rejected",
             "install" => IsInstallEvent(name) || name is "download-size" or "download-cache-hit"
-                or "download-resume" or "download-retry" or "download-verified",
+                or "download-resume" or "download-retry" or "download-parallel" or "download-fallback" or "download-verified",
             "policy" => name is "read-started" or "read-no-local-block" or "read-local-disabled" or "read-failed"
                 or "disable-started" or "disable-completed" or "disable-failed" or "disable-cancelled"
                 or "restore-started" or "restore-completed" or "restore-failed" or "restore-cancelled"
                 || IsPolicyFailure(name),
             "settings" => name is "cache-load-started" or "cache-load-completed" or "cache-load-failed"
+                or "cache-open-started" or "cache-open-completed" or "cache-open-failed"
                 or "cache-save-started" or "cache-save-completed" or "cache-save-failed"
                 or "cache-browse-started" or "cache-browse-completed" or "cache-browse-cancelled" or "cache-browse-failed",
             "community" => name is "catalog-started" or "catalog-completed" or "catalog-failed" or "catalog-cancelled" or "catalog-entry-count"
@@ -224,7 +251,8 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 or "scheduled-no-update" or "scheduled-deferred" or "scheduled-installed" or "scheduled-failed"
                 or "scheduled-source-unavailable" or "scheduled-timeout" or "scheduled-invalid-metadata"
                 or "scheduled-access-denied" or "scheduled-source-changed" or "scheduled-insufficient-space"
-                or "scheduled-invalid-package",
+                or "scheduled-invalid-package" || (name.StartsWith("scheduled-", StringComparison.Ordinal)
+                    && IsDeploymentFailure(name["scheduled-".Length..])),
             _ => false
         };
     }
@@ -239,6 +267,10 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
     private static bool IsNativeError(ReadOnlySpan<char> feature, ReadOnlySpan<char> name) =>
         feature is "install" && name is "deploy-native-error" or "reinstall-native-error" or "remove-native-error";
 
+    private static bool IsDeploymentFailure(ReadOnlySpan<char> outcome) => outcome is
+        "prerequisite-failed" or "policy-blocked" or "dependency-failed" or "service-disabled"
+        or "registration-failed" or "deployment-failed" or "untrusted-certificate";
+
     private static bool IsInstallEvent(ReadOnlySpan<char> name)
     {
         if (name is "local-query-failed")
@@ -251,15 +283,21 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
         var outcome = name[(separator + 1)..];
         if (action is not ("check" or "deploy" or "remove" or "reinstall"))
             return false;
+        if (action is not "check" && IsDeploymentFailure(outcome))
+            return true;
         if (outcome is "started" or "completed" or "cancelled" or "failed" or "timeout"
             or "access-denied" or "invalid-data" or "source-unavailable" or "busy" or "insufficient-space")
             return true;
 
         return action switch
         {
-            "check" => outcome is "invalid-metadata" or "architecture-unsupported" or "windows-unsupported",
-            "deploy" => outcome is "already-current" or "not-installed" or "deferred" or "paused"
+            "check" => outcome is "invalid-metadata" or "architecture-unsupported" or "windows-unsupported"
+                or "appx-disabled" or "licensing-disabled" or "policy-restricted",
+            "deploy" => outcome is "already-current" or "not-installed" or "deferred" or "paused" or "local"
                 or "invalid-package" or "source-changed" or "native-error"
+                or "version-before" or "version-target" or "version-after"
+                or "native-registered" or "native-unregistered" or "registration-pending" or "registration-mismatch"
+                or "close-approved" or "close-declined"
                 or "verification-unverified" or "verification-none" or "verification-length" or "verification-hash"
                 or "verification-signature" or "verification-manifest" or "verification-identity" or "verification-publisher"
                 or "verification-architecture" or "verification-version" or "verification-inaccessible",

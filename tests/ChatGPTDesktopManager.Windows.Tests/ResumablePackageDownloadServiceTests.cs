@@ -9,6 +9,182 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 
 public sealed class ResumablePackageDownloadServiceTests
 {
+    [Fact]
+    public async Task Four_overlapping_ranges_resume_only_after_the_last_committed_byte()
+    {
+        const int mib = 1024 * 1024;
+        const int checkpoint = 5 * mib;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var target = Path.Combine(directory.FullName, "parallel.msix");
+            var payload = new byte[18 * mib];
+            new Random(19).NextBytes(payload);
+            var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+                PackageRelease.GetOfficialUri(PackageArchitecture.X64), payload.Length, PackageRelease.OfficialPublisher,
+                PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+            var batch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var count = 0;
+            using var http = new HttpClient(new AsyncResponseHandler(async (request, cancellation) =>
+            {
+                var range = Assert.Single(request.Headers.Range!.Ranges);
+                var start = (int)range.From!.Value;
+                if (range.To is null)
+                    Assert.Equal(checkpoint, start);
+                else if (start > 0)
+                {
+                    if (Interlocked.Increment(ref count) == 4)
+                        batch.SetResult();
+                    await batch.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellation);
+                }
+                var end = (int)(range.To ?? payload.Length - 1);
+                var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+                {
+                    RequestMessage = request, Content = new ByteArrayContent(payload, start, end - start + 1)
+                };
+                response.Headers.ETag = new EntityTagHeaderValue("\"revision\"");
+                response.Content.Headers.ContentRange = new ContentRangeHeaderValue(start, end, payload.Length);
+                return response;
+            }));
+            using var pause = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var first = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.DownloadAsync(release, target,
+                new PauseAfterCheckpoint(pause, checkpoint), pause.Token));
+            Assert.Equal(4, count);
+            Assert.Equal(checkpoint, new FileInfo(target + ".partial.msix").Length);
+            var next = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+            await next.DownloadAsync(release, target, new RecordedProgress(), token);
+            Assert.True(payload.AsSpan().SequenceEqual(File.ReadAllBytes(target)));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Proxy_rejecting_bounded_ranges_can_still_supply_the_full_package(bool rejectFirst)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var target = Path.Combine(directory.FullName, "proxy.msix");
+            var payload = new byte[16 * 1024 * 1024];
+            var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+                PackageRelease.GetOfficialUri(PackageArchitecture.X64), payload.Length, PackageRelease.OfficialPublisher,
+                PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+            var requests = 0;
+            using var http = new HttpClient(new ResponseHandler(request =>
+            {
+                Interlocked.Increment(ref requests);
+                var range = request.Headers.Range?.Ranges.Single();
+                if (range?.To is not null && (rejectFirst || range.From > 0))
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest) { RequestMessage = request };
+                var probe = range?.To is not null;
+                var response = new HttpResponseMessage(probe ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new ByteArrayContent(payload, 0, probe ? (int)range!.To!.Value + 1 : payload.Length)
+                };
+                if (probe)
+                    response.Content.Headers.ContentRange = new ContentRangeHeaderValue(0, range!.To!.Value, payload.Length);
+                response.Headers.ETag = new EntityTagHeaderValue("\"revision\"");
+                return response;
+            }));
+            var service = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+            await service.DownloadAsync(release, target, new RecordedProgress(), token);
+            Assert.InRange(requests, 2, 6);
+            Assert.Equal(payload.Length, new FileInfo(target).Length);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Large_download_checks_every_range_and_falls_back_when_ignored(bool ignored, bool changed)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var target = Path.Combine(directory.FullName, "test.msix");
+            var payload = new byte[16 * 1024 * 1024 + 71];
+            new Random(49).NextBytes(payload);
+            var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+                PackageRelease.GetOfficialUri(PackageArchitecture.X64), payload.Length, PackageRelease.OfficialPublisher,
+                PackageRelease.OfficialIdentity, entityTag: "\"revision\"");
+            var requests = 0;
+            using var http = new HttpClient(new ResponseHandler(request =>
+            {
+                Interlocked.Increment(ref requests);
+                Assert.Equal("\"revision\"", request.Headers.IfMatch.Single().Tag);
+                var range = Assert.Single(request.Headers.Range!.Ranges);
+                var from = ignored ? 0 : (int)range.From!.Value;
+                var to = ignored ? payload.Length - 1 : (int)range.To!.Value;
+                var response = new HttpResponseMessage(ignored ? HttpStatusCode.OK : HttpStatusCode.PartialContent)
+                {
+                    RequestMessage = request, Content = new ByteArrayContent(payload, from, to - from + 1)
+                };
+                response.Headers.ETag = new EntityTagHeaderValue(changed && from > 0 ? "\"new\"" : "\"revision\"");
+                if (!ignored)
+                    response.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, to, payload.Length);
+                return response;
+            }));
+            var service = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+            var task = service.DownloadAsync(release, target, new RecordedProgress(), token);
+            if (changed)
+            {
+                await Assert.ThrowsAsync<PackageRevisionChangedException>(() => task);
+                Assert.False(File.Exists(target));
+                Assert.False(File.Exists(target + ".partial.msix"));
+                return;
+            }
+            await task;
+            Assert.True(ignored ? requests == 1 : requests >= 4);
+            Assert.True(payload.AsSpan().SequenceEqual(File.ReadAllBytes(target)));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Transient_http_failure_before_first_byte_is_retried()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var release = new PackageRelease(new Version(26, 12, 5, 0), PackageArchitecture.X64,
+                PackageRelease.GetOfficialUri(PackageArchitecture.X64), 3, PackageRelease.OfficialPublisher,
+                PackageRelease.OfficialIdentity);
+            var requests = 0;
+            using var http = new HttpClient(new ResponseHandler(request =>
+                new HttpResponseMessage(++requests < 3 ? HttpStatusCode.BadGateway : HttpStatusCode.OK)
+                {
+                    RequestMessage = request, Content = new StringContent("abc")
+                }));
+            var service = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
+            var target = Path.Combine(directory.FullName, "test.msix");
+            await service.DownloadAsync(release, target, new RecordedProgress(), TestContext.Current.CancellationToken);
+            Assert.Equal(3, requests);
+            Assert.Equal("abc", File.ReadAllText(target));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(true, false, true)]
     [InlineData(false, true, true)]
@@ -485,8 +661,8 @@ public sealed class ResumablePackageDownloadServiceTests
 
     [Theory]
     [InlineData(HttpStatusCode.OK, "1234")]
-    [InlineData(HttpStatusCode.PartialContent, "12345")]
-    public async Task Keeps_checkpoint_when_the_single_retry_cannot_finish(HttpStatusCode retryStatus, string checkpoint)
+    [InlineData(HttpStatusCode.PartialContent, "1234567")]
+    public async Task Keeps_checkpoint_when_bounded_retries_cannot_finish(HttpStatusCode retryStatus, string checkpoint)
     {
         var token = TestContext.Current.CancellationToken;
         var directory = Directory.CreateTempSubdirectory();
@@ -501,19 +677,20 @@ public sealed class ResumablePackageDownloadServiceTests
             var requests = 0;
             using var http = new HttpClient(new ResponseHandler(request =>
             {
-                Assert.InRange(++requests, 1, 2);
+                Assert.InRange(++requests, 1, 4);
                 var first = requests == 1;
-                Assert.Equal(first ? null : 4L, request.Headers.Range?.Ranges.Single().From);
+                var offset = requests + 2;
+                Assert.Equal(first ? null : (long?)offset, request.Headers.Range?.Ranges.Single().From);
                 var status = first ? HttpStatusCode.OK : retryStatus;
                 var response = new HttpResponseMessage(status)
                 {
                     RequestMessage = request,
-                    Content = new StringContent(first ? "1234" : status == HttpStatusCode.OK ? "12345678" : "5")
+                    Content = new StringContent(first ? "1234" : status == HttpStatusCode.OK ? "12345678" : (offset + 1).ToString())
                 };
                 response.Headers.ETag = new EntityTagHeaderValue("\"revision\"");
-                response.Content.Headers.ContentLength = status == HttpStatusCode.OK ? 8 : 4;
+                response.Content.Headers.ContentLength = status == HttpStatusCode.OK ? 8 : 8 - offset;
                 if (status == HttpStatusCode.PartialContent)
-                    response.Content.Headers.ContentRange = new ContentRangeHeaderValue(4, 7, 8);
+                    response.Content.Headers.ContentRange = new ContentRangeHeaderValue(offset, 7, 8);
                 return response;
             }));
             var download = new ResumablePackageDownloadService(directory.FullName, new PassingVerifier(), http);
@@ -521,7 +698,7 @@ public sealed class ResumablePackageDownloadServiceTests
             await Assert.ThrowsAsync<EndOfStreamException>(() =>
                 download.DownloadAsync(release, target, new RecordedProgress(), token));
 
-            Assert.Equal(2, requests);
+            Assert.Equal(retryStatus == HttpStatusCode.OK ? 2 : 4, requests);
             Assert.False(File.Exists(target));
             Assert.Equal(checkpoint, await File.ReadAllTextAsync(partial, token));
             Assert.True(File.Exists(partial + ".etag"));
@@ -626,6 +803,13 @@ public sealed class ResumablePackageDownloadServiceTests
             if (value.CanResume && value.ReceivedBytes >= checkpoint)
                 pause.Cancel();
         }
+    }
+
+    private sealed class AsyncResponseHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> reply)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            reply(request, cancellationToken);
     }
 
     private sealed class ResponseHandler(Func<HttpRequestMessage, HttpResponseMessage> reply) : HttpMessageHandler

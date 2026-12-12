@@ -10,6 +10,23 @@ namespace ChatGPTDesktopManager.App.Tests;
 
 public sealed class InstallViewModelTests
 {
+    [Fact]
+    public async Task Local_package_install_needs_no_catalog_or_download_and_never_logs_the_path()
+    {
+        var log = new RecordingLog();
+        var packages = new PackageWorkflow(false);
+        var model = new InstallViewModel(_ => throw new InvalidOperationException("Offline"),
+            () => new MemoryStream(), new UninstallChatGpt(packages), diagnostics: log,
+            installLocal: (path, _) => Task.FromResult(new ChatGptInstallResult(PackageOperationStatus.Completed,
+                new Version(26, 12, 10, 0))));
+        await model.InstallLocalAsync(@"C:\private\package.msix");
+        Assert.Equal("26.12.10.0", model.Installed);
+        Assert.Equal("PackageCompleted", model.StatusKey);
+        Assert.False(model.InstallCommand.CanExecute(null));
+        Assert.DoesNotContain("private", string.Join(" ", log.Entries));
+        Assert.Contains(log.Entries, entry => entry.EventName == "deploy-local");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -291,6 +308,35 @@ public sealed class InstallViewModelTests
         Assert.Equal(expectedStatus, model.StatusKey);
         Assert.Equal(installed.ToString(), model.Installed);
         Assert.False(packages.Deployed);
+    }
+
+    [Fact]
+    public async Task Staged_update_keeps_the_installed_version_and_can_be_retried()
+    {
+        var packages = new PackageWorkflow(false)
+        {
+            InstalledVersion = new Version(26, 12, 4, 0),
+            WaitForFirstDownloadCancellation = false,
+            DeploymentResult = PackageOperationStatus.RegistrationPending
+        };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages,
+            packages, "cache");
+        var log = new RecordingLog();
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator),
+            () => new MemoryStream(), new UninstallChatGpt(packages), diagnostics: log);
+        await model.CheckCommand.ExecuteAsync(null);
+        await model.InstallCommand.ExecuteAsync(null);
+
+        Assert.Equal("PackageRegistrationPending", model.StatusKey);
+        Assert.Equal("26.12.4.0", model.Installed);
+        Assert.Equal("26.12.5.0", model.Available);
+        Assert.True(model.InstallCommand.CanExecute(null));
+        Assert.Equal("deploy-deferred", log.Entries.Last().EventName);
+
+        packages.InstalledVersion = new Version(26, 12, 5, 0);
+        await model.InstallCommand.ExecuteAsync(null);
+        Assert.Equal("PackageAlreadyCurrent", model.StatusKey);
+        Assert.Equal(1, packages.DownloadAttempts);
     }
 
     [Fact]

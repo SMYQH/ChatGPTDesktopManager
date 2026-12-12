@@ -15,6 +15,7 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
     private bool _busy;
     private string _cacheDirectory = "";
     private bool _resume = true;
+    private bool _keepPackage = true;
     private string _cacheMessage = "";
     private string _managerMessage = "";
     private Uri? _release;
@@ -48,11 +49,30 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
     public string? ManagerPackageSha256 { get => _managerPackageSha256; private set => SetProperty(ref _managerPackageSha256, value); }
     public bool IsBusy { get => _busy; private set => SetProperty(ref _busy, value); }
 
+    public bool KeepPackage
+    {
+        get => _keepPackage;
+        set
+        {
+            if (SetProperty(ref _keepPackage, value))
+                CacheMessage = "";
+        }
+    }
+
+    public Task OpenCacheAsync() => RunAsync("settings", "cache-open", async () =>
+    {
+        var saved = await UpdateSettings.Store.ReadAsync(CancellationToken.None);
+        var folder = LocalDownloadSettings.ValidateLocalDirectory(saved.Downloads.CacheDirectory);
+        Directory.CreateDirectory(folder);
+        using var process = Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+    }, () => CacheMessage = Strings.Get("SettingsOpenCacheFailed"));
+
     public Task LoadAsync() => RunAsync("settings", "cache-load", async () =>
     {
         var preferences = await UpdateSettings.Store.ReadAsync(CancellationToken.None);
         CacheDirectory = preferences.Downloads.CacheDirectory;
         Resume = preferences.Downloads.ResumeAfterRestart;
+        KeepPackage = preferences.Downloads.KeepPackage;
     }, () => CacheMessage = Strings.Get("SettingsCacheFailed"));
 
     public Task ChooseCacheDirectoryAsync(Func<Task<string?>> chooseDirectory)
@@ -71,8 +91,9 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
 
     public Task SaveAsync()
     {
-        var draft = new DownloadPreferences(CacheDirectory, Resume);
-        bool IsCurrent() => CacheDirectory == draft.CacheDirectory && Resume == draft.ResumeAfterRestart;
+        var draft = new DownloadPreferences(CacheDirectory, Resume, KeepPackage);
+        bool IsCurrent() => CacheDirectory == draft.CacheDirectory && Resume == draft.ResumeAfterRestart
+            && KeepPackage == draft.KeepPackage;
 
         return RunAsync("settings", "cache-save", async () =>
         {
@@ -134,7 +155,7 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, IDiagnos
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
             or HttpRequestException or JsonException or COMException or OperationCanceledException
-            or KeyNotFoundException or InvalidOperationException)
+            or KeyNotFoundException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             onFailure();
             outcome = "failed";

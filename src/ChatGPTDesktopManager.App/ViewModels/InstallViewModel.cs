@@ -18,6 +18,8 @@ public sealed class InstallViewModel : ObservableObject
     private readonly Func<IDisposable> _acquireOperation;
     private readonly UninstallChatGpt _uninstall;
     private readonly Func<CancellationToken, Task<PackageOperationStatus>>? _reinstall;
+    private readonly Func<string, CancellationToken, Task<ChatGptInstallResult>>? _installLocal;
+    private CancellationTokenSource? _localCancellation;
     private readonly Func<CancellationToken, Task<PackageEnvironment>>? _readEnvironment;
     private readonly IDiagnosticLog? _diagnostics;
     private ChatGptReleaseStatus? _release;
@@ -36,7 +38,8 @@ public sealed class InstallViewModel : ObservableObject
         Func<CancellationToken, Task<PackageEnvironment>>? readEnvironment = null, IDiagnosticLog? diagnostics = null,
         Func<CancellationToken, Task<ChatGptReleaseStatus>>? checkRelease = null,
         Func<CancellationToken, Task<Version?>>? readInstalledVersion = null,
-        Func<CancellationToken, Task<PackageOperationStatus>>? reinstall = null)
+        Func<CancellationToken, Task<PackageOperationStatus>>? reinstall = null,
+        Func<string, CancellationToken, Task<ChatGptInstallResult>>? installLocal = null)
     {
         _createCoordinator = createCoordinator;
         _checkRelease = checkRelease ?? CheckWithCoordinatorAsync;
@@ -44,6 +47,7 @@ public sealed class InstallViewModel : ObservableObject
         _acquireOperation = acquireOperation;
         _uninstall = uninstall;
         _reinstall = reinstall;
+        _installLocal = installLocal;
         _readEnvironment = readEnvironment;
         _diagnostics = diagnostics;
         CheckCommand = new AsyncRelayCommand(CheckAsync, () => !IsBusy);
@@ -138,7 +142,7 @@ public sealed class InstallViewModel : ObservableObject
         if (result == PackageOperationStatus.Cancelled)
             return ReportStopped();
         StatusKey = result == PackageOperationStatus.Completed ? "PackageReinstalled" : "Package" + result;
-        return GetOutcome(result);
+        return result.DiagnosticOutcome();
     }, cancellationToken);
 
     public async Task UninstallAsync(bool removeData, bool confirmed)
@@ -153,7 +157,7 @@ public sealed class InstallViewModel : ObservableObject
             if (result is PackageOperationStatus.Completed or PackageOperationStatus.NotInstalled)
                 SetRelease(_release is null ? null : _release with { Installed = null });
             StatusKey = "Package" + result;
-            return GetOutcome(result);
+            return result.DiagnosticOutcome();
         }, CancellationToken.None, refreshEnvironment: !removeData || confirmed);
     }
 
@@ -165,6 +169,13 @@ public sealed class InstallViewModel : ObservableObject
             var environment = await _readEnvironment(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             Environment = environment;
+            if (environment.Warnings.HasFlag(DeploymentWarning.AppXSvc))
+                await _diagnostics.RecordAsync("install", "check-appx-disabled");
+            if (environment.Warnings.HasFlag(DeploymentWarning.ClipSVC))
+                await _diagnostics.RecordAsync("install", "check-licensing-disabled");
+            if (environment.Warnings.HasFlag(DeploymentWarning.Policy))
+                await _diagnostics.RecordAsync("install", "check-policy-restricted");
+            cancellationToken.ThrowIfCancellationRequested();
             if (!environment.WindowsSupported || environment.Architecture is null)
             {
                 SetRelease(null);
@@ -199,6 +210,36 @@ public sealed class InstallViewModel : ObservableObject
     {
         var coordinator = await _createCoordinator(cancellationToken);
         return await coordinator.CheckAsync(cancellationToken);
+    }
+
+    public async Task InstallLocalAsync(string path)
+    {
+        if (IsBusy || _installLocal is null)
+            return;
+        using var cancellation = new CancellationTokenSource();
+        _localCancellation = cancellation;
+        try
+        {
+            await RunAsync("deploy", async () =>
+            {
+                StatusKey = "InstallLocalWorking";
+                IsDownloadPaused = false;
+                await _diagnostics.RecordAsync("install", "deploy-local");
+                using var operation = await Task.Run(_acquireOperation, cancellation.Token);
+                var result = await _installLocal(path, cancellation.Token);
+                if (result.Status is PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent
+                    or PackageOperationStatus.NotInstalled or PackageOperationStatus.RegistrationPending)
+                    SetRelease(new ChatGptReleaseStatus(result.Installed, null));
+                var outcome = ReportDeployment(result);
+                if (result.Status == PackageOperationStatus.RegistrationPending)
+                    StatusKey = "PackageLocalPending";
+                return outcome;
+            }, cancellation.Token, refreshEnvironment: true);
+        }
+        finally
+        {
+            _localCancellation = null;
+        }
     }
 
     private Task InstallAsync(CancellationToken cancellationToken) => RunAsync("deploy", async () =>
@@ -247,17 +288,20 @@ public sealed class InstallViewModel : ObservableObject
         if (result.Status is PackageOperationStatus.Completed or PackageOperationStatus.AlreadyCurrent
             or PackageOperationStatus.NotInstalled)
             SetRelease(selected with { Installed = result.Installed });
-        else if (result.Status is PackageOperationStatus.SourceChanged or PackageOperationStatus.RegistrationPending)
+        else if (result.Status == PackageOperationStatus.SourceChanged)
             SetRelease(selected with { Available = null });
+        return ReportDeployment(result);
+    }, cancellationToken, refreshEnvironment: true);
+
+    private string ReportDeployment(ChatGptInstallResult result)
+    {
         if (result.Status == PackageOperationStatus.Cancelled)
             return ReportStopped();
         StatusKey = result.VerificationFailure is { } failure
             && failure is not (PackageVerificationFailure.None or PackageVerificationFailure.Unverified)
             ? "PackageVerification" + failure : "Package" + result.Status;
-        return result.VerificationFailure is { } verificationFailure
-            ? "verification-" + verificationFailure.ToString().ToLowerInvariant()
-            : GetOutcome(result.Status);
-    }, cancellationToken, refreshEnvironment: true);
+        return result.DiagnosticOutcome();
+    }
 
     private bool CanStop() =>
         IsBusy && _activeOperation.CanBeCanceled && !_activeOperation.IsCancellationRequested;
@@ -267,6 +311,7 @@ public sealed class InstallViewModel : ObservableObject
         if (!CanStop())
             return;
         _pauseRequested = CanPauseDownload;
+        _localCancellation?.Cancel();
         CheckCommand.Cancel();
         InstallCommand.Cancel();
         StopCommand.NotifyCanExecuteChanged();
@@ -346,22 +391,6 @@ public sealed class InstallViewModel : ObservableObject
         }
         await _diagnostics.RecordElapsedAsync("install", action + "-" + outcome, elapsed);
     }
-
-    private static string GetOutcome(PackageOperationStatus result) => result switch
-    {
-        PackageOperationStatus.Completed => "completed",
-        PackageOperationStatus.AlreadyCurrent => "already-current",
-        PackageOperationStatus.NotInstalled => "not-installed",
-        PackageOperationStatus.RegistrationPending => "deferred",
-        PackageOperationStatus.Cancelled => "cancelled",
-        PackageOperationStatus.Busy => "busy",
-        PackageOperationStatus.AccessDenied => "access-denied",
-        PackageOperationStatus.PreservationUnavailable => "preservation-unavailable",
-        PackageOperationStatus.InvalidPackage => "invalid-package",
-        PackageOperationStatus.InsufficientSpace => "insufficient-space",
-        PackageOperationStatus.SourceChanged => "source-changed",
-        _ => "failed"
-    };
 
     private void SetRelease(ChatGptReleaseStatus? release)
     {

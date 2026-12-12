@@ -19,9 +19,30 @@ public sealed partial class SettingsPage : Page
         InitializeComponent();
         LiveRegion.WatchText(CacheStatus);
         LiveRegion.WatchText(ManagerStatus);
+        LiveRegion.WatchText(LanguageStatus);
+        var languages = new LanguageSettings(ManagerDeployment.DataDirectory);
+        LanguageChoice.SelectedIndex = languages.Read() switch { "en-US" => 1, "zh-Hans" => 2, _ => 0 };
+        LanguageChoice.SelectionChanged += async (_, _) =>
+        {
+            LanguageChoice.IsEnabled = false;
+            try
+            {
+                var language = LanguageChoice.SelectedIndex switch { 1 => "en-US", 2 => "zh-Hans", _ => "" };
+                await Task.Run(() => languages.Save(language));
+                ShowStatus(LanguageStatus, Strings.Get("SettingsLanguageRestart"));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                ShowStatus(LanguageStatus, Strings.Get("SettingsLanguageFailed"));
+            }
+            finally
+            {
+                LanguageChoice.IsEnabled = true;
+            }
+        };
         ViewModel.PropertyChanged += (_, args) =>
         {
-            SaveButton.IsEnabled = BrowseCacheFolder.IsEnabled = CheckButton.IsEnabled = !ViewModel.IsBusy;
+            OpenCacheButton.IsEnabled = SaveButton.IsEnabled = BrowseCacheFolder.IsEnabled = CheckButton.IsEnabled = !ViewModel.IsBusy;
             ReleaseLink.Visibility = ViewModel.Release is null ? Visibility.Collapsed : Visibility.Visible;
             ManagerDigest.Visibility = ViewModel.ManagerPackageSha256 is null ? Visibility.Collapsed : Visibility.Visible;
             if (args.PropertyName == nameof(SettingsViewModel.CacheMessage))
@@ -53,5 +74,6 @@ public sealed partial class SettingsPage : Page
         (await new FolderPicker(_windowId).PickSingleFolderAsync())?.Path);
 
     private async void OnSave(object sender, RoutedEventArgs e) => await ViewModel.SaveAsync();
+    private async void OnOpenCache(object sender, RoutedEventArgs e) => await ViewModel.OpenCacheAsync();
     private async void OnCheck(object sender, RoutedEventArgs e) => await ViewModel.CheckManagerAsync();
 }

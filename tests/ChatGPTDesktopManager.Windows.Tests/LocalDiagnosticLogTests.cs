@@ -94,6 +94,62 @@ public sealed class LocalDiagnosticLogTests
     }
 
     [Fact]
+    public async Task Only_deployment_versions_with_four_bounded_components_survive_export()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            const string timestamp = "2026-12-12T13:44:03.0000000+00:00";
+            var before = $"{timestamp}\tinstall\tdeploy-version-before\tversion=26.1201.5006.0";
+            var target = $"{timestamp}\tinstall\tdeploy-version-target\tversion=26.1209.2770.0";
+            var after = $"{timestamp}\tinstall\tdeploy-version-after\tversion=26.1201.5006.0";
+            await File.WriteAllLinesAsync(Path.Combine(directory.FullName, "activity.log"),
+                [before, target, after, $"{target}\tprivate", target + " private", target + "0/private",
+                 $"{timestamp}\tinstall\tdeploy-version-target\tversion=+26.1209.2770.0",
+                 $"{timestamp}\tinstall\tdeploy-version-target\tversion=26.1209.2770.0 ",
+                 $"{timestamp}\tinstall\tdeploy-version-target\tversion=26.1209.65536.0",
+                 $"{timestamp}\tinstall\tdeploy-version-target\tversion=26.1209.2770",
+                 $"{timestamp}\tinstall\tdeploy-version-target\tbytes=42",
+                 $"{timestamp}\tinstall\tdeploy-version-target",
+                 $"{timestamp}\tapp\tstarted\tversion=26.1209.2770.0"], token);
+
+            Assert.Equal([before, target, after], (await log.ExportSanitizedAsync(token))
+                .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Log_rejects_misplaced_mixed_and_invalid_version_details_before_writing()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            var entry = new DiagnosticEvent(DateTimeOffset.UtcNow, "install", "deploy-version-target",
+                SafeSummary: "private path", PackageVersion: new Version(26, 1209, 2770, 0));
+            await log.WriteAsync(entry with { EventName = "check-started" }, token);
+            await log.WriteAsync(entry with { NativeError = -1 }, token);
+            await log.WriteAsync(entry with { Measurement = new(DiagnosticUnit.Bytes, 10) }, token);
+            await log.WriteAsync(entry with { PackageVersion = new Version(1, 2, 3, 65536) }, token);
+            await log.WriteAsync(entry, token);
+
+            var lines = await File.ReadAllLinesAsync(Path.Combine(directory.FullName, "activity.log"), token);
+            Assert.Equal($"{entry.Timestamp:O}\tinstall\tdeploy-version-target\tversion=26.1209.2770.0", Assert.Single(lines));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Exports_only_numeric_native_errors_for_deployment_events()
     {
         var token = TestContext.Current.CancellationToken;

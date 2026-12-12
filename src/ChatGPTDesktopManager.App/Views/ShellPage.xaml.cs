@@ -133,19 +133,55 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             _viewModel.NavigateCommand.Execute(section);
     }
 
+    private Task<bool> ConfirmPackageCloseAsync(CancellationToken token)
+    {
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (token.IsCancellationRequested || _viewModel.CurrentSection != ShellSection.Install || XamlRoot is null)
+            {
+                answer.TrySetResult(false);
+                return;
+            }
+
+            try
+            {
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    Title = Strings.Get("PackageCloseTitle"),
+                    Content = new TextBlock { Text = Strings.Get("PackageCloseMessage"), TextWrapping = TextWrapping.Wrap },
+                    PrimaryButtonText = Strings.Get("PackageCloseConfirm"),
+                    CloseButtonText = Strings.Get("PackageCloseLater"),
+                    DefaultButton = ContentDialogButton.Close
+                };
+                answer.TrySetResult(await dialog.ShowAsync() == ContentDialogResult.Primary);
+            }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException
+                or OperationCanceledException)
+            {
+                // Another dialog or window shutdown must never authorize closing ChatGPT.
+                answer.TrySetResult(false);
+            }
+        }))
+            answer.TrySetResult(false);
+        return answer.Task;
+    }
+
     private UIElement CreateSection(ShellSection section)
     {
         if (section == ShellSection.Install)
         {
-            var services = new WindowsPackageServices(ElevatedChatGptInstall.RequestAsync, AppActivityLog.Log);
+            var services = new WindowsPackageServices(ElevatedChatGptInstall.RequestAsync, AppActivityLog.Log,
+                ConfirmPackageCloseAsync);
             var store = UpdateSettings.Store;
             var packages = new InstallViewModel(async token =>
             {
                 var settings = await store.ReadAsync(token).ConfigureAwait(false);
-                return services.CreateCoordinator(settings.Downloads.CacheDirectory, settings.Downloads.ResumeAfterRestart);
+                return services.CreateCoordinator(settings.Downloads);
             }, store.AcquirePackageOperation, services.CreateUninstall(),
                 token => WindowsPackageServices.ReadEnvironmentAsync(store, token), AppActivityLog.Log,
-                services.CheckAsync, services.ReadInstalledVersionAsync, services.ReinstallAsync);
+                services.CheckAsync, services.ReadInstalledVersionAsync, services.ReinstallAsync, services.InstallLocalAsync);
             packages.PropertyChanged += (_, args) =>
             {
                 if (args.PropertyName == nameof(InstallViewModel.IsInstalled) && packages.IsInstalled)
@@ -158,7 +194,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                 return !running.HasUnknownProcess && running.StartTimes.Count > 0
                     && running.StartTimes.All(start => start > applied);
             }, TimeProvider.System);
-            return new UpdatesPage(packages, new ManagedUpdatePolicyViewModel(policy, AppActivityLog.Log),
+            return new UpdatesPage(packages, _windowId, new ManagedUpdatePolicyViewModel(policy, AppActivityLog.Log),
                 ManagerDeployment.InstalledExecutable is not null);
         }
 

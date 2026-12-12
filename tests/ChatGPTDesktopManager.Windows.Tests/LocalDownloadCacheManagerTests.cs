@@ -8,6 +8,37 @@ public sealed class LocalDownloadCacheManagerTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "desktop-manager-cache-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public async Task Old_preferences_keep_packages_and_changed_preferences_survive_reload()
+    {
+        var token = TestContext.Current.CancellationToken;
+        Directory.CreateDirectory(_root);
+        var settings = new LocalDownloadSettings(_root);
+        await File.WriteAllTextAsync(Path.Combine(_root, "updates.json"),
+            System.Text.Json.JsonSerializer.Serialize(new { Downloads = new { CacheDirectory = _root } }), token);
+        var old = await settings.ReadAsync(token);
+        Assert.True(old.Downloads.KeepPackage);
+        await new LocalDownloadCacheManager(settings).SavePreferencesAsync(old.Downloads with { KeepPackage = false }, token);
+        Assert.False((await settings.ReadAsync(token)).Downloads.KeepPackage);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Cleanup_requires_an_unchanged_manager_owned_file(bool owned, bool replaced)
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "ChatGPT-x64-1.2.3.4.msix");
+        File.WriteAllText(path, "manager");
+        if (owned)
+            PackageCacheRetention.RememberVerifiedPackage(_root, path, "ChatGPT-x64-", new Version(1, 2, 3, 4));
+        if (replaced)
+            File.WriteAllText(path, "unrelated file");
+        PackageCacheRetention.RemoveInstalled(path);
+        Assert.Equal(!owned || replaced, File.Exists(path));
+    }
+
+    [Fact]
     public async Task DefaultModeIsManualAndCacheStaysInManagerData()
     {
         var settings = new LocalDownloadSettings(_root);
