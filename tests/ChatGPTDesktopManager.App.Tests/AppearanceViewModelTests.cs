@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using ChatGPTDesktopManager.App.ViewModels;
 using ChatGPTDesktopManager.Application.Appearance;
 using ChatGPTDesktopManager.Application.Diagnostics;
@@ -11,6 +12,59 @@ public sealed class AppearanceViewModelTests
 {
     private const string WallpaperPng =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII=";
+
+    [Theory]
+    [InlineData(true, "ThemeWallpaperInvalid", "wallpaper-import-invalid")]
+    [InlineData(false, "ThemeArchiveInvalid", "theme-import-invalid")]
+    public async Task Invalid_imports_identify_file_type_without_logging_names(bool wallpaper, string key, string outcome)
+    {
+        var log = new RecordingDiagnosticLog();
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            diagnostics: log);
+        using var invalid = new MemoryStream("private"u8.ToArray());
+        await model.ImportAsync(invalid, "private", wallpaper, TestContext.Current.CancellationToken);
+        Assert.Equal(key, model.LibraryStatusKey);
+        Assert.Equal(outcome, log.Entries.Last().EventName);
+        Assert.DoesNotContain("private", string.Join(" ", log.Entries));
+        Assert.Empty(model.Themes);
+    }
+
+    [Fact]
+    public async Task Reimporting_a_theme_id_preserves_the_original_and_reports_a_conflict()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var importer = new SafeThemeArchiveImporter();
+            var store = new LocalThemeStore(root.FullName, importer);
+            var log = new LocalDiagnosticLog(root.FullName);
+            var model = new AppearanceViewModel(new ThemeLibrary(importer, store), diagnostics: log);
+            using var archive = new MemoryStream();
+            using (var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                using var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open());
+                writer.Write("""{"schemaVersion":1,"id":"private-theme","name":"Private","css":"body { color: #123; }"}""");
+            }
+            archive.Position = 0;
+            await model.ImportAsync(archive, "private", false, token);
+            Assert.Equal("ThemeImported", model.LibraryStatusKey);
+            var path = Path.Combine(root.FullName, "private-theme.zip");
+            var original = await File.ReadAllBytesAsync(path, token);
+            using var duplicate = new MemoryStream(original);
+            await model.ImportAsync(duplicate, "private", false, token);
+            Assert.Equal("ThemeAlreadyExists", model.LibraryStatusKey);
+            Assert.Equal(original, await File.ReadAllBytesAsync(path, token));
+            Assert.Empty(Directory.EnumerateFiles(root.FullName, "*.part"));
+            var export = await log.ExportSanitizedAsync(token);
+            Assert.Contains("theme-import-conflict", export);
+            Assert.DoesNotContain("private", export);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
 
     [Fact]
     public async Task ImportSelectsWallpaperForPreviewOnly()

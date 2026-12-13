@@ -67,6 +67,9 @@ public sealed class LocalThemeStore(string directory, IThemeArchiveImporter impo
             var path = GetPath(theme.Manifest.Id);
             Directory.CreateDirectory(_directory);
             RejectLink(_directory);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (File.Exists(path))
+                throw new ThemeAlreadyExistsException();
 
             var staged = Path.Combine(_directory, $".theme-{Guid.NewGuid():N}.part");
             try
@@ -89,7 +92,14 @@ public sealed class LocalThemeStore(string directory, IThemeArchiveImporter impo
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                File.Move(staged, path);
+                try
+                {
+                    File.Move(staged, path);
+                }
+                catch (IOException) when (File.Exists(path))
+                {
+                    throw new ThemeAlreadyExistsException();
+                }
             }
             finally
             {

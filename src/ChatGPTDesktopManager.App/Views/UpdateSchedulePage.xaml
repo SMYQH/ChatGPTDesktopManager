@@ -18,10 +18,12 @@
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
         <Border Style="{StaticResource SettingsCardStyle}">
-            <StackPanel Spacing="8">
-                <TextBlock x:Uid="ScheduleTitle" Style="{StaticResource SubtitleTextBlockStyle}"
-                           AutomationProperties.HeadingLevel="2" TextWrapping="Wrap" />
-                <TextBlock x:Name="Description" TextWrapping="Wrap" />
+            <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <SymbolIcon Symbol="Calendar" Style="{StaticResource CardIconStyle}" />
+                    <TextBlock Grid.Column="1" x:Uid="ScheduleTitle" Style="{StaticResource CardHeadingStyle}" />
+                </Grid>
+                <TextBlock x:Name="Description" Style="{StaticResource SecondaryTextStyle}" />
                 <Grid HorizontalAlignment="Left" MaxWidth="640" ColumnSpacing="8" RowSpacing="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -57,6 +59,8 @@
                 </Grid>
                 <TextBlock x:Name="Status" TextWrapping="Wrap" Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite" />
+                <Button x:Uid="RetryLoad" x:Name="RetrySchedule" Click="OnRetrySchedule" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="RetrySchedule" />
             </StackPanel>
         </Border>
     </Grid>

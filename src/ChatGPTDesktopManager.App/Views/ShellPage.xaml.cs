@@ -71,8 +71,14 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         return false;
     }
 
-    internal void DiscardManagerDownload() =>
-        (_pages.GetValueOrDefault(ShellSection.Settings) as SettingsPage)?.ViewModel.DiscardDownload();
+    internal void DiscardManagerDownload()
+    {
+        if (_pages.GetValueOrDefault(ShellSection.Settings) is SettingsPage settings)
+        {
+            settings.ViewModel.CancelCheck();
+            settings.ViewModel.DiscardDownload();
+        }
+    }
 
     private async Task<bool> StartManagerUpdateAsync(VerifiedManagerInstaller installer)
     {
@@ -225,7 +231,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                     && running.StartTimes.All(start => start > applied);
             }, TimeProvider.System);
             return new UpdatesPage(packages, _windowId, new ManagedUpdatePolicyViewModel(policy, AppActivityLog.Log),
-                ManagerDeployment.InstalledExecutable is not null);
+                ManagerDeployment.InstalledExecutable is not null, () => Select(ShellSection.Diagnostics));
         }
 
         if (section == ShellSection.Appearance)

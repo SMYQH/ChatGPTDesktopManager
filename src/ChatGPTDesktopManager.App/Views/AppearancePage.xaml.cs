@@ -115,10 +115,15 @@ public sealed partial class AppearancePage : Page
                 await ViewModel.ImportAsync(content, file.Name, wallpaper, CancellationToken.None);
             }
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or COMException)
+        catch (OperationCanceledException)
+        {
+            // Dismissing the picker keeps the current selection.
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or COMException or ArgumentException)
         {
             RefreshStatus();
-            ShowStatus(LibraryStatus, "ThemeInvalid");
+            ShowStatus(LibraryStatus, "ThemeOpenFailed");
+            await AppActivityLog.RecordAsync("appearance", wallpaper ? "wallpaper-picker-failed" : "theme-picker-failed");
         }
         finally
         {
@@ -159,7 +164,7 @@ public sealed partial class AppearancePage : Page
         _preview?.Cancel();
         if (!keepCurrentImage)
             SetPreview(null);
-        if (ViewModel.Selected is not { } selected)
+        if (ViewModel.Selected is not { Wallpaper: not null } selected)
             return;
 
         // Reuse one preview across wide and narrow window layouts.
@@ -196,6 +201,13 @@ public sealed partial class AppearancePage : Page
             {
                 SetPreview(null);
                 ShowStatus(LibraryStatus, "ThemeImagePreviewFailed");
+                var outcome = error switch
+                {
+                    UnauthorizedAccessException => "wallpaper-preview-access-denied",
+                    InvalidDataException => "wallpaper-preview-invalid",
+                    _ => "wallpaper-preview-failed"
+                };
+                await AppActivityLog.RecordAsync("appearance", outcome);
             }
         }
         finally
@@ -324,6 +336,7 @@ public sealed partial class AppearancePage : Page
         var available = !ViewModel.IsBusy;
         var canPause = open && ViewModel.SessionState == ThemeApplicationState.Applied;
         var canResume = open && ViewModel.SessionState == ThemeApplicationState.Paused;
+        SessionHint.Visibility = !risk && ViewModel.SessionStatusKey is null ? Visibility.Visible : Visibility.Collapsed;
         ThemeList.Visibility = ViewModel.Themes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         StartButton.Visibility = risk ? Visibility.Collapsed : Visibility.Visible;
         ApplyButton.Visibility = open ? Visibility.Visible : Visibility.Collapsed;

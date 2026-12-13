@@ -18,6 +18,7 @@ internal static class ScheduledChatGptUpdate
             return 1;
 
         string? activity = null;
+        NetworkFailure? networkError = null;
         var elapsed = Stopwatch.StartNew();
         try
         {
@@ -35,12 +36,8 @@ internal static class ScheduledChatGptUpdate
             var current = await coordinator.CheckForInstalledUpdateAsync(cancellationToken).ConfigureAwait(false);
             if (current.Failure != ChatGptReleaseCheckFailure.None)
             {
-                activity = current.Failure switch
-                {
-                    ChatGptReleaseCheckFailure.SourceUnavailable => "scheduled-source-unavailable",
-                    ChatGptReleaseCheckFailure.TimedOut => "scheduled-timeout",
-                    _ => "scheduled-invalid-metadata"
-                };
+                networkError = current.NetworkError;
+                activity = "scheduled-" + current.Failure.DiagnosticOutcome();
                 return 1;
             }
             if (current.Installed is null || !current.CanInstall || current.Available is not { } release)
@@ -66,6 +63,7 @@ internal static class ScheduledChatGptUpdate
             }
 
             var installed = result.Status == PackageOperationStatus.Completed;
+            networkError = result.NetworkError;
             activity = result.Status switch
             {
                 PackageOperationStatus.Completed => "scheduled-installed",
@@ -88,7 +86,7 @@ internal static class ScheduledChatGptUpdate
         finally
         {
             if (activity is not null)
-                await AppActivityLog.Log.RecordElapsedAsync("updates", activity, elapsed).ConfigureAwait(false);
+                await AppActivityLog.Log.RecordElapsedAsync("updates", activity, elapsed, networkError).ConfigureAwait(false);
         }
     }
 

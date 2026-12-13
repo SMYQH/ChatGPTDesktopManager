@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using ChatGPTDesktopManager.Application.Diagnostics;
@@ -14,7 +15,7 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
     public Task WriteAsync(DiagnosticEvent entry, CancellationToken cancellationToken)
     {
         if (!IsAllowed(entry.Feature, entry.EventName) || FormatDetail(entry.Feature, entry.EventName,
-            entry.NativeError, entry.Measurement, entry.PackageVersion) is not { } detail)
+            entry.NativeError, entry.Measurement, entry.PackageVersion, entry.NetworkError) is not { } detail)
             return Task.CompletedTask;
 
         return Task.Run(async () =>
@@ -45,33 +46,59 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                if (!Directory.Exists(_directory))
-                    return "";
-
                 using var access = await AcquireFileAccessAsync(cancellationToken).ConfigureAwait(false);
                 var export = new StringBuilder();
                 foreach (var name in new[] { "activity.previous.log", "activity.log" })
                 {
                     var path = Path.Combine(_directory, name);
-                    if (!File.Exists(path))
-                        continue;
-
-                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                        bufferSize: 4096, useAsync: true);
-                    if (stream.Length > MaxFileBytes)
-                        continue;
-
-                    using var reader = new StreamReader(stream);
-                    while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
-                        AppendSanitized(export, line);
+                    try
+                    {
+                        AppendFile(export, path, cancellationToken);
+                    }
+                    catch (FileNotFoundException)
+                    {
+                        // Either generation may be absent. Surface access errors to the caller.
+                    }
                 }
                 return export.ToString();
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return "";
             }
             finally
             {
                 _gate.Release();
             }
         }, cancellationToken);
+
+    private static void AppendFile(StringBuilder export, string path, CancellationToken token)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var length = stream.Length;
+        if (length is 0 or > MaxFileBytes)
+            return;
+
+        // The bounded scan already runs on a worker. Avoid an async operation per line.
+        using var reader = new StreamReader(stream);
+        var buffer = ArrayPool<char>.Shared.Rent((int)length);
+        try
+        {
+            var read = reader.ReadBlock(buffer.AsSpan(0, (int)length));
+            ReadOnlySpan<char> text = buffer.AsSpan(0, read);
+            foreach (var range in text.SplitAny("\r\n"))
+            {
+                token.ThrowIfCancellationRequested();
+                if (!text[range].IsEmpty)
+                    AppendSanitized(export, text[range]);
+            }
+        }
+        finally
+        {
+            // A manually edited log can contain private data that was rejected by the sanitizer.
+            ArrayPool<char>.Shared.Return(buffer, clearArray: true);
+        }
+    }
 
     private async Task<FileStream> AcquireFileAccessAsync(CancellationToken cancellationToken)
     {
@@ -116,8 +143,11 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
 
     private static string? ReadDetail(ReadOnlySpan<char> feature, ReadOnlySpan<char> name, ReadOnlySpan<char> text)
     {
-        if (text.Contains('\t'))
-            return null;
+        var separator = text.IndexOf('\t');
+        if (separator >= 0)
+            return NetworkFailure.Parse(text[(separator + 1)..]) is { } network
+                ? FormatDetail(feature, name, measurement: ReadMeasurement(text[..separator]), networkError: network)
+                : null;
         if (text.Length == 10 && text.StartsWith("0x", StringComparison.Ordinal)
             && int.TryParse(text[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var error))
             return FormatDetail(feature, name, error);
@@ -134,8 +164,18 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
 
     // Use the same field types and limits for new records and files edited outside the manager.
     private static string? FormatDetail(ReadOnlySpan<char> feature, ReadOnlySpan<char> name,
-        int? nativeError = null, DiagnosticMeasurement? measurement = null, Version? version = null)
+        int? nativeError = null, DiagnosticMeasurement? measurement = null, Version? version = null,
+        NetworkFailure? networkError = null)
     {
+        if (networkError is not null)
+        {
+            var networkOperation = feature is "install" && name is "check-source-unavailable" or "deploy-source-unavailable"
+                || feature is "updates" && name is "manager-check-failed" or "manager-download-failed"
+                    or "scheduled-source-unavailable" or "scheduled-failed";
+            return networkOperation && nativeError is null && version is null
+                && measurement is { Unit: DiagnosticUnit.Milliseconds } elapsed && IsValid(elapsed)
+                ? Format(elapsed) + "\t" + networkError.Field : null;
+        }
         if (IsNativeError(feature, name))
             return nativeError < 0 && measurement is null && version is null ? $"\t0x{nativeError:X8}" : null;
         if (nativeError is not null)
@@ -209,6 +249,7 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
             "settings" => name is "cache-load-started" or "cache-load-completed" or "cache-load-failed"
                 or "cache-open-started" or "cache-open-completed" or "cache-open-failed"
                 or "cache-save-started" or "cache-save-completed" or "cache-save-failed"
+                or "cache-save-invalid" or "cache-save-busy" or "cache-save-access-denied"
                 or "cache-browse-started" or "cache-browse-completed" or "cache-browse-cancelled" or "cache-browse-failed",
             "community" => name is "catalog-started" or "catalog-completed" or "catalog-failed" or "catalog-cancelled" or "catalog-entry-count"
                 or "import-started" or "import-completed" or "import-failed" or "import-cancelled",
@@ -241,15 +282,22 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
                 or "transparency-save-failed" or "transparency-read-failed"
                 or "stylesheet-timeout" or "stylesheet-rejected" or "library-read" or "library-read-failed"
                 or "theme-import-started" or "theme-import-completed" or "theme-import-failed" or "theme-import-cancelled"
+                or "theme-picker-failed" or "wallpaper-picker-failed"
+                or "wallpaper-preview-invalid" or "wallpaper-preview-access-denied" or "wallpaper-preview-failed"
+                or "theme-import-invalid" or "wallpaper-import-invalid" or "theme-import-conflict" or "wallpaper-import-conflict"
+                or "theme-import-access-denied" or "wallpaper-import-access-denied"
+                or "theme-import-refresh-failed" or "wallpaper-import-refresh-failed"
                 or "wallpaper-import-started" or "wallpaper-import-completed" or "wallpaper-import-failed" or "wallpaper-import-cancelled",
-            "updates" => name is "manager-check-completed" or "manager-check-failed"
+            "updates" => name is "manager-check-completed" or "manager-check-failed" or "manager-check-cancelled"
                 or "manager-check-started" or "manager-check-current" or "manager-check-available" or "manager-check-unavailable"
                 or "manager-check-unverified" or "manager-download-started" or "manager-download-verified"
+                or "manager-check-timeout" or "manager-check-invalid-metadata"
+                or "manager-download-timeout" or "manager-download-access-denied"
                 or "manager-download-invalid" or "manager-download-cancelled" or "manager-download-failed"
                 or "manager-install-started" or "manager-install-launched" or "manager-install-cancelled" or "manager-install-failed"
                 or "schedule-save-completed" or "schedule-save-failed" or "notification-registration-failed"
                 or "schedule-save-started" or "schedule-save-conflict" or "schedule-save-access-denied"
-                or "schedule-state-inactive" or "schedule-state-conflict" or "schedule-state-failed"
+                or "schedule-state-inactive" or "schedule-state-conflict" or "schedule-state-failed" or "schedule-load-failed"
                 or "scheduled-started" or "scheduled-manual" or "scheduled-cancelled" or "notification-delivery-failed"
                 or "scheduled-no-update" or "scheduled-deferred" or "scheduled-installed" or "scheduled-failed"
                 or "scheduled-source-unavailable" or "scheduled-timeout" or "scheduled-invalid-metadata"
@@ -276,7 +324,8 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
 
     private static bool IsInstallEvent(ReadOnlySpan<char> name)
     {
-        if (name is "local-query-failed")
+        if (name is "local-query-failed" or "open-failed" or "local-selection-invalid" or "local-access-denied"
+            or "local-picker-failed")
             return true;
 
         var separator = name.IndexOf('-');
@@ -296,7 +345,8 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
         {
             "check" => outcome is "invalid-metadata" or "architecture-unsupported" or "windows-unsupported"
                 or "appx-disabled" or "licensing-disabled" or "policy-restricted",
-            "deploy" => outcome is "already-current" or "not-installed" or "deferred" or "paused" or "local"
+            "deploy" => outcome is "already-current" or "not-installed" or "deferred" or "paused" or "local" or "invalid-metadata"
+                or "no-release"
                 or "invalid-package" or "source-changed" or "native-error"
                 or "version-before" or "version-target" or "version-after"
                 or "native-registered" or "native-unregistered" or "registration-pending" or "registration-mismatch"

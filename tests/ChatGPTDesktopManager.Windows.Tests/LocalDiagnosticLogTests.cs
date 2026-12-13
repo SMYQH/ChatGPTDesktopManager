@@ -5,6 +5,113 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 
 public sealed class LocalDiagnosticLogTests
 {
+    [Theory]
+    [InlineData(HttpRequestError.NameResolutionError, "network=dns")]
+    [InlineData(HttpRequestError.SecureConnectionError, "network=tls")]
+    [InlineData(HttpRequestError.ConnectionError, "network=connection")]
+    [InlineData(HttpRequestError.ProxyTunnelError, "network=proxy")]
+    [InlineData(HttpRequestError.ResponseEnded, "network=interrupted")]
+    public async Task Network_diagnostics_preserve_only_classified_causes_and_elapsed_time(HttpRequestError error,
+        string field)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            var timestamp = DateTimeOffset.UtcNow;
+            var entry = new DiagnosticEvent(timestamp, "updates", "manager-check-failed",
+                Measurement: new(DiagnosticUnit.Milliseconds, 42),
+                NetworkError: NetworkFailure.From(new HttpRequestException(error, "private")));
+            await log.WriteAsync(entry, token);
+            await log.WriteAsync(entry with { EventName = "manager-check-current" }, token);
+            await log.WriteAsync(entry with { Measurement = new(DiagnosticUnit.Count, 1) }, token);
+            var line = $"{timestamp:O}\tupdates\tmanager-check-failed\tduration-ms=42\t{field}";
+            Assert.Equal(line, Assert.Single(await File.ReadAllLinesAsync(Path.Combine(directory.FullName, "activity.log"), token)));
+            Assert.Equal(line + Environment.NewLine, await log.ExportSanitizedAsync(token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Export_rejects_invalid_http_codes_and_extra_network_fields()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            var timestamp = DateTimeOffset.UtcNow;
+            var entry = new DiagnosticEvent(timestamp, "install", "deploy-source-unavailable",
+                Measurement: new(DiagnosticUnit.Milliseconds, 37),
+                NetworkError: NetworkFailure.From(new HttpRequestException("private", null, System.Net.HttpStatusCode.ServiceUnavailable)));
+            await log.WriteAsync(entry, token);
+            var prefix = $"{timestamp:O}\tinstall\tdeploy-source-unavailable\tduration-ms=37\t";
+            var line = prefix + "http-status=503";
+            await File.AppendAllLinesAsync(Path.Combine(directory.FullName, "activity.log"),
+                [prefix + "http-status=200", prefix + "http-status=600", prefix + "http-status=0503",
+                 prefix + "http-status=503 private", prefix + "network=private", prefix + "network=dns\tprivate",
+                 line + "\tnetwork=tls", $"{timestamp:O}\tapp\tstarted\tduration-ms=37\thttp-status=503"], token);
+            Assert.Equal(line + Environment.NewLine, await log.ExportSanitizedAsync(token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Export_respects_the_file_limit_line_endings_and_utf8_boundaries_across_refreshes()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            const int limit = 128 * 1024;
+            var previous = Path.Combine(directory.FullName, "activity.previous.log");
+            var current = Path.Combine(directory.FullName, "activity.log");
+            var record = $"{DateTimeOffset.UtcNow:O}\tapp\tstarted";
+            var prefix = new string('x', limit - record.Length - 1);
+            await File.WriteAllTextAsync(previous, prefix + "\n" + record, token);
+            await File.WriteAllTextAsync(current, $"{record}\r\n私人路径\r{record}\n{record}", System.Text.Encoding.UTF8, token);
+            var log = new LocalDiagnosticLog(directory.FullName);
+            var line = record + Environment.NewLine;
+            Assert.Equal(line + line + line + line, await log.ExportSanitizedAsync(token));
+            await File.AppendAllTextAsync(previous, "\n", token);
+            await File.WriteAllTextAsync(current, record, token);
+            Assert.Equal(line, await log.ExportSanitizedAsync(token));
+            await File.WriteAllTextAsync(current, "", token);
+            Assert.Empty(await log.ExportSanitizedAsync(token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Missing_logs_are_empty_but_an_inaccessible_log_is_not_reported_as_empty()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(directory.FullName, "Diagnostics");
+            var log = new LocalDiagnosticLog(path);
+            Assert.Empty(await log.ExportSanitizedAsync(token));
+            Assert.False(Directory.Exists(path));
+            Directory.CreateDirectory(Path.Combine(path, "activity.log"));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => log.ExportSanitizedAsync(token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Concurrent_instances_keep_only_approved_operation_outcomes()
     {
@@ -191,6 +298,7 @@ public sealed class LocalDiagnosticLogTests
                 "transparency-acknowledged", "transparency-verified", "transparency-surface-lost",
                 "transparency-background-missing", "transparency-background-covered", "transparency-image-unavailable",
                 "transparency-timeout", "transparency-rejected", "transparency-save-failed", "transparency-read-failed",
+                "wallpaper-preview-invalid", "wallpaper-preview-access-denied", "wallpaper-preview-failed",
                 "restore-failed"
             ];
             foreach (var eventName in events)

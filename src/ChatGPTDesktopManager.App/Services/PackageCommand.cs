@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Packages;
@@ -45,8 +46,19 @@ public sealed record PackageCommand(string Action, string? LocalPath = null, str
         _ => 1
     };
 
+    public static string FormatCheck(ChatGptReleaseStatus check, bool requireRelease = false)
+    {
+        var failure = requireRelease && check.Available is null && check.Failure == ChatGptReleaseCheckFailure.None
+            ? "NoRelease" : check.Failure.ToString();
+        return $"installed={check.Installed} available={check.Available?.Version} failure={failure}" + NetworkField(check.NetworkError);
+    }
+
+    private static string NetworkField(NetworkFailure? error) => error is null ? "" : " " + error.Field;
+
     internal async Task<int> RunAsync(CancellationToken token)
     {
+        var action = Action == "--check" ? "check" : "deploy";
+        var elapsed = Stopwatch.StartNew();
         try
         {
             if (Action == "--help")
@@ -67,8 +79,11 @@ public sealed record PackageCommand(string Action, string? LocalPath = null, str
                 confirmClose: _ => Task.FromResult(ForceClose));
             if (Action == "--check")
             {
+                await AppActivityLog.RecordAsync("install", "check-started");
                 var check = await services.CheckAsync(token);
-                Console.WriteLine($"installed={check.Installed} available={check.Available?.Version} failure={check.Failure}");
+                await AppActivityLog.Log.RecordElapsedAsync("install", "check-" + check.Failure.DiagnosticOutcome(),
+                    elapsed, check.NetworkError);
+                Console.WriteLine(FormatCheck(check));
                 return check.Available is null ? 1 : check.CanInstall ? 10 : 0;
             }
 
@@ -89,25 +104,38 @@ public sealed record PackageCommand(string Action, string? LocalPath = null, str
                 var check = await coordinator.CheckAsync(token);
                 if (check.Available is not { } release)
                 {
-                    await AppActivityLog.RecordAsync("install", "deploy-source-unavailable");
+                    var outcome = check.Failure == ChatGptReleaseCheckFailure.None
+                        ? "no-release" : check.Failure.DiagnosticOutcome();
+                    await AppActivityLog.Log.RecordElapsedAsync("install", "deploy-" + outcome, elapsed, check.NetworkError);
+                    Console.Error.WriteLine(FormatCheck(check, requireRelease: true));
                     return 1;
                 }
                 result = await coordinator.InstallAsync(release, new Progress<DownloadProgress>(), token);
             }
-            await AppActivityLog.RecordAsync("install", "deploy-" + result.DiagnosticOutcome());
-            Console.WriteLine($"status={result.Status} verification={result.VerificationFailure}");
+            await AppActivityLog.Log.RecordElapsedAsync("install", "deploy-" + result.DiagnosticOutcome(), elapsed);
+            Console.WriteLine($"status={result.Status} verification={result.VerificationFailure}" + NetworkField(result.NetworkError));
             return ExitCode(result.Status);
         }
         catch (IOException error) when (error.HResult == unchecked((int)0x80070020))
         {
-            await AppActivityLog.RecordAsync("install", "deploy-busy");
+            await AppActivityLog.Log.RecordElapsedAsync("install", action + "-busy", elapsed);
+            Console.Error.WriteLine($"error=0x{error.HResult:X8} status=Busy");
             return 2;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
             or ArgumentException or COMException or OperationCanceledException or HttpRequestException or NotSupportedException)
         {
-            await AppActivityLog.RecordAsync("install", Action == "--check" ? "check-failed" : "deploy-failed");
-            Console.Error.WriteLine($"error=0x{error.HResult:X8}");
+            var network = NetworkFailure.From(error);
+            var outcome = error switch
+            {
+                HttpRequestException or HttpIOException or EndOfStreamException => "source-unavailable",
+                OperationCanceledException => token.IsCancellationRequested ? "cancelled" : "timeout",
+                UnauthorizedAccessException => "access-denied",
+                InvalidDataException => "invalid-data",
+                _ => "failed"
+            };
+            await AppActivityLog.Log.RecordElapsedAsync("install", action + "-" + outcome, elapsed, network);
+            Console.Error.WriteLine($"error=0x{error.HResult:X8}" + NetworkField(network));
             return 1;
         }
     }

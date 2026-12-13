@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -125,25 +126,32 @@ public sealed class ManagerInstaller
         CancellationToken token)
     {
         await using var body = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        var buffer = new byte[128 * 1024];
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var last = -1;
-        while (true)
+        var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        try
         {
-            idle.CancelAfter(TimeSpan.FromSeconds(30));
-            var count = await body.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
-            idle.CancelAfter(Timeout.InfiniteTimeSpan);
-            if (count == 0)
-                break;
-            if (output.Position + count > size)
+            var last = -1;
+            while (true)
+            {
+                idle.CancelAfter(TimeSpan.FromSeconds(30));
+                var count = await body.ReadAsync(buffer.AsMemory(), idle.Token).ConfigureAwait(false);
+                idle.CancelAfter(Timeout.InfiniteTimeSpan);
+                if (count == 0)
+                    break;
+                if (output.Position + count > size)
+                    throw new InvalidDataException();
+                await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                var percent = (int)(output.Position * 100 / size);
+                if (percent != last)
+                    progress.Report(last = percent);
+            }
+            if (output.Position != size)
                 throw new InvalidDataException();
-            await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
-            var percent = (int)(output.Position * 100 / size);
-            if (percent != last)
-                progress.Report(last = percent);
         }
-        if (output.Position != size)
-            throw new InvalidDataException();
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     public void CleanupPreviousDownloads()

@@ -597,12 +597,14 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         {
             var activity = wallpaper ? "wallpaper-import" : "theme-import";
             var elapsed = Stopwatch.StartNew();
+            var saved = false;
             await diagnostics.RecordAsync("appearance", activity + "-started");
             try
             {
                 var theme = wallpaper
                     ? await library.ImportWallpaperAsync(content, name, token)
                     : await library.ImportArchiveAsync(content, token);
+                saved = true;
                 _operation = null;
                 OnPropertyChanged(nameof(CanCancel));
                 await LoadThemesAsync(theme.Id, CancellationToken.None);
@@ -611,8 +613,16 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             }
             catch (Exception error) when (IsFileError(error))
             {
-                LibraryStatusKey = "ThemeInvalid";
-                await diagnostics.RecordElapsedAsync("appearance", activity + "-failed", elapsed);
+                var (key, outcome) = error switch
+                {
+                    _ when saved => ("ThemeSavedRefreshFailed", "refresh-failed"),
+                    ThemeAlreadyExistsException => ("ThemeAlreadyExists", "conflict"),
+                    UnauthorizedAccessException => ("ThemeImportDenied", "access-denied"),
+                    InvalidDataException => (wallpaper ? "ThemeWallpaperInvalid" : "ThemeArchiveInvalid", "invalid"),
+                    _ => ("ThemeInvalid", "failed")
+                };
+                LibraryStatusKey = key;
+                await diagnostics.RecordElapsedAsync("appearance", activity + "-" + outcome, elapsed);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {

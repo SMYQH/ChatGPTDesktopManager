@@ -11,6 +11,83 @@ namespace ChatGPTDesktopManager.App.Tests;
 public sealed class InstallViewModelTests
 {
     [Fact]
+    public async Task Stop_cancels_reinstall_and_keeps_the_registered_version()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var log = new RecordingLog();
+        var model = new InstallViewModel(_ => throw new InvalidOperationException(), () => new MemoryStream(),
+            new UninstallChatGpt(new PackageWorkflow(false)), diagnostics: log,
+            readInstalledVersion: _ => Task.FromResult<Version?>(new Version(26, 12, 4, 0)),
+            reinstall: async token =>
+            {
+                started.SetResult();
+                await Task.Delay(TimeSpan.FromSeconds(5), token);
+                return PackageOperationStatus.Completed;
+            });
+        await model.LoadInitialInstallationAsync();
+        var reinstall = model.ReinstallCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(model.StopCommand.CanExecute(null));
+        model.StopCommand.Execute(null);
+        await reinstall;
+
+        Assert.Equal("PackageCancelled", model.StatusKey);
+        Assert.Equal("26.12.4.0", model.Installed);
+        Assert.False(model.IsBusy);
+        Assert.False(model.IsDownloadPaused);
+        Assert.Equal("reinstall-cancelled", log.Entries.Last().EventName);
+    }
+
+    [Fact]
+    public async Task Failed_local_read_shows_a_retry_without_overwriting_a_newer_check()
+    {
+        var read = new TaskCompletionSource<Version?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        InstallViewModel Create() => new(_ => throw new InvalidOperationException(), () => new MemoryStream(),
+            new UninstallChatGpt(new PackageWorkflow(false)), readInstalledVersion: _ => read.Task,
+            checkRelease: _ => Task.FromResult(new ChatGptReleaseStatus(null, null)));
+        var first = Create();
+        var second = Create();
+        var startup = second.LoadInitialInstallationAsync();
+        await second.CheckCommand.ExecuteAsync(null);
+        read.SetException(new IOException("private"));
+        await startup;
+        await first.LoadInitialInstallationAsync();
+
+        Assert.Equal("InstallLocalQueryFailed", first.StatusKey);
+        Assert.True(first.CheckCommand.CanExecute(null));
+        Assert.False(first.IsInstallationKnown);
+        Assert.Equal("InstallNoRelease", second.StatusKey);
+    }
+
+    [Theory]
+    [InlineData(true, "InstallSourceUnreachable", "check-source-unavailable")]
+    [InlineData(false, "InstallDownloadFailed", "deploy-source-unavailable")]
+    public async Task Network_errors_show_the_stage_and_keep_only_the_HTTP_status(bool check, string key, string activity)
+    {
+        var error = new HttpRequestException("https://invalid.test/?token=private", null, System.Net.HttpStatusCode.TooManyRequests);
+        var packages = new PackageWorkflow(false) { CatalogError = check ? error : null, DownloadError = check ? null : error };
+        var coordinator = new ChatGptUpdateCoordinator(PackageArchitecture.X64, packages, packages, packages, packages, "cache");
+        var log = new RecordingLog();
+        var model = new InstallViewModel(_ => Task.FromResult(coordinator), () => new MemoryStream(),
+            new UninstallChatGpt(packages), diagnostics: log);
+
+        await model.CheckCommand.ExecuteAsync(null);
+        if (!check)
+            await model.InstallCommand.ExecuteAsync(null);
+
+        Assert.Equal(key, model.StatusKey);
+        Assert.Equal(429, model.NetworkError?.HttpStatus);
+        var failure = log.Entries.Last();
+        Assert.Equal(activity, failure.EventName);
+        Assert.Equal(model.NetworkError, failure.NetworkError);
+        Assert.Equal(DiagnosticUnit.Milliseconds, failure.Measurement?.Unit);
+        Assert.DoesNotContain("private", string.Join(" ", log.Entries));
+        packages.CatalogError = null;
+        await model.CheckCommand.ExecuteAsync(null);
+        Assert.Null(model.NetworkError);
+    }
+
+    [Fact]
     public async Task Local_package_install_needs_no_catalog_or_download_and_never_logs_the_path()
     {
         var log = new RecordingLog();
@@ -221,6 +298,27 @@ public sealed class InstallViewModelTests
         Assert.Equal(1, checks);
         Assert.Equal("PackageCompleted", model.StatusKey);
         Assert.False(model.IsBusy);
+    }
+
+    [Theory]
+    [InlineData(true, "InstallTimeout")]
+    [InlineData(false, "InstallLocalQueryFailed")]
+    public async Task Failed_local_or_environment_recheck_withdraws_the_previous_offer(bool timedOut, string status)
+    {
+        var packages = new PackageWorkflow(false) { InstalledVersion = new Version(26, 11, 1, 0) };
+        var failed = false;
+        var model = new InstallViewModel(_ => throw new InvalidOperationException(), () => new MemoryStream(),
+            new UninstallChatGpt(packages), checkRelease: token => !failed
+                ? ChatGptUpdateCoordinator.CheckAsync(PackageArchitecture.X64, packages, packages, token)
+                : timedOut ? throw new TaskCanceledException() : throw new IOException());
+        await model.CheckCommand.ExecuteAsync(null);
+        Assert.True(model.InstallCommand.CanExecute(null));
+        failed = true;
+        await model.CheckCommand.ExecuteAsync(null);
+        Assert.Equal(status, model.StatusKey);
+        Assert.Equal("26.11.1.0", model.Installed);
+        Assert.Null(model.Available);
+        Assert.False(model.InstallCommand.CanExecute(null));
     }
 
     [Theory]

@@ -4,37 +4,77 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:controls="using:ChatGPTDesktopManager.App.Controls">
     <Border Style="{StaticResource SettingsCardStyle}" AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
-        <StackPanel Spacing="8">
-            <TextBlock x:Name="PackageHeading" x:Uid="PackageHeading" Style="{StaticResource SubtitleTextBlockStyle}"
-                       AutomationProperties.HeadingLevel="2" TextWrapping="Wrap" />
-            <TextBlock x:Name="Summary" AutomationProperties.AutomationId="PackageVersionSummary" TextWrapping="Wrap" />
-            <StackPanel x:Name="EnvironmentDetails" Spacing="2" Visibility="Collapsed">
-                <TextBlock x:Name="PlatformDetails" TextWrapping="Wrap" />
-                <TextBlock x:Name="StorageDetails" AutomationProperties.AutomationId="PackageStorageDetails"
-                           TextWrapping="Wrap" />
-                <TextBlock x:Name="DeploymentWarnings" TextWrapping="Wrap" Visibility="Collapsed" />
-            </StackPanel>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="WideMaintenance">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="820" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="MaintenanceText.(Grid.ColumnSpan)" Value="1" />
+                        <Setter Target="MaintenanceActions.(Grid.Row)" Value="0" />
+                        <Setter Target="MaintenanceActions.(Grid.Column)" Value="1" />
+                        <Setter Target="MaintenanceActions.HorizontalAlignment" Value="Right" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <SymbolIcon Symbol="Download" Style="{StaticResource CardIconStyle}" />
+                <TextBlock Grid.Column="1" x:Name="PackageHeading" x:Uid="PackageHeading" Style="{StaticResource CardHeadingStyle}" />
+            </Grid>
+            <TextBlock x:Name="Summary" AutomationProperties.AutomationId="PackageVersionSummary"
+                       TextWrapping="Wrap" IsTextSelectionEnabled="True" />
             <controls:WrapPanel>
-                <Button x:Uid="PackageCheck" AutomationProperties.AutomationId="CheckPackage"
-                        Command="{x:Bind ViewModel.CheckCommand}" />
-                <Button x:Name="InstallButton" Command="{x:Bind ViewModel.InstallCommand}"
+                <Button x:Name="CheckButton" x:Uid="PackageCheck" AutomationProperties.AutomationId="CheckPackage"
+                        Command="{x:Bind ViewModel.CheckCommand}" Style="{StaticResource AccentButtonStyle}" />
+                <Button x:Name="InstallButton" Command="{x:Bind ViewModel.InstallCommand}" Visibility="Collapsed"
                         Style="{StaticResource AccentButtonStyle}" />
+                <Button x:Name="StopButton" Command="{x:Bind ViewModel.StopCommand}" Visibility="Collapsed" />
                 <Button x:Name="LocalButton" x:Uid="PackageLocal" Click="OnChooseLocal"
                         AutomationProperties.AutomationId="InstallLocalPackage" />
                 <Button x:Name="OpenButton" x:Uid="PackageOpen" Click="OnOpen" Visibility="Collapsed"
                         AutomationProperties.AutomationId="OpenChatGpt" />
-                <Button x:Name="ReinstallButton" x:Uid="PackageReinstall" AutomationProperties.AutomationId="ReinstallPackage"
-                        Command="{x:Bind ViewModel.ReinstallCommand}" Visibility="Collapsed" />
-                <Button x:Name="StopButton" Command="{x:Bind ViewModel.StopCommand}" Visibility="Collapsed" />
             </controls:WrapPanel>
+            <TextBlock x:Name="LocalHint" x:Uid="PackageLocalHint" Style="{StaticResource SecondaryTextStyle}" />
             <ProgressBar x:Uid="PackageProgress" x:Name="PackageProgress" Value="{x:Bind ViewModel.Percent, Mode=OneWay}"
                          Visibility="Collapsed" />
-            <TextBlock x:Name="OperationStatus" AutomationProperties.AutomationId="PackageStatus"
-                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-            <StackPanel x:Name="RemovalOptions" Spacing="4" Visibility="Collapsed">
-                <CheckBox x:Uid="PackageCleanup" x:Name="Cleanup" />
-                <Button x:Uid="PackageUninstall" x:Name="UninstallButton" Click="OnUninstall" />
+            <TextBlock x:Name="TransferDetails" AutomationProperties.AutomationId="PackageTransferDetails"
+                       Style="{StaticResource SecondaryTextStyle}" Visibility="Collapsed" />
+            <Grid x:Name="Feedback" ColumnDefinitions="Auto,*" Visibility="Collapsed">
+                <SymbolIcon x:Name="SuccessIcon" Symbol="Accept" VerticalAlignment="Top" Margin="0,0,8,0"
+                            Foreground="{ThemeResource SystemFillColorSuccessBrush}" Visibility="Collapsed"
+                            AutomationProperties.AccessibilityView="Raw" />
+                <SymbolIcon x:Name="WarningIcon" Symbol="Important" VerticalAlignment="Top" Margin="0,0,8,0"
+                            Foreground="{ThemeResource SystemFillColorCautionBrush}" Visibility="Collapsed"
+                            AutomationProperties.AccessibilityView="Raw" />
+                <StackPanel Grid.Column="1">
+                    <TextBlock x:Name="OperationStatus" AutomationProperties.AutomationId="PackageStatus"
+                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" IsTextSelectionEnabled="True" />
+                    <HyperlinkButton x:Name="DiagnosticLink" x:Uid="PackageDiagnosticsLink" Padding="0,4"
+                                     Visibility="Collapsed" AutomationProperties.AutomationId="PackageDiagnosticsLink" />
+                </StackPanel>
+            </Grid>
+            <StackPanel x:Name="EnvironmentDetails" Spacing="2" Visibility="Collapsed">
+                <TextBlock x:Name="PlatformDetails" Style="{StaticResource SecondaryTextStyle}" />
+                <TextBlock x:Name="StorageDetails" AutomationProperties.AutomationId="PackageStorageDetails"
+                           Style="{StaticResource SecondaryTextStyle}" />
+                <TextBlock x:Name="DeploymentWarnings" TextWrapping="Wrap" Visibility="Collapsed" />
             </StackPanel>
+            <Grid x:Name="Maintenance" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12"
+                  RowSpacing="8" Padding="0,12,0,0" BorderThickness="0,1,0,0" Visibility="Collapsed"
+                  BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                <StackPanel x:Name="MaintenanceText" Grid.ColumnSpan="2" Spacing="2">
+                    <TextBlock x:Uid="PackageMaintenance" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                    <TextBlock x:Uid="PackageMaintenanceHelp" Style="{StaticResource SecondaryTextStyle}" />
+                </StackPanel>
+                <controls:WrapPanel x:Name="MaintenanceActions" Grid.Row="1" VerticalAlignment="Center">
+                    <Button x:Name="ReinstallButton" x:Uid="PackageReinstall" AutomationProperties.AutomationId="ReinstallPackage"
+                            Command="{x:Bind ViewModel.ReinstallCommand}" />
+                    <Button x:Uid="PackageUninstall" x:Name="UninstallButton" Click="OnUninstall" />
+                </controls:WrapPanel>
+            </Grid>
         </StackPanel>
     </Border>
 </Page>

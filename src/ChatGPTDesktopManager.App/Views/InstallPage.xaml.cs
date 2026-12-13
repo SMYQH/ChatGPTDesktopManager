@@ -15,15 +15,17 @@ namespace ChatGPTDesktopManager.App.Views;
 
 public sealed partial class InstallPage : Page
 {
+    private const double BytesPerMebibyte = 1024d * 1024;
     private const double BytesPerGibibyte = 1024d * 1024 * 1024;
     private readonly Microsoft.UI.WindowId _windowId;
     private bool _choosingLocal;
 
-    public InstallPage(InstallViewModel viewModel, Microsoft.UI.WindowId windowId)
+    public InstallPage(InstallViewModel viewModel, Microsoft.UI.WindowId windowId, Action openDiagnostics)
     {
         _windowId = windowId;
         ViewModel = viewModel;
         InitializeComponent();
+        DiagnosticLink.Click += (_, _) => openDiagnostics();
         var reinstallHelp = Strings.Get("PackageReinstallHelp");
         AutomationProperties.SetHelpText(ReinstallButton, reinstallHelp);
         ToolTipService.SetToolTip(ReinstallButton, reinstallHelp);
@@ -31,10 +33,24 @@ public sealed partial class InstallPage : Page
         Loaded += async (_, _) => await ViewModel.LoadInitialInstallationAsync();
         ViewModel.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName != nameof(InstallViewModel.Percent))
-                UpdateStatus();
-            if (args.PropertyName == nameof(InstallViewModel.Environment))
-                UpdateEnvironment();
+            switch (args.PropertyName)
+            {
+                case nameof(InstallViewModel.Environment):
+                    UpdateEnvironment();
+                    break;
+                case nameof(InstallViewModel.Transfer):
+                    UpdateTransfer();
+                    break;
+                case nameof(InstallViewModel.CanPauseDownload):
+                    StopButton.Content = Strings.Get(ViewModel.CanPauseDownload ? "PackagePause.Content" : "PackageCancel.Content");
+                    break;
+                case nameof(InstallViewModel.IsBusy):
+                case nameof(InstallViewModel.IsInstallationKnown):
+                case nameof(InstallViewModel.StatusKey):
+                case nameof(InstallViewModel.IsDownloadPaused):
+                    UpdateStatus();
+                    break;
+            }
         };
         UpdateStatus();
         UpdateEnvironment();
@@ -44,33 +60,70 @@ public sealed partial class InstallPage : Page
 
     private void UpdateStatus()
     {
-        OperationStatus.Visibility = ViewModel.StatusKey == "InstallReady" ? Visibility.Collapsed : Visibility.Visible;
-        OperationStatus.Text = Strings.Get(ViewModel.StatusKey);
-        Summary.Text = (ViewModel.Installed, ViewModel.Available) switch
+        var key = ViewModel.StatusKey;
+        var ready = key == "InstallReady";
+        LocalHint.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        Feedback.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+        var success = key is "PackageCompleted" or "PackageAlreadyCurrent" or "PackageReinstalled";
+        var warning = !success && !ViewModel.IsBusy && key is not ("InstallReady" or "InstallAvailable"
+            or "InstallPaused" or "PackageCancelled" or "PackageNotInstalled");
+        SuccessIcon.Visibility = success ? Visibility.Visible : Visibility.Collapsed;
+        WarningIcon.Visibility = DiagnosticLink.Visibility = warning ? Visibility.Visible : Visibility.Collapsed;
+        OperationStatus.Text = key switch
+        {
+            "PackageCompleted" => Strings.Get(ViewModel.IsInstalled ? "PackageInstalled" : "PackageRemoved"),
+            "InstallSourceUnreachable" or "InstallDownloadFailed" when ViewModel.NetworkError is { } network =>
+                NetworkErrorText.Describe(key == "InstallSourceUnreachable" ? "InstallCheckError" : "InstallDownloadError", network),
+            _ => Strings.Get(key)
+        };
+        var summary = (ViewModel.Installed, ViewModel.Available) switch
         {
             (var installed, { } available) => string.Format(CultureInfo.CurrentCulture, Strings.Get("PackageVersions"),
                 installed ?? Strings.Get("PackageNotInstalledVersion"), available),
             ({ } installed, null) => string.Format(CultureInfo.CurrentCulture, Strings.Get("PackageInstalledVersion"), installed),
             _ => Strings.Get("PackageNotInstalled")
         };
-        Summary.Visibility = ViewModel.IsInstallationKnown && Summary.Text != OperationStatus.Text
+        if (ViewModel.HasInstallOffer && ViewModel.AvailableBytes is { } bytes)
+            summary += string.Format(CultureInfo.CurrentCulture, Strings.Get("PackageDownloadSize"), bytes / BytesPerMebibyte);
+        Summary.Text = summary;
+        Summary.Visibility = ViewModel.IsInstallationKnown && summary != OperationStatus.Text
             ? Visibility.Visible : Visibility.Collapsed;
-        InstallButton.Content = Strings.Get(ViewModel.StatusKey == "PackageRegistrationPending"
+        InstallButton.Content = Strings.Get(key == "PackageRegistrationPending"
             ? "PackageFinishUpdate" : ViewModel.IsDownloadPaused ? "PackageResume.Content" : "PackageInstall.Content");
-        InstallButton.Visibility = ViewModel.HasInstallOffer ? Visibility.Visible : Visibility.Collapsed;
+        var offer = ViewModel.HasInstallOffer && !ViewModel.IsBusy;
+        if (offer != (InstallButton.Visibility == Visibility.Visible))
+        {
+            InstallButton.Visibility = offer ? Visibility.Visible : Visibility.Collapsed;
+            CheckButton.Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources[
+                offer ? "DefaultButtonStyle" : "AccentButtonStyle"];
+        }
         LocalButton.IsEnabled = !ViewModel.IsBusy && !_choosingLocal;
         OpenButton.Visibility = ViewModel.IsInstalled ? Visibility.Visible : Visibility.Collapsed;
         OpenButton.IsEnabled = !ViewModel.IsBusy;
-        ReinstallButton.Visibility = ViewModel.IsInstalled ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Content = Strings.Get(ViewModel.CanPauseDownload ? "PackagePause.Content" : "PackageCancel.Content");
-        StopButton.Visibility = ViewModel.IsBusy ? Visibility.Visible : Visibility.Collapsed;
-        var indeterminate = ViewModel.StatusKey is "InstallVerifying" or "InstallDeploying" or "PackageReinstalling"
-            or "InstallLocalWorking";
+        StopButton.Visibility = ViewModel.StopCommand.CanExecute(null) ? Visibility.Visible : Visibility.Collapsed;
+        var indeterminate = key is "InstallChecking" or "InstallVerifying" or "InstallDeploying" or "PackageReinstalling"
+            or "InstallLocalWorking" or "PackageRemoving" or "InstallPausing" or "PackageCancelling";
         PackageProgress.IsIndeterminate = indeterminate;
-        PackageProgress.Visibility = indeterminate || ViewModel.StatusKey == "InstallWorking"
+        PackageProgress.Visibility = indeterminate || key == "InstallWorking"
             ? Visibility.Visible : Visibility.Collapsed;
-        RemovalOptions.Visibility = ViewModel.IsInstalled ? Visibility.Visible : Visibility.Collapsed;
-        Cleanup.IsEnabled = UninstallButton.IsEnabled = ViewModel.IsInstalled && !ViewModel.IsBusy;
+        UpdateTransfer();
+        Maintenance.Visibility = ViewModel.IsInstalled ? Visibility.Visible : Visibility.Collapsed;
+        UninstallButton.IsEnabled = ViewModel.IsInstalled && !ViewModel.IsBusy;
+    }
+
+    private void UpdateTransfer()
+    {
+        if (ViewModel.StatusKey is not ("InstallWorking" or "InstallPaused")
+            || ViewModel.Transfer is not { TotalBytes: > 0, Phase: PackageDownloadPhase.Transferring } transfer)
+        {
+            TransferDetails.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        TransferDetails.Text = string.Format(CultureInfo.CurrentCulture, Strings.Get("PackageTransfer"),
+            Math.Floor(ViewModel.Percent), transfer.ReceivedBytes / BytesPerMebibyte, transfer.TotalBytes.Value / BytesPerMebibyte);
+        TransferDetails.Visibility = Visibility.Visible;
     }
 
     private void UpdateEnvironment()
@@ -112,14 +165,8 @@ public sealed partial class InstallPage : Page
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException
             or UnauthorizedAccessException or IOException)
         {
-            ShowError("PackageOpenFailed");
+            await ViewModel.ReportActionErrorAsync("PackageOpenFailed", "open-failed");
         }
-    }
-
-    private void ShowError(string key)
-    {
-        OperationStatus.Text = Strings.Get(key);
-        OperationStatus.Visibility = Visibility.Visible;
     }
 
     private void OnDragOver(object sender, DragEventArgs args)
@@ -156,7 +203,7 @@ public sealed partial class InstallPage : Page
             }
             if (string.IsNullOrEmpty(path) || !Path.GetExtension(path).Equals(".msix", StringComparison.OrdinalIgnoreCase))
             {
-                ShowError("PackageLocalFailed");
+                await ViewModel.ReportActionErrorAsync("PackageLocalFailed", "local-selection-invalid");
                 return;
             }
             if (XamlRoot is null || ViewModel.IsBusy)
@@ -173,10 +220,18 @@ public sealed partial class InstallPage : Page
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
                 await ViewModel.InstallLocalAsync(path);
         }
-        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or IOException
-            or ArgumentException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
+        catch (OperationCanceledException)
         {
-            ShowError("PackageLocalFailed");
+            // Closing the file picker leaves the previous package status intact.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            await ViewModel.ReportActionErrorAsync("PackageLocalDenied", "local-access-denied");
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or IOException
+            or ArgumentException or InvalidOperationException)
+        {
+            await ViewModel.ReportActionErrorAsync("PackagePickerFailed", "local-picker-failed");
         }
         finally
         {
@@ -187,18 +242,51 @@ public sealed partial class InstallPage : Page
 
     private async void OnUninstall(object sender, RoutedEventArgs args)
     {
-        var removeData = Cleanup.IsChecked == true;
+        var cleanup = new CheckBox
+        {
+            Content = new TextBlock { Text = Strings.Get("PackageCleanup.Content"), TextWrapping = TextWrapping.Wrap },
+            IsChecked = false
+        };
+        AutomationProperties.SetAutomationId(cleanup, "Cleanup");
+        AutomationProperties.SetName(cleanup, Strings.Get("PackageCleanup.Content"));
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = Strings.Get(removeData ? "PackageCleanupTitle" : "PackageUninstallTitle"),
-            Content = Strings.Get(removeData ? "PackageCleanupMessage" : "PackageUninstallMessage"),
+            Title = Strings.Get("PackageUninstallTitle"),
+            Content = new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock { Text = Strings.Get("PackageUninstallMessage"), TextWrapping = TextWrapping.Wrap },
+                    cleanup
+                }
+            },
             PrimaryButtonText = Strings.Get("PackageUninstallTitle"),
             CloseButtonText = Strings.Get("PackageCancel.Content"),
             DefaultButton = ContentDialogButton.Close
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-            await ViewModel.UninstallAsync(removeData, confirmed: removeData);
-        Cleanup.IsChecked = false;
+        cleanup.Checked += (_, _) => dialog.PrimaryButtonText = Strings.Get("PackageCleanupContinue");
+        cleanup.Unchecked += (_, _) => dialog.PrimaryButtonText = Strings.Get("PackageUninstallTitle");
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            return;
+
+        if (cleanup.IsChecked != true)
+        {
+            await ViewModel.UninstallAsync(removeData: false, confirmed: false);
+            return;
+        }
+
+        var confirmation = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Strings.Get("PackageCleanupTitle"),
+            Content = new TextBlock { Text = Strings.Get("PackageCleanupMessage"), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = Strings.Get("PackageCleanupConfirm"),
+            CloseButtonText = Strings.Get("PackageCancel.Content"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await confirmation.ShowAsync() == ContentDialogResult.Primary)
+            await ViewModel.UninstallAsync(removeData: true, confirmed: true);
     }
 }

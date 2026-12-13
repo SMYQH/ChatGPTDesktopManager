@@ -4,7 +4,7 @@ namespace ChatGPTDesktopManager.Windows.Packages;
 
 public sealed class LocalDownloadCacheManager(LocalDownloadSettings settings)
 {
-    public Task SavePreferencesAsync(DownloadPreferences downloads, CancellationToken cancellationToken) =>
+    public Task<DownloadPreferences> SavePreferencesAsync(DownloadPreferences downloads, CancellationToken cancellationToken) =>
         Task.Run(async () =>
         {
             using var operation = settings.AcquirePackageOperation();
@@ -16,7 +16,7 @@ public sealed class LocalDownloadCacheManager(LocalDownloadSettings settings)
                 || !Directory.Exists(source))
             {
                 await settings.WriteAsync(next, cancellationToken).ConfigureAwait(false);
-                return;
+                return next.Downloads;
             }
 
             Directory.CreateDirectory(destination);
@@ -47,6 +47,7 @@ public sealed class LocalDownloadCacheManager(LocalDownloadSettings settings)
 
             foreach (var path in originals)
                 RemoveCopy(path);
+            return next.Downloads;
         }, cancellationToken);
 
     private static void RemoveCopy(string path)

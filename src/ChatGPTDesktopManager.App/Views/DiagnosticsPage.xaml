@@ -1,10 +1,62 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Page x:Class="ChatGPTDesktopManager.App.Views.DiagnosticsPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:ChatGPTDesktopManager.App.Controls"
+      xmlns:views="using:ChatGPTDesktopManager.App.Views">
     <StackPanel Spacing="12">
-        <TextBlock x:Uid="DiagnosticsDescription" TextWrapping="Wrap" />
-        <Button x:Uid="DiagnosticsCopyButton" Command="{x:Bind ViewModel.CopyLogCommand}" />
-        <InfoBar x:Name="CopyFeedback" />
+        <Border Style="{StaticResource SettingsCardStyle}">
+            <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <SymbolIcon Symbol="ProtectedDocument" Style="{StaticResource CardIconStyle}" />
+                    <TextBlock Grid.Column="1" x:Uid="DiagnosticsReport" Style="{StaticResource CardHeadingStyle}" />
+                </Grid>
+                <TextBlock x:Uid="DiagnosticsDescription" Style="{StaticResource SecondaryTextStyle}" />
+                <controls:WrapPanel>
+                    <Button x:Uid="DiagnosticsCopyButton" Command="{x:Bind ViewModel.CopyLogCommand}"
+                            Style="{StaticResource AccentButtonStyle}" />
+                    <Button x:Uid="DiagnosticsRefresh" Command="{x:Bind ViewModel.RefreshCommand}"
+                            AutomationProperties.AutomationId="RefreshDiagnostics" />
+                </controls:WrapPanel>
+                <InfoBar x:Name="CopyFeedback" Visibility="Collapsed" Closed="OnFeedbackClosed" />
+            </StackPanel>
+        </Border>
+        <Border Style="{StaticResource SettingsCardStyle}">
+            <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <SymbolIcon Symbol="Clock" Style="{StaticResource CardIconStyle}" />
+                    <TextBlock Grid.Column="1" x:Uid="DiagnosticsActivity" Style="{StaticResource CardHeadingStyle}" />
+                </Grid>
+                <controls:WrapPanel>
+                    <CheckBox x:Name="IssueFilter" IsChecked="{x:Bind ViewModel.IssuesOnly, Mode=TwoWay}"
+                              AutomationProperties.AutomationId="DiagnosticIssuesOnly" />
+                    <TextBlock x:Name="PreviewStatus" Margin="0,6,0,0" Style="{StaticResource SecondaryTextStyle}"
+                               AutomationProperties.AutomationId="DiagnosticCount" AutomationProperties.LiveSetting="Polite" />
+                </controls:WrapPanel>
+                <ItemsControl x:Name="ActivityList" HorizontalContentAlignment="Stretch" IsTabStop="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="views:DiagnosticRow">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Padding="0,10"
+                                  BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                                <Grid VerticalAlignment="Top" Margin="0,1,0,0" AutomationProperties.AccessibilityView="Raw">
+                                    <SymbolIcon Symbol="Important" Visibility="{x:Bind Issue}"
+                                                Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                                    <SymbolIcon Symbol="{x:Bind Icon}" Visibility="{x:Bind Routine}"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Grid>
+                                <StackPanel Grid.Column="1" Spacing="3">
+                                    <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{x:Bind Description}" TextWrapping="Wrap" Visibility="{x:Bind HasDescription}" />
+                                    <TextBlock Text="{x:Bind Details}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
     </StackPanel>
 </Page>

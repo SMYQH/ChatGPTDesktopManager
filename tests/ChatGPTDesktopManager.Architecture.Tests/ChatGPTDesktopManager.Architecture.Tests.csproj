@@ -2,5 +2,9 @@
   <ItemGroup>
     <Content Include="../../src/*/*.csproj"
              Link="ProjectGraph/%(Filename)%(Extension)" CopyToOutputDirectory="Always" />
+    <Content Include="../../src/ChatGPTDesktopManager.App/Strings/**/Resources.resw"
+             Link="Strings/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../src/ChatGPTDesktopManager.App/Views/*.xaml"
+             Link="Views/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

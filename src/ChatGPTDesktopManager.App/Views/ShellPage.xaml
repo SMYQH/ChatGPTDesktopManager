@@ -7,17 +7,13 @@
                     IsSettingsVisible="False"
                     PaneDisplayMode="Auto"
                     CompactModeThresholdWidth="0"
-                    OpenPaneLength="184"
+                    OpenPaneLength="212"
                     SelectionChanged="OnSelectionChanged">
-        <Grid>
+        <Grid MaxWidth="1100">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" MaxWidth="1100" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
             <InfoBar x:Name="ThemeNotice" Severity="Warning" IsClosable="False" Margin="24,16,24,0"
                      AutomationProperties.AutomationId="ThemeDebuggerWarning"
                      Visibility="Collapsed">

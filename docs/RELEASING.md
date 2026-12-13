@@ -52,6 +52,8 @@ The installer test also uses the update policy switch on the disposable runners.
 
 Review the Simplified Chinese dark-mode desktop captures in `windows-ui-x64` and `windows-ui-ARM64`. Both installer jobs check the localized controls and verify that a single dark background color covers most of each schedule popup at wide and narrow widths. The captures also show each navigation page and the schedule repair. To repeat the portable walkthrough on an interactive desktop, run `./scripts/Test-ManagerWindow.ps1 -Executable <path> -ScreenshotDirectory artifacts/ui-review`. Add `-CheckPackageCatalog` to capture the result of a read-only check against the official catalog.
 
+Review captures `08a` through `08d` for issue filtering, refresh, unsaved download settings and undo at narrow widths. The walkthrough restores the draft without writing preferences and leaves the clipboard untouched unless the separate clipboard check is enabled.
+
 On hosted Windows, `windows-portable-ui-x64` and `windows-portable-ui-ARM64` capture the English UI, including Diagnostics before and after copying. After the manager exits, CI checks the clipboard report for the exporting build and the allowed log entry. It also checks that the report excludes the private fixture.
 
 The portable wallpaper preview check changes the fixture theme's transparency immediately before closing the manager and verifies the saved value after exit.

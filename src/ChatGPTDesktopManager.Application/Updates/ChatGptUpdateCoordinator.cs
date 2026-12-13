@@ -1,4 +1,5 @@
 using System.Net.Http;
+using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Application.Packages;
 using ChatGPTDesktopManager.Core.Packages;
 
@@ -7,14 +8,14 @@ namespace ChatGPTDesktopManager.Application.Updates;
 public enum ChatGptReleaseCheckFailure { None, SourceUnavailable, TimedOut, InvalidMetadata }
 
 public sealed record ChatGptReleaseStatus(Version? Installed, PackageRelease? Available,
-    ChatGptReleaseCheckFailure Failure = ChatGptReleaseCheckFailure.None)
+    ChatGptReleaseCheckFailure Failure = ChatGptReleaseCheckFailure.None, NetworkFailure? NetworkError = null)
 {
     public bool CanInstall => Failure == ChatGptReleaseCheckFailure.None
         && Available is not null && (Installed is null || Available.Version > Installed);
 }
 
 public sealed record ChatGptInstallResult(PackageOperationStatus Status, Version? Installed = null,
-    PackageVerificationFailure? VerificationFailure = null);
+    PackageVerificationFailure? VerificationFailure = null, NetworkFailure? NetworkError = null);
 
 public sealed class ChatGptUpdateCoordinator(
     PackageArchitecture architecture,
@@ -34,9 +35,9 @@ public sealed class ChatGptUpdateCoordinator(
         if (installed is null)
             return new ChatGptReleaseStatus(null, null);
 
-        var (release, failure) = await CheckCatalogAsync(architecture, catalog, cancellationToken).ConfigureAwait(false);
+        var (release, failure, network) = await CheckCatalogAsync(architecture, catalog, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return new ChatGptReleaseStatus(installed, release, failure);
+        return new ChatGptReleaseStatus(installed, release, failure, network);
     }
 
     public static async Task<ChatGptReleaseStatus> CheckAsync(PackageArchitecture architecture, IReleaseCatalog catalog,
@@ -46,29 +47,29 @@ public sealed class ChatGptUpdateCoordinator(
         var latest = CheckCatalogAsync(architecture, catalog, cancellationToken);
         await Task.WhenAll(installed, latest).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        var (release, failure) = await latest.ConfigureAwait(false);
-        return new ChatGptReleaseStatus(await installed.ConfigureAwait(false), release, failure);
+        var (release, failure, network) = await latest.ConfigureAwait(false);
+        return new ChatGptReleaseStatus(await installed.ConfigureAwait(false), release, failure, network);
     }
 
-    private static async Task<(PackageRelease? Release, ChatGptReleaseCheckFailure Failure)> CheckCatalogAsync(
+    private static async Task<(PackageRelease? Release, ChatGptReleaseCheckFailure Failure, NetworkFailure? Network)> CheckCatalogAsync(
         PackageArchitecture architecture, IReleaseCatalog catalog, CancellationToken cancellationToken)
     {
         try
         {
             return (await catalog.GetLatestAsync(architecture, cancellationToken).ConfigureAwait(false),
-                ChatGptReleaseCheckFailure.None);
+                ChatGptReleaseCheckFailure.None, null);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return (null, ChatGptReleaseCheckFailure.TimedOut);
+            return (null, ChatGptReleaseCheckFailure.TimedOut, null);
         }
         catch (InvalidDataException)
         {
-            return (null, ChatGptReleaseCheckFailure.InvalidMetadata);
+            return (null, ChatGptReleaseCheckFailure.InvalidMetadata, null);
         }
         catch (Exception error) when (error is HttpRequestException or IOException)
         {
-            return (null, ChatGptReleaseCheckFailure.SourceUnavailable);
+            return (null, ChatGptReleaseCheckFailure.SourceUnavailable, NetworkFailure.From(error));
         }
     }
 
@@ -86,7 +87,7 @@ public sealed class ChatGptUpdateCoordinator(
             && error is (HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException
                 or OperationCanceledException))
         {
-            return new(PackageOperationStatus.Failed);
+            return new(PackageOperationStatus.Failed, NetworkError: NetworkFailure.From(error));
         }
     }
 

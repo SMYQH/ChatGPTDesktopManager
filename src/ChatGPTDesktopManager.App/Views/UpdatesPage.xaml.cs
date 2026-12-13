@@ -11,10 +11,11 @@ public sealed partial class UpdatesPage : UserControl
     internal bool IsBusy => ((InstallPage)Package.Content).ViewModel.IsBusy
         || ((ManagedUpdatePolicyPage)Policy.Content).ViewModel.IsBusy;
 
-    public UpdatesPage(InstallViewModel packages, Microsoft.UI.WindowId windowId, ManagedUpdatePolicyViewModel policy, bool canChangePolicy)
+    public UpdatesPage(InstallViewModel packages, Microsoft.UI.WindowId windowId, ManagedUpdatePolicyViewModel policy,
+        bool canChangePolicy, Action openDiagnostics)
     {
         InitializeComponent();
-        Package.Content = new InstallPage(packages, windowId);
+        Package.Content = new InstallPage(packages, windowId, openDiagnostics);
         Schedule.Content = new UpdateSchedulePage();
         Policy.Content = new ManagedUpdatePolicyPage(policy, canChangePolicy);
     }

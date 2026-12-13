@@ -7,6 +7,17 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 
 public sealed class WindowsPackageVerifierTests
 {
+    [Fact]
+    public async Task Missing_local_package_reports_inaccessible_without_exposing_the_selected_path()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"private-{Guid.NewGuid():N}.msix");
+        var verifier = new WindowsPackageVerifier(_ => throw new InvalidOperationException());
+        var error = await Assert.ThrowsAsync<PackageVerificationException>(() =>
+            verifier.InspectLocalAsync(path, PackageArchitecture.X64, TestContext.Current.CancellationToken));
+        Assert.Equal(PackageVerificationFailure.Inaccessible, error.Failure);
+        Assert.DoesNotContain("private", error.ToString());
+    }
+
     [Theory]
     [InlineData(PackageVerificationFailure.None)]
     [InlineData(PackageVerificationFailure.Signature)]

@@ -5,6 +5,15 @@ namespace ChatGPTDesktopManager.Application.Diagnostics;
 
 public static class PackageDiagnostics
 {
+    public static string DiagnosticOutcome(this ChatGptReleaseCheckFailure failure) => failure switch
+    {
+        ChatGptReleaseCheckFailure.None => "completed",
+        ChatGptReleaseCheckFailure.SourceUnavailable => "source-unavailable",
+        ChatGptReleaseCheckFailure.TimedOut => "timeout",
+        ChatGptReleaseCheckFailure.InvalidMetadata => "invalid-metadata",
+        _ => "failed"
+    };
+
     public static string DiagnosticOutcome(this ChatGptInstallResult result) =>
         result.VerificationFailure is { } failure
             ? "verification-" + failure.ToString().ToLowerInvariant()

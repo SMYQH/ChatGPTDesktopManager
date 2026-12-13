@@ -34,18 +34,31 @@ public sealed partial class UpdateSchedulePage : Page
             return;
 
         _loadedOnce = true;
+        await LoadScheduleAsync();
+    }
+
+    private async void OnRetrySchedule(object sender, RoutedEventArgs e) => await LoadScheduleAsync();
+
+    private async Task LoadScheduleAsync()
+    {
+        ShowStatus(null);
+        SetEnabled(false);
         try
         {
-            var settings = await UpdateSettings.Store.ReadAsync(CancellationToken.None);
-            _savedModeIndex = Array.IndexOf(_choices, settings.ChatGptMode);
-            Mode.SelectedIndex = _savedModeIndex;
-            if (_installedExecutable is not null && settings.ChatGptMode != ChatGptUpdateMode.Manual)
+            if (_savedModeIndex < 0)
+            {
+                var settings = await Task.Run(() => UpdateSettings.Store.ReadAsync(CancellationToken.None));
+                _savedModeIndex = Array.IndexOf(_choices, settings.ChatGptMode);
+                Mode.SelectedIndex = _savedModeIndex;
+            }
+            if (_installedExecutable is not null && _choices[_savedModeIndex] != ChatGptUpdateMode.Manual)
                 await CheckSavedScheduleAsync(_installedExecutable);
             SetEnabled(true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            ShowStatus("ScheduleFailed");
+            ShowStatus("ScheduleLoadFailed");
+            await AppActivityLog.RecordAsync("updates", "schedule-load-failed");
         }
     }
 
@@ -78,6 +91,7 @@ public sealed partial class UpdateSchedulePage : Page
             return;
 
         SetEnabled(false);
+        RetrySchedule.Visibility = Visibility.Collapsed;
         var elapsed = Stopwatch.StartNew();
         var outcome = "completed";
         try
@@ -115,6 +129,8 @@ public sealed partial class UpdateSchedulePage : Page
 
     private void ShowStatus(string? key)
     {
+        RetrySchedule.Visibility = key is "ScheduleLoadFailed" or "ScheduleStatusFailed"
+            ? Visibility.Visible : Visibility.Collapsed;
         Status.Visibility = key is null ? Visibility.Collapsed : Visibility.Visible;
         Status.Text = key is null ? "" : Strings.Get(key);
     }

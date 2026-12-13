@@ -30,7 +30,8 @@ public sealed class InstallViewModel : ObservableObject
     private bool _canPauseDownload;
     private bool _isDownloadPaused;
     private bool _pauseRequested;
-    private double _percent;
+    private DownloadProgress? _transfer;
+    private NetworkFailure? _networkError;
     private string _statusKey = "InstallReady";
 
     public InstallViewModel(Func<CancellationToken, Task<ChatGptUpdateCoordinator>> createCoordinator,
@@ -63,6 +64,7 @@ public sealed class InstallViewModel : ObservableObject
     public string? Installed => _release?.Installed?.ToString();
     public bool IsInstallationKnown => _release is not null;
     public string? Available => _release?.Available?.Version.ToString();
+    public long? AvailableBytes => _release?.Available?.Size;
     public bool IsInstalled => _release?.Installed is not null;
     internal bool HasInstallOffer => _release?.CanInstall == true;
 
@@ -86,11 +88,24 @@ public sealed class InstallViewModel : ObservableObject
         }
     }
 
-    public double Percent
+    public NetworkFailure? NetworkError
     {
-        get => _percent;
-        private set => SetProperty(ref _percent, value);
+        get => _networkError;
+        private set => SetProperty(ref _networkError, value);
     }
+
+    public DownloadProgress? Transfer
+    {
+        get => _transfer;
+        private set
+        {
+            if (SetProperty(ref _transfer, value))
+                OnPropertyChanged(nameof(Percent));
+        }
+    }
+
+    public double Percent => Transfer is { TotalBytes: > 0 } value
+        ? Math.Clamp(100d * value.ReceivedBytes / value.TotalBytes.Value, 0, 100) : 0;
 
     public string StatusKey
     {
@@ -125,6 +140,8 @@ public sealed class InstallViewModel : ObservableObject
         catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException)
         {
             // A manual check can retry the local query and report an error if it still fails.
+            if (!IsInstallationKnown && !IsBusy && StatusKey == "InstallReady")
+                StatusKey = "InstallLocalQueryFailed";
             await _diagnostics.RecordAsync("install", "local-query-failed");
         }
     }
@@ -152,6 +169,7 @@ public sealed class InstallViewModel : ObservableObject
 
         await RunAsync("remove", async () =>
         {
+            StatusKey = "PackageRemoving";
             using var operation = await Task.Run(_acquireOperation);
             var result = await _uninstall.ExecuteAsync(removeData, confirmed, CancellationToken.None);
             if (result is PackageOperationStatus.Completed or PackageOperationStatus.NotInstalled)
@@ -186,7 +204,9 @@ public sealed class InstallViewModel : ObservableObject
         }
 
         var release = await _checkRelease(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         SetRelease(release);
+        NetworkError = release.NetworkError;
         StatusKey = release.Failure switch
         {
             ChatGptReleaseCheckFailure.SourceUnavailable => "InstallSourceUnreachable",
@@ -197,13 +217,7 @@ public sealed class InstallViewModel : ObservableObject
             _ when release.Available is null => "InstallNoRelease",
             _ => "PackageAlreadyCurrent"
         };
-        return release.Failure switch
-        {
-            ChatGptReleaseCheckFailure.SourceUnavailable => "source-unavailable",
-            ChatGptReleaseCheckFailure.TimedOut => "timeout",
-            ChatGptReleaseCheckFailure.InvalidMetadata => "invalid-metadata",
-            _ => "completed"
-        };
+        return release.Failure.DiagnosticOutcome();
     }, cancellationToken);
 
     private async Task<ChatGptReleaseStatus> CheckWithCoordinatorAsync(CancellationToken cancellationToken)
@@ -248,7 +262,6 @@ public sealed class InstallViewModel : ObservableObject
             return "failed";
         IsDownloadPaused = false;
         StatusKey = "InstallWorking";
-        Percent = 0;
         // Let in-flight callbacks finish before reporting the terminal result.
         var reportGate = new object();
         var reporting = true;
@@ -259,10 +272,11 @@ public sealed class InstallViewModel : ObservableObject
                 if (!reporting || cancellationToken.IsCancellationRequested)
                     return;
 
-                CanPauseDownload = value.CanResume && value.ReceivedBytes > 0;
+                CanPauseDownload = value.Phase == PackageDownloadPhase.Transferring
+                    && value.CanResume && value.ReceivedBytes > 0;
                 // A property change handler can complete the operation reentrantly.
                 if (reporting)
-                    Percent = value.TotalBytes is > 0 ? 100d * value.ReceivedBytes / value.TotalBytes.Value : 0;
+                    Transfer = value;
                 if (reporting)
                     StatusKey = value.Phase switch
                     {
@@ -303,6 +317,16 @@ public sealed class InstallViewModel : ObservableObject
         return result.DiagnosticOutcome();
     }
 
+    internal Task ReportActionErrorAsync(string key, string activity)
+    {
+        if (!IsBusy)
+        {
+            NetworkError = null;
+            StatusKey = key;
+        }
+        return _diagnostics.RecordAsync("install", activity);
+    }
+
     private bool CanStop() =>
         IsBusy && _activeOperation.CanBeCanceled && !_activeOperation.IsCancellationRequested;
 
@@ -311,9 +335,11 @@ public sealed class InstallViewModel : ObservableObject
         if (!CanStop())
             return;
         _pauseRequested = CanPauseDownload;
+        StatusKey = _pauseRequested ? "InstallPausing" : "PackageCancelling";
         _localCancellation?.Cancel();
         CheckCommand.Cancel();
         InstallCommand.Cancel();
+        ReinstallCommand.Cancel();
         StopCommand.NotifyCanExecuteChanged();
     }
 
@@ -333,11 +359,15 @@ public sealed class InstallViewModel : ObservableObject
         _activeOperation = cancellationToken;
         _pauseRequested = false;
         IsBusy = true;
+        NetworkError = null;
+        Transfer = null;
         var elapsed = Stopwatch.StartNew();
         string outcome;
+        NetworkFailure? networkError;
         try
         {
             await _diagnostics.RecordAsync("install", action + "-started");
+            cancellationToken.ThrowIfCancellationRequested();
             outcome = await operation();
         }
         catch (OperationCanceledException)
@@ -346,25 +376,27 @@ public sealed class InstallViewModel : ObservableObject
                 outcome = ReportStopped();
             else
             {
+                if (action == "check" && _release is { } previous)
+                    SetRelease(previous with { Available = null });
                 StatusKey = "InstallTimeout";
                 outcome = "timeout";
             }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or HttpRequestException or COMException or UnauthorizedAccessException)
         {
-            StatusKey = error switch
+            if (action == "check" && _release is { } previous)
+                SetRelease(previous with { Available = null });
+            if (action is "check" or "deploy")
+                NetworkError = NetworkFailure.From(error);
+            (StatusKey, outcome) = error switch
             {
-                UnauthorizedAccessException => "PackageAccessDenied",
-                IOException { HResult: SharingViolation } => "PackageBusy",
-                _ => "PackageFailed"
-            };
-            outcome = error switch
-            {
-                UnauthorizedAccessException => "access-denied",
-                IOException { HResult: SharingViolation } => "busy",
-                HttpRequestException => "source-unavailable",
-                InvalidDataException => "invalid-data",
-                _ => "failed"
+                UnauthorizedAccessException => ("PackageAccessDenied", "access-denied"),
+                IOException { HResult: SharingViolation } => ("PackageBusy", "busy"),
+                HttpRequestException or HttpIOException or EndOfStreamException =>
+                    (action == "check" ? "InstallSourceUnreachable" : "InstallDownloadFailed", "source-unavailable"),
+                InvalidDataException => (action == "check" ? "InstallSourceInvalid" : "InstallDataInvalid", "invalid-data"),
+                _ when action == "check" => ("InstallLocalQueryFailed", "failed"),
+                _ => ("PackageFailed", "failed")
             };
         }
         finally
@@ -386,10 +418,11 @@ public sealed class InstallViewModel : ObservableObject
             }
             finally
             {
+                networkError = NetworkError;
                 IsBusy = false;
             }
         }
-        await _diagnostics.RecordElapsedAsync("install", action + "-" + outcome, elapsed);
+        await _diagnostics.RecordElapsedAsync("install", action + "-" + outcome, elapsed, networkError);
     }
 
     private void SetRelease(ChatGptReleaseStatus? release)
@@ -401,6 +434,7 @@ public sealed class InstallViewModel : ObservableObject
         OnPropertyChanged(nameof(Installed));
         OnPropertyChanged(nameof(IsInstallationKnown));
         OnPropertyChanged(nameof(Available));
+        OnPropertyChanged(nameof(AvailableBytes));
         OnPropertyChanged(nameof(IsInstalled));
         InstallCommand.NotifyCanExecuteChanged();
         ReinstallCommand.NotifyCanExecuteChanged();

@@ -1,3 +1,4 @@
+using System.Globalization;
 using ChatGPTDesktopManager.App.Services;
 using ChatGPTDesktopManager.App.ViewModels;
 using ChatGPTDesktopManager.Windows.Packages;
@@ -28,17 +29,22 @@ public sealed partial class SettingsPage : Page
         LiveRegion.WatchText(LanguageStatus);
         var languages = new LanguageSettings(ManagerDeployment.DataDirectory);
         LanguageChoice.SelectedIndex = languages.Read() switch { "en-US" => 1, "zh-Hans" => 2, _ => 0 };
+        var savedLanguage = LanguageChoice.SelectedIndex;
         LanguageChoice.SelectionChanged += async (_, _) =>
         {
+            if (LanguageChoice.SelectedIndex == savedLanguage)
+                return;
             LanguageChoice.IsEnabled = false;
             try
             {
                 var language = LanguageChoice.SelectedIndex switch { 1 => "en-US", 2 => "zh-Hans", _ => "" };
                 await Task.Run(() => languages.Save(language));
+                savedLanguage = LanguageChoice.SelectedIndex;
                 ShowStatus(LanguageStatus, Strings.Get("SettingsLanguageRestart"));
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
+                LanguageChoice.SelectedIndex = savedLanguage;
                 ShowStatus(LanguageStatus, Strings.Get("SettingsLanguageFailed"));
             }
             finally
@@ -48,25 +54,74 @@ public sealed partial class SettingsPage : Page
         };
         ViewModel.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName == nameof(SettingsViewModel.Percent))
-                return;
-            OpenCacheButton.IsEnabled = SaveButton.IsEnabled = BrowseCacheFolder.IsEnabled = CheckButton.IsEnabled = !ViewModel.IsBusy;
-            ManagerProgress.Visibility = ViewModel.IsDownloading ? Visibility.Visible : Visibility.Collapsed;
-            ManagerAction.Visibility = ViewModel.Release is null ? Visibility.Collapsed : Visibility.Visible;
-            ManagerAction.IsEnabled = !ViewModel.IsBusy || ViewModel.IsDownloading;
-            ManagerAction.Content = Strings.Get(ViewModel.IsDownloading ? "PackageCancel.Content"
-                : !ViewModel.ReadyToInstall ? "SettingsManagerDownload"
-                : ManagerDeployment.InstalledExecutable is null ? "SettingsManagerRun" : "SettingsManagerInstall");
-            ManagerDigest.Visibility = ViewModel.ManagerPackageSha256 is null ? Visibility.Collapsed : Visibility.Visible;
-            if (args.PropertyName == nameof(SettingsViewModel.CacheMessage))
-                ShowStatus(CacheStatus, ViewModel.CacheMessage);
-            if (args.PropertyName == nameof(SettingsViewModel.ManagerMessage))
-                ShowStatus(ManagerStatus, ViewModel.ManagerMessage);
+            switch (args.PropertyName)
+            {
+                case nameof(SettingsViewModel.IsBusy):
+                    UpdateCacheControls();
+                    UpdateManagerControls();
+                    break;
+                case nameof(SettingsViewModel.HasChanges):
+                case nameof(SettingsViewModel.CacheStatusKey):
+                    UpdateCacheControls();
+                    break;
+                case nameof(SettingsViewModel.ManagerStatusKey):
+                    ShowStatus(ManagerStatus, ViewModel.ManagerMessage);
+                    break;
+                case nameof(SettingsViewModel.Percent):
+                    UpdateDownloadProgress();
+                    break;
+                case nameof(SettingsViewModel.Release):
+                case nameof(SettingsViewModel.IsChecking):
+                case nameof(SettingsViewModel.IsDownloading):
+                case nameof(SettingsViewModel.ReadyToInstall):
+                case nameof(SettingsViewModel.ManagerPackageSha256):
+                    UpdateManagerControls();
+                    break;
+            }
         };
         Loaded += OnLoaded;
     }
 
     public SettingsViewModel ViewModel { get; }
+
+    private void UpdateCacheControls()
+    {
+        var editable = !ViewModel.IsBusy && ViewModel.HasLoadedDownloads;
+        RetryDownloads.Visibility = ViewModel.CacheStatusKey == "SettingsCacheLoadFailed"
+            ? Visibility.Visible : Visibility.Collapsed;
+        RetryDownloads.IsEnabled = !ViewModel.IsBusy;
+        CacheDirectoryInput.IsEnabled = ResumeDownloads.IsEnabled = KeepPackage.IsEnabled = editable;
+        OpenCacheButton.IsEnabled = BrowseCacheFolder.IsEnabled = editable;
+        SaveButton.IsEnabled = editable && ViewModel.HasChanges;
+        UndoButton.IsEnabled = editable;
+        UndoButton.Visibility = ViewModel.CanRevert ? Visibility.Visible : Visibility.Collapsed;
+        var key = ViewModel.CacheStatusKey ?? (ViewModel.HasChanges ? "SettingsUnsaved" : null);
+        ShowStatus(CacheStatus, key is null ? "" : Strings.Get(key));
+    }
+
+    private void UpdateManagerControls()
+    {
+        CheckButton.IsEnabled = !ViewModel.IsBusy || ViewModel.IsChecking;
+        CheckButton.Content = Strings.Get(ViewModel.IsChecking ? "SettingsCancelCheck" : "SettingsManagerCheck.Content");
+        ManagerProgress.IsIndeterminate = ViewModel.IsChecking;
+        ManagerProgress.Visibility = ViewModel.IsChecking || ViewModel.IsDownloading ? Visibility.Visible : Visibility.Collapsed;
+        ManagerAction.Visibility = ViewModel.Release is null ? Visibility.Collapsed : Visibility.Visible;
+        ManagerAction.IsEnabled = !ViewModel.IsBusy || ViewModel.IsDownloading;
+        ManagerAction.Content = Strings.Get(ViewModel.IsDownloading ? "PackageCancel.Content"
+            : !ViewModel.ReadyToInstall ? "SettingsManagerDownload"
+            : ManagerDeployment.InstalledExecutable is null ? "SettingsManagerRun" : "SettingsManagerInstall");
+        ManagerDigest.Visibility = ViewModel.ManagerPackageSha256 is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateDownloadProgress();
+    }
+
+    private void UpdateDownloadProgress()
+    {
+        ManagerPercent.Visibility = ViewModel.IsDownloading ? Visibility.Visible : Visibility.Collapsed;
+        if (ViewModel.IsDownloading && ViewModel.Release is { } release)
+            ManagerPercent.Text = ViewModel.Percent == 100 ? Strings.Get("SettingsManagerVerifying")
+                : string.Format(CultureInfo.CurrentCulture, Strings.Get("SettingsManagerProgress"),
+                    ViewModel.Percent, release.PackageSize / 1048576d);
+    }
 
     private static void ShowStatus(TextBlock status, string message)
     {
@@ -87,8 +142,16 @@ public sealed partial class SettingsPage : Page
         (await new FolderPicker(_windowId).PickSingleFolderAsync())?.Path);
 
     private async void OnSave(object sender, RoutedEventArgs e) => await ViewModel.SaveAsync();
+    private async void OnRetryDownloads(object sender, RoutedEventArgs e) => await ViewModel.LoadAsync();
+    private void OnUndo(object sender, RoutedEventArgs e) => ViewModel.Revert();
     private async void OnOpenCache(object sender, RoutedEventArgs e) => await ViewModel.OpenCacheAsync();
-    private async void OnCheck(object sender, RoutedEventArgs e) => await ViewModel.CheckManagerAsync();
+    private async void OnCheck(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.IsChecking)
+            ViewModel.CancelCheck();
+        else
+            await ViewModel.CheckManagerAsync();
+    }
 
     private async void OnManagerAction(object sender, RoutedEventArgs e)
     {

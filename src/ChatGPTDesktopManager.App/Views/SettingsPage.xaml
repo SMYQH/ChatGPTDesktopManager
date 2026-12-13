@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Page x:Class="ChatGPTDesktopManager.App.Views.SettingsPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:ChatGPTDesktopManager.App.Controls">
     <StackPanel Spacing="12">
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup>
@@ -19,8 +20,11 @@
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
         <Border Style="{StaticResource SettingsCardStyle}">
-            <StackPanel Spacing="8">
-                <TextBlock x:Uid="SettingsDownloads" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <SymbolIcon Symbol="Folder" Style="{StaticResource CardIconStyle}" />
+                    <TextBlock Grid.Column="1" x:Uid="SettingsDownloads" Style="{StaticResource CardHeadingStyle}" />
+                </Grid>
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -36,23 +40,33 @@
                     <Button x:Name="BrowseCacheFolder" x:Uid="SettingsBrowseCache" Grid.Row="1"
                             Margin="0,8,0,0" VerticalAlignment="Bottom" Click="OnBrowse" />
                 </Grid>
-                <CheckBox IsChecked="{x:Bind ViewModel.Resume, Mode=TwoWay}">
+                <CheckBox x:Name="ResumeDownloads" IsChecked="{x:Bind ViewModel.Resume, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="ResumeDownloads">
                     <TextBlock x:Uid="SettingsResumeLabel" TextWrapping="Wrap" />
                 </CheckBox>
-                <CheckBox IsChecked="{x:Bind ViewModel.KeepPackage, Mode=TwoWay}">
+                <CheckBox x:Name="KeepPackage" IsChecked="{x:Bind ViewModel.KeepPackage, Mode=TwoWay}">
                     <TextBlock x:Uid="SettingsKeepLabel" TextWrapping="Wrap" />
                 </CheckBox>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Uid="SettingsSave" x:Name="SaveButton" Click="OnSave" />
+                <controls:WrapPanel>
+                    <Button x:Uid="SettingsSave" x:Name="SaveButton" Click="OnSave" IsEnabled="False"
+                            Style="{StaticResource AccentButtonStyle}" />
+                    <Button x:Uid="SettingsUndo" x:Name="UndoButton" Click="OnUndo" Visibility="Collapsed" />
                     <Button x:Uid="SettingsOpenCache" x:Name="OpenCacheButton" Click="OnOpenCache" />
-                </StackPanel>
+                </controls:WrapPanel>
                 <TextBlock x:Name="CacheStatus" TextWrapping="Wrap" Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite" />
+                <Button x:Uid="RetryLoad" x:Name="RetryDownloads" Click="OnRetryDownloads" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="RetryDownloads" />
             </StackPanel>
         </Border>
         <Border Style="{StaticResource SettingsCardStyle}">
             <StackPanel Spacing="8">
-                <ComboBox x:Name="LanguageChoice" x:Uid="SettingsLanguage" MinWidth="210"
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <SymbolIcon Symbol="Globe" Style="{StaticResource CardIconStyle}" />
+                    <TextBlock Grid.Column="1" x:Name="LanguageHeading" x:Uid="SettingsLanguageTitle"
+                               Style="{StaticResource CardHeadingStyle}" />
+                </Grid>
+                <ComboBox x:Name="LanguageChoice" MinWidth="180" AutomationProperties.LabeledBy="{x:Bind LanguageHeading}"
                           AutomationProperties.AutomationId="LanguageChoice">
                     <ComboBoxItem x:Uid="SettingsLanguageSystem" />
                     <ComboBoxItem Content="English" />
@@ -64,14 +78,18 @@
         </Border>
         <Border Style="{StaticResource SettingsCardStyle}">
             <StackPanel Spacing="8">
-                <TextBlock x:Uid="SettingsManager" Style="{StaticResource SubtitleTextBlockStyle}" />
-                <TextBlock Text="{x:Bind ViewModel.InstalledVersionText}" TextWrapping="Wrap" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <SymbolIcon Symbol="Sync" Style="{StaticResource CardIconStyle}" />
+                    <TextBlock Grid.Column="1" x:Uid="SettingsManager" Style="{StaticResource CardHeadingStyle}" />
+                </Grid>
+                <TextBlock Text="{x:Bind ViewModel.InstalledVersionText}" Style="{StaticResource SecondaryTextStyle}" />
                 <Button x:Uid="SettingsManagerCheck" x:Name="CheckButton" Click="OnCheck"
                         AutomationProperties.AutomationId="CheckButton" />
                 <TextBlock x:Name="ManagerStatus" TextWrapping="Wrap" Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ManagerStatus" />
                 <ProgressBar x:Name="ManagerProgress" Visibility="Collapsed" Maximum="100"
                              Value="{x:Bind ViewModel.Percent, Mode=OneWay}" AutomationProperties.LabeledBy="{x:Bind ManagerStatus}" />
+                <TextBlock x:Name="ManagerPercent" Visibility="Collapsed" Style="{StaticResource SecondaryTextStyle}" />
                 <Button x:Name="ManagerAction" Visibility="Collapsed" Click="OnManagerAction"
                         Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="ManagerAction" />
                 <TextBox x:Uid="SettingsManagerDigest" x:Name="ManagerDigest" IsReadOnly="True" TextWrapping="Wrap"

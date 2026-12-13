@@ -15,11 +15,12 @@ public sealed class ThemeFilePicker(WindowId windowId)
         if (file is null)
             return null;
 
-        var name = Path.GetFileNameWithoutExtension(file.Path);
+        var path = file.Path;
+        var name = Path.GetFileNameWithoutExtension(path);
         if (string.IsNullOrWhiteSpace(name) || name.Length > 80 || name.Any(char.IsControl))
             name = Strings.Get("ThemeWallpaperName");
 
-        var input = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, useAsync: true);
+        var input = await Task.Run(() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, useAsync: true));
         return (input, name);
     }
 }

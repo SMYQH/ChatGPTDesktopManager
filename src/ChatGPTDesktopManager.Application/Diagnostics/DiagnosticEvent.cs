@@ -6,4 +6,4 @@ public readonly record struct DiagnosticMeasurement(DiagnosticUnit Unit, long Va
 
 public sealed record DiagnosticEvent(
     DateTimeOffset Timestamp, string Feature, string EventName, string? SafeSummary = null, int? NativeError = null,
-    DiagnosticMeasurement? Measurement = null, Version? PackageVersion = null);
+    DiagnosticMeasurement? Measurement = null, Version? PackageVersion = null, NetworkFailure? NetworkError = null);

@@ -11,14 +11,18 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace ChatGPTDesktopManager.App.ViewModels;
 
 public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerInstaller installer,
-    IDiagnosticLog? diagnostics = null) : ObservableObject
+    IDiagnosticLog? diagnostics = null, LocalDownloadSettings? settings = null) : ObservableObject
 {
+    private readonly LocalDownloadSettings _settings = settings ?? UpdateSettings.Store;
+    private DownloadPreferences? _saved;
     private bool _busy;
     private string _cacheDirectory = "";
     private bool _resume = true;
     private bool _keepPackage = true;
-    private string _cacheMessage = "";
-    private string _managerMessage = "";
+    private string? _cacheStatusKey;
+    private string? _managerStatusKey;
+    private bool _hasChanges;
+    private CancellationTokenSource? _check;
     private ManagerRelease? _release;
     private VerifiedManagerInstaller? _prepared;
     private CancellationTokenSource? _download;
@@ -33,7 +37,7 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerI
         set
         {
             if (SetProperty(ref _cacheDirectory, value))
-                CacheMessage = "";
+                UpdateDraft();
         }
     }
 
@@ -43,12 +47,17 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerI
         set
         {
             if (SetProperty(ref _resume, value))
-                CacheMessage = "";
+                UpdateDraft();
         }
     }
 
-    public string CacheMessage { get => _cacheMessage; private set => SetProperty(ref _cacheMessage, value); }
-    public string ManagerMessage { get => _managerMessage; private set => SetProperty(ref _managerMessage, value); }
+    public string? CacheStatusKey { get => _cacheStatusKey; private set => SetProperty(ref _cacheStatusKey, value); }
+    public bool HasChanges { get => _hasChanges; private set => SetProperty(ref _hasChanges, value); }
+    public bool HasLoadedDownloads => _saved is not null;
+    public bool CanRevert => HasLoadedDownloads && HasChanges;
+    public string? ManagerStatusKey { get => _managerStatusKey; private set => SetProperty(ref _managerStatusKey, value); }
+    public NetworkFailure? NetworkError { get; private set; }
+    public bool IsChecking => _check is not null;
     public ManagerRelease? Release { get => _release; private set => SetProperty(ref _release, value); }
     public bool ReadyToInstall => _prepared is not null;
     public bool IsDownloading => _download is not null;
@@ -62,25 +71,41 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerI
         set
         {
             if (SetProperty(ref _keepPackage, value))
-                CacheMessage = "";
+                UpdateDraft();
         }
     }
 
-    public Task OpenCacheAsync() => RunAsync("settings", "cache-open", async () =>
+    private void UpdateDraft()
     {
-        var saved = await UpdateSettings.Store.ReadAsync(CancellationToken.None);
+        CacheStatusKey = null;
+        HasChanges = _saved is null || CacheDirectory != _saved.CacheDirectory || Resume != _saved.ResumeAfterRestart
+            || KeepPackage != _saved.KeepPackage;
+    }
+
+    public void Revert()
+    {
+        if (_saved is null)
+            return;
+        CacheDirectory = _saved.CacheDirectory;
+        Resume = _saved.ResumeAfterRestart;
+        KeepPackage = _saved.KeepPackage;
+        UpdateDraft();
+    }
+
+    public Task OpenCacheAsync() => RunAsync("settings", "cache-open", () => Task.Run(async () =>
+    {
+        var saved = await _settings.ReadAsync(CancellationToken.None).ConfigureAwait(false);
         var folder = LocalDownloadSettings.ValidateLocalDirectory(saved.Downloads.CacheDirectory);
         Directory.CreateDirectory(folder);
         using var process = Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
-    }, () => CacheMessage = Strings.Get("SettingsOpenCacheFailed"));
+    }), _ => ("SettingsOpenCacheFailed", "failed"));
 
     public Task LoadAsync() => RunAsync("settings", "cache-load", async () =>
     {
-        var preferences = await UpdateSettings.Store.ReadAsync(CancellationToken.None);
-        CacheDirectory = preferences.Downloads.CacheDirectory;
-        Resume = preferences.Downloads.ResumeAfterRestart;
-        KeepPackage = preferences.Downloads.KeepPackage;
-    }, () => CacheMessage = Strings.Get("SettingsCacheFailed"));
+        var preferences = await Task.Run(() => _settings.ReadAsync(CancellationToken.None));
+        _saved = preferences.Downloads;
+        Revert();
+    }, _ => ("SettingsCacheLoadFailed", "failed"));
 
     public Task ChooseCacheDirectoryAsync(Func<Task<string?>> chooseDirectory)
     {
@@ -90,10 +115,9 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerI
             if (await chooseDirectory() is { } path)
             {
                 CacheDirectory = path;
-                CacheMessage = "";
                 outcome = "completed";
             }
-        }, () => CacheMessage = Strings.Get("SettingsBrowseCacheFailed"), () => outcome);
+        }, _ => ("SettingsBrowseCacheFailed", "failed"), () => outcome);
     }
 
     public Task SaveAsync()
@@ -104,14 +128,23 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerI
 
         return RunAsync("settings", "cache-save", async () =>
         {
-            var cache = new LocalDownloadCacheManager(UpdateSettings.Store);
-            await cache.SavePreferencesAsync(draft, CancellationToken.None);
+            CacheStatusKey = "SettingsSaving";
+            var cache = new LocalDownloadCacheManager(_settings);
+            _saved = await cache.SavePreferencesAsync(draft, CancellationToken.None);
             if (IsCurrent())
-                CacheMessage = Strings.Get("SettingsSaved");
-        }, () =>
+            {
+                Revert();
+                CacheStatusKey = "SettingsSaved";
+            }
+            else
+                UpdateDraft();
+        }, error => error switch
         {
-            if (IsCurrent())
-                CacheMessage = Strings.Get("SettingsCacheFailed");
+            _ when !IsCurrent() => (null, "failed"),
+            ArgumentException or NotSupportedException => ("SettingsCacheInvalid", "invalid"),
+            UnauthorizedAccessException => ("SettingsCacheAccessDenied", "access-denied"),
+            IOException { HResult: unchecked((int)0x80070020) } => ("SettingsCacheBusy", "busy"),
+            _ => ("SettingsCacheFailed", "failed")
         });
     }
 
@@ -123,31 +156,53 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerI
             DiscardDownload();
             Release = null;
             ManagerPackageSha256 = null;
-            ManagerMessage = "";
-            var result = await manager.CheckAsync(CancellationToken.None);
-            outcome = result.Status switch
+            using var cancel = new CancellationTokenSource();
+            _check = cancel;
+            OnPropertyChanged(nameof(IsChecking));
+            ManagerStatusKey = "SettingsManagerChecking";
+            try
             {
-                ManagerUpdateStatus.Available => "available",
-                ManagerUpdateStatus.Current => "current",
-                _ => "unavailable"
-            };
-            if (result.Status == ManagerUpdateStatus.Available && result.Release is { } release)
-            {
-                if (!ManagerInstaller.CanDownload(release, manager.InstalledVersion))
+                var result = await manager.CheckAsync(cancel.Token);
+                cancel.Token.ThrowIfCancellationRequested();
+                outcome = result.Status switch
                 {
-                    ManagerMessage = Strings.Get("SettingsManagerUnverified");
-                    outcome = "unverified";
-                    return;
+                    ManagerUpdateStatus.Available => "available",
+                    ManagerUpdateStatus.Current => "current",
+                    _ => "unavailable"
+                };
+                if (result.Status == ManagerUpdateStatus.Available && result.Release is { } release)
+                {
+                    if (!ManagerInstaller.CanDownload(release, manager.InstalledVersion))
+                    {
+                        ManagerStatusKey = "SettingsManagerUnverified";
+                        outcome = "unverified";
+                        return;
+                    }
+                    Release = release;
+                    ManagerPackageSha256 = release.PackageSha256;
                 }
-                ManagerMessage = string.Format(CultureInfo.CurrentCulture, Strings.Get("SettingsManagerAvailable"),
-                    DisplayVersion(release.Version), release.PackageSize / 1048576d);
-                Release = release;
-                ManagerPackageSha256 = release.PackageSha256;
+                ManagerStatusKey = "SettingsManager" + result.Status;
             }
-            else
-                ManagerMessage = Strings.Get("SettingsManager" + result.Status);
-        }, () => ManagerMessage = Strings.Get("SettingsManagerFailed"), () => outcome);
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                outcome = "cancelled";
+                ManagerStatusKey = "SettingsManagerCheckCancelled";
+            }
+            finally
+            {
+                _check = null;
+                OnPropertyChanged(nameof(IsChecking));
+            }
+        }, error => error switch
+        {
+            OperationCanceledException => ("SettingsManagerTimeout", "timeout"),
+            JsonException or KeyNotFoundException or InvalidOperationException or InvalidDataException =>
+                ("SettingsManagerInvalidResponse", "invalid-metadata"),
+            _ => ("SettingsManagerFailed", "failed")
+        }, () => outcome);
     }
+
+    public void CancelCheck() => _check?.Cancel();
 
     public void CancelDownload() => _download?.Cancel();
 
@@ -172,7 +227,7 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerI
             _download = cancel;
             Percent = 0;
             OnPropertyChanged(nameof(IsDownloading));
-            ManagerMessage = Strings.Get("SettingsManagerDownloading");
+            ManagerStatusKey = "SettingsManagerDownloading";
             var progress = new Progress<int>(value =>
             {
                 if (_download == cancel)
@@ -188,26 +243,29 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerI
                     cancel.Token.ThrowIfCancellationRequested();
                 }
                 OnPropertyChanged(nameof(ReadyToInstall));
-                ManagerMessage = string.Format(CultureInfo.CurrentCulture,
-                    Strings.Get(ManagerDeployment.InstalledExecutable is null ? "SettingsManagerPortable" : "SettingsManagerReady"),
-                    DisplayVersion(release.Version));
+                ManagerStatusKey = ManagerDeployment.InstalledExecutable is null ? "SettingsManagerPortable" : "SettingsManagerReady";
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested)
             {
                 outcome = "cancelled";
-                ManagerMessage = Strings.Get("SettingsManagerCancelled");
+                ManagerStatusKey = "SettingsManagerCancelled";
             }
             catch (InvalidDataException)
             {
                 outcome = "invalid";
-                ManagerMessage = Strings.Get("SettingsManagerUnverified");
+                ManagerStatusKey = "SettingsManagerUnverified";
             }
             finally
             {
                 _download = null;
                 OnPropertyChanged(nameof(IsDownloading));
             }
-        }, () => ManagerMessage = Strings.Get("SettingsManagerDownloadFailed"), () => outcome);
+        }, error => error switch
+        {
+            OperationCanceledException => ("SettingsManagerTimeout", "timeout"),
+            UnauthorizedAccessException => ("SettingsManagerAccessDenied", "access-denied"),
+            _ => ("SettingsManagerDownloadFailed", "failed")
+        }, () => outcome);
     }
 
     public async Task<bool> LaunchManagerAsync(Func<VerifiedManagerInstaller, Task<bool>> launch)
@@ -217,31 +275,50 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerI
             return false;
         await RunAsync("updates", "manager-install", async () =>
         {
-            ManagerMessage = Strings.Get("SettingsManagerStarting");
+            ManagerStatusKey = "SettingsManagerStarting";
             started = await launch(prepared);
-            ManagerMessage = Strings.Get(started ? "SettingsManagerStarted" : "SettingsManagerNotStarted");
+            ManagerStatusKey = started ? "SettingsManagerStarted" : "SettingsManagerNotStarted";
             if (started)
             {
                 DiscardDownload();
                 Release = null;
                 ManagerPackageSha256 = null;
             }
-        }, () => ManagerMessage = Strings.Get("SettingsManagerNotStarted"), () => started ? "launched" : "cancelled");
+        }, _ => ("SettingsManagerNotStarted", "failed"), () => started ? "launched" : "cancelled");
         return started;
+    }
+
+    public string ManagerMessage
+    {
+        get
+        {
+            if (ManagerStatusKey is not { } key)
+                return "";
+            if (NetworkError is { } error)
+                return NetworkErrorText.Describe(key == "SettingsManagerFailed"
+                    ? "SettingsManagerCheckError" : "SettingsManagerDownloadError", error);
+            var message = Strings.Get(key);
+            return Release is { } release
+                ? string.Format(CultureInfo.CurrentCulture, message, DisplayVersion(release.Version), release.PackageSize / 1048576d)
+                : message;
+        }
     }
 
     private static string DisplayVersion(Version version) =>
         version.Revision == 0 ? version.ToString(3) : version.ToString();
 
-    private async Task RunAsync(string feature, string activity, Func<Task> operation, Action onFailure,
-        Func<string>? successOutcome = null)
+    private async Task RunAsync(string feature, string activity, Func<Task> operation,
+        Func<Exception, (string? Key, string Outcome)> failure, Func<string>? successOutcome = null)
     {
         if (IsBusy)
             return;
 
         IsBusy = true;
+        if (feature == "updates")
+            NetworkError = null;
         var elapsed = Stopwatch.StartNew();
         var outcome = "completed";
+        NetworkFailure? networkError = null;
         try
         {
             await diagnostics.RecordAsync(feature, activity + "-started");
@@ -250,15 +327,22 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerI
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
             or HttpRequestException or JsonException or COMException or OperationCanceledException
-            or KeyNotFoundException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            or KeyNotFoundException or InvalidOperationException or System.ComponentModel.Win32Exception
+            or InvalidDataException or NotSupportedException)
         {
-            onFailure();
-            outcome = "failed";
+            if (activity is "manager-check" or "manager-download")
+                NetworkError = networkError = NetworkFailure.From(error);
+            var result = failure(error);
+            outcome = result.Outcome;
+            if (feature == "updates")
+                ManagerStatusKey = result.Key;
+            else
+                CacheStatusKey = result.Key;
         }
         finally
         {
             IsBusy = false;
         }
-        await diagnostics.RecordElapsedAsync(feature, activity + "-" + outcome, elapsed);
+        await diagnostics.RecordElapsedAsync(feature, activity + "-" + outcome, elapsed, networkError);
     }
 }

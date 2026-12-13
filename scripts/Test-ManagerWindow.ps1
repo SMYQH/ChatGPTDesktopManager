@@ -284,6 +284,50 @@ function Invoke-LocalizedButton([string] $Key) {
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+function Test-DiagnosticPreview {
+    $filter = Find-WindowControl 'DiagnosticIssuesOnly'
+    $toggle = $filter.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    $count = Find-WindowControl 'DiagnosticCount'
+    $reading = @(Get-LocalizedNames DiagnosticReading)
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    while ($count.Current.Name -cin $reading -and $wait.Elapsed.TotalSeconds -lt 15) {
+        Start-Sleep -Milliseconds 100
+    }
+    if ($toggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::Off -or
+        $count.Current.Name -cin ($reading + @(Get-LocalizedNames DiagnosticUnavailable))) {
+        throw 'Diagnostics did not load recent activity.'
+    }
+    $toggle.Toggle()
+    Save-WindowScreenshot '08a-diagnostic-issues'
+    if ($toggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
+        throw 'Diagnostics did not enable the issue filter.'
+    }
+    Invoke-LocalizedButton 'DiagnosticsRefresh.Content'
+    Set-CaptureWindowSize 370
+    Save-WindowScreenshot '08b-narrow-diagnostic-issues'
+    if ($toggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) {
+        throw 'Refreshing diagnostics cleared the issue filter.'
+    }
+    $toggle.Toggle()
+}
+
+function Test-DownloadSettingsUndo {
+    Select-ManagerSection 'Settings'
+    $resume = Find-WindowControl 'ResumeDownloads'
+    $toggle = $resume.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    $original = $toggle.Current.ToggleState
+    $toggle.Toggle()
+    $unsaved = New-LocalizedNameCondition SettingsUnsaved
+    $null = Wait-WindowElement $window $unsaved 'the unsaved download settings notice'
+    Save-WindowScreenshot '08c-narrow-settings-unsaved'
+    Invoke-LocalizedButton 'SettingsUndo.Content'
+    Save-WindowScreenshot '08d-narrow-settings-restored'
+    if ($toggle.Current.ToggleState -ne $original -or
+        $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $unsaved)) {
+        throw 'Undo did not restore the saved download settings.'
+    }
+}
+
 function Add-WallpaperFixture {
     $themeDirectory = Join-Path $app.DirectoryName 'test-data/Themes'
     $null = [IO.Directory]::CreateDirectory($themeDirectory)
@@ -877,6 +921,8 @@ try {
         $step++
     }
     if ($ScreenshotDirectory) {
+        Test-DiagnosticPreview
+        Test-DownloadSettingsUndo
         Select-ManagerSection 'Install'
         Set-CaptureWindowSize 560
         $scheduleMode = Find-WindowControl 'ScheduleMode'

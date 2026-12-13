@@ -28,14 +28,26 @@ public sealed class WindowsPackageVerifier : IPackageVerifier
     internal Task<PackageRelease> InspectLocalAsync(string path, PackageArchitecture architecture, CancellationToken token) =>
         Task.Run(async () =>
         {
-            if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal)
-                || !Path.GetExtension(path).Equals(".msix", StringComparison.OrdinalIgnoreCase)
-                || (File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            if (!IsLocalPackageFile(path))
                 throw new PackageVerificationException(PackageVerificationFailure.Inaccessible);
 
             var result = await InspectAsync(path, architecture, null, token).ConfigureAwait(false);
             return result.Release ?? throw new PackageVerificationException(result.Failure);
         }, token);
+
+    private static bool IsLocalPackageFile(string path)
+    {
+        try
+        {
+            return Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\", StringComparison.Ordinal)
+                && Path.GetExtension(path).Equals(".msix", StringComparison.OrdinalIgnoreCase)
+                && (File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
 
     private async Task<(PackageVerificationFailure Failure, PackageRelease? Release)> InspectAsync(
         string path, PackageArchitecture architecture, PackageRelease? release, CancellationToken cancellationToken)

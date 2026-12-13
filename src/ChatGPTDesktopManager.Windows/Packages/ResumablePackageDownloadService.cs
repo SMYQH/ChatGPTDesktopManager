@@ -299,28 +299,43 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
             .ConfigureAwait(false);
         // Commit only contiguous bytes. The normal checkpoint survives cancellation, crashes and cache moves.
         var buffers = new byte[Parallelism][];
+        var pending = new Queue<(byte[] Buffer, Task<int> Read)>(Parallelism);
+        using var requests = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var next = file.Position;
         try
         {
-            for (var i = 0; i < buffers.Length; i++)
-                buffers[i] = ArrayPool<byte>.Shared.Rent(RangeSize);
-            while (file.Position < release.Size)
+            for (var i = 0; i < buffers.Length && next < release.Size; i++)
             {
-                var batch = new List<Task<int>>(Parallelism);
-                for (var i = 0; i < Parallelism; i++)
-                {
-                    var start = file.Position + i * RangeSize;
-                    if (start >= release.Size)
-                        break;
-                    batch.Add(FetchAsync(start, buffers[i]));
-                }
-                var lengths = await Task.WhenAll(batch).ConfigureAwait(false);
-                for (var i = 0; i < lengths.Length; i++)
-                {
-                    await file.WriteAsync(buffers[i].AsMemory(0, lengths[i]), token).ConfigureAwait(false);
-                    progress.Report(new DownloadProgress(file.Position, release.Size, true));
-                }
+                token.ThrowIfCancellationRequested();
+                buffers[i] = ArrayPool<byte>.Shared.Rent(RangeSize);
+                Enqueue(buffers[i]);
+            }
+            while (pending.TryDequeue(out var range))
+            {
+                var length = await range.Read.ConfigureAwait(false);
+                await file.WriteAsync(range.Buffer.AsMemory(0, length), token).ConfigureAwait(false);
+                progress.Report(new DownloadProgress(file.Position, release.Size, true));
+                token.ThrowIfCancellationRequested();
+                if (next < release.Size)
+                    Enqueue(range.Buffer);
             }
             await file.FlushAsync(token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (pending.Count > 0)
+        {
+            // Stop outstanding reads before returning their buffers. Preserve the original failure.
+            requests.Cancel();
+            Task remaining = Task.WhenAll(pending.Select(range => range.Read));
+            await remaining.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (error is not (InvalidDataException or PackageRevisionChangedException))
+            {
+                // Never retry a prefix after another response invalidated the package or its revision.
+                // A pause can race with a validation failure that already invalidated the checkpoint.
+                foreach (var range in pending)
+                    if (range.Read.Exception?.InnerException is InvalidDataException or PackageRevisionChangedException)
+                        await range.Read.ConfigureAwait(false);
+            }
+            throw;
         }
         finally
         {
@@ -329,15 +344,35 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
                     ArrayPool<byte>.Shared.Return(buffer);
         }
 
+        void Enqueue(byte[] buffer)
+        {
+            pending.Enqueue((buffer, FetchAsync(next, buffer)));
+            next += RangeSize;
+        }
+
         async Task<int> FetchAsync(long start, byte[] buffer)
         {
             var length = (int)Math.Min(RangeSize, release.Size - start);
             var end = start + length - 1;
-            using var response = await SendAsync(release, etag, start, end, token).ConfigureAwait(false);
+            using var response = await SendAsync(release, etag, start, end, requests.Token).ConfigureAwait(false);
             if (RejectsRange(response, release) || !ValidateResponse(response, release, etag, start, end))
                 throw new RangeUnavailableException();
-            using var destination = new MemoryStream(buffer, 0, length, writable: true);
-            await CopyBodyAsync(response.Content, destination, 0, length, true, null, token).ConfigureAwait(false);
+            await using var body = await response.Content.ReadAsStreamAsync(requests.Token).ConfigureAwait(false);
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(requests.Token);
+            var received = 0;
+            while (received < length)
+            {
+                idle.CancelAfter(ReadTimeout);
+                var count = await body.ReadAsync(buffer.AsMemory(received, length - received), idle.Token)
+                    .ConfigureAwait(false);
+                if (count == 0)
+                    throw new EndOfStreamException("The package download ended early.");
+                received += count;
+            }
+            // Check EOF even when a stream supplies more data than its declared length.
+            idle.CancelAfter(ReadTimeout);
+            if (await body.ReadAsync(buffer.AsMemory(0, 1), idle.Token).ConfigureAwait(false) != 0)
+                throw new InvalidDataException("The package response exceeded its declared length.");
             return length;
         }
     }
@@ -400,14 +435,14 @@ public sealed class ResumablePackageDownloadService : IPackageDownloadService
 
                 await file.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
                 offset += count;
-                if (offset - lastReport < 1024 * 1024)
+                if (progress is null || offset - lastReport < 1024 * 1024)
                     continue;
 
                 var reportTime = _timeProvider.GetTimestamp();
                 if (lastReportTime is { } previous && _timeProvider.GetElapsedTime(previous, reportTime) < ProgressInterval)
                     continue;
 
-                progress?.Report(new DownloadProgress(offset, size, resumable));
+                progress.Report(new DownloadProgress(offset, size, resumable));
                 lastReport = offset;
                 lastReportTime = reportTime;
             }
