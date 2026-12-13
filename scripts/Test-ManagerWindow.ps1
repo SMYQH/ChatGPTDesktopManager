@@ -543,12 +543,24 @@ function Test-WallpaperPreview {
         Set-CaptureWindowSize 560
         Save-WindowScreenshot '14a-narrow-wallpaper-preview'
         Assert-ActionLayout $actionKeys
+        # Short desktops can put the session card below the fold. Measure both controls at the same scroll position.
+        $scroller = Find-WindowControl 'BodyScroll'
+        $scroll = $null
+        $canScroll = $scroller.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref] $scroll) -and
+            $scroll.Current.VerticallyScrollable
+        if ($canScroll) {
+            $scroll.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 100)
+            Save-WindowScreenshot '14a-narrow-wallpaper-session'
+        }
         $preview = Wait-WindowElement $window $previewCondition 'the narrow wallpaper preview'
         $enable = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeStart.Content') 'the narrow in-app theme action'
         if ($enable.Current.BoundingRectangle.Top -lt $preview.Current.BoundingRectangle.Bottom) {
             throw 'The narrow wallpaper preview must appear before the in-app theme action.'
         }
 
+        if ($canScroll) {
+            $scroll.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0)
+        }
         Set-CaptureWindowSize 370
         Save-WindowScreenshot '14aa-wrapped-wallpaper-actions'
         Assert-ActionLayout $actionKeys -ExpectWrap
