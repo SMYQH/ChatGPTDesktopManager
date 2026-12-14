@@ -9,6 +9,143 @@ namespace ChatGPTDesktopManager.App.Tests;
 public sealed class DiagnosticsViewModelTests
 {
     [Fact]
+    public async Task Clear_removes_all_activity_even_with_the_issue_filter_on_and_keeps_the_clipboard()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var log = new LocalDiagnosticLog(directory.FullName);
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "activity.previous.log"),
+                $"{DateTimeOffset.UtcNow:O}\tinstall\tcheck-failed\n", token);
+            await log.RecordAsync("app", "started");
+            var clipboard = new ClipboardProbe("previous");
+            var model = new DiagnosticsViewModel(log, clipboard) { IssuesOnly = true };
+            await model.RefreshCommand.ExecuteAsync(null);
+            Assert.Equal(2, model.EventCount);
+            Assert.Single(model.VisibleEvents);
+
+            await model.ClearLogCommand.ExecuteAsync(null);
+
+            Assert.Equal(DiagnosticStatus.Cleared, model.Status);
+            Assert.True(model.IssuesOnly);
+            Assert.Empty(model.VisibleEvents);
+            Assert.Equal(0, model.EventCount);
+            Assert.Equal(0, model.IssueCount);
+            Assert.Empty(await new LocalDiagnosticLog(directory.FullName).ExportSanitizedAsync(token));
+            await model.CopyLogCommand.ExecuteAsync(null);
+            Assert.Equal(DiagnosticStatus.Empty, model.Status);
+            Assert.Equal("previous", clipboard.Text);
+            await log.RecordAsync("install", "check-failed");
+            await model.RefreshCommand.ExecuteAsync(null);
+            Assert.Single(model.VisibleEvents);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Clear_blocks_other_operations_and_cancellation_preserves_the_preview()
+    {
+        var log = new LogStub($"{DateTimeOffset.UtcNow:O}\tapp\tstarted") { BlockClear = true };
+        var model = new DiagnosticsViewModel(log, new ClipboardProbe());
+        await model.RefreshCommand.ExecuteAsync(null);
+
+        var clear = model.ClearLogCommand.ExecuteAsync(null);
+        Assert.True(model.IsBusy);
+        Assert.True(model.IsClearing);
+        Assert.False(model.ClearLogCommand.CanExecute(null));
+        Assert.False(model.CopyLogCommand.CanExecute(null));
+        Assert.False(model.RefreshCommand.CanExecute(null));
+        model.ClearLogCommand.Cancel();
+        await clear;
+
+        Assert.False(model.IsBusy);
+        Assert.False(model.IsClearing);
+        Assert.Single(model.VisibleEvents);
+        Assert.Equal(DiagnosticStatus.None, model.Status);
+        Assert.True(model.ClearLogCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Blocked_clear_shows_remaining_readable_activity_and_can_be_retried()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var log = new LocalDiagnosticLog(directory.FullName);
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "activity.previous.log"),
+                $"{DateTimeOffset.UtcNow:O}\tapp\tstarted\n", token);
+            await log.RecordAsync("install", "check-failed");
+            var model = new DiagnosticsViewModel(log, new ClipboardProbe());
+            await model.RefreshCommand.ExecuteAsync(null);
+            Assert.Equal(2, model.EventCount);
+
+            using (File.OpenRead(Path.Combine(directory.FullName, "activity.log")))
+            {
+                await model.ClearLogCommand.ExecuteAsync(null);
+                Assert.Equal(DiagnosticStatus.Busy, model.Status);
+                Assert.Equal("check-failed", Assert.Single(model.VisibleEvents).Name);
+                Assert.Equal(1, model.IssueCount);
+            }
+
+            await model.ClearLogCommand.ExecuteAsync(null);
+            Assert.Equal(DiagnosticStatus.Cleared, model.Status);
+            Assert.Empty(await log.ExportSanitizedAsync(token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Clear_failure_reports_the_error_and_allows_retry()
+    {
+        var log = new LogStub($"{DateTimeOffset.UtcNow:O}\tapp\tstarted");
+        var model = new DiagnosticsViewModel(log, new ClipboardProbe());
+        await model.RefreshCommand.ExecuteAsync(null);
+
+        log.Error = new IOException("private");
+        await model.ClearLogCommand.ExecuteAsync(null);
+        Assert.Equal(DiagnosticStatus.ClearFailed, model.Status);
+        log.Error = new UnauthorizedAccessException("private");
+        await model.ClearLogCommand.ExecuteAsync(null);
+        Assert.Equal(DiagnosticStatus.AccessDenied, model.Status);
+        log.Error = new IOException("private", unchecked((int)0x80070020));
+        await model.ClearLogCommand.ExecuteAsync(null);
+        Assert.Equal(DiagnosticStatus.Busy, model.Status);
+        Assert.True(model.RefreshCommand.CanExecute(null));
+        log.Error = null;
+        await model.ClearLogCommand.ExecuteAsync(null);
+        Assert.Equal(DiagnosticStatus.Cleared, model.Status);
+        Assert.Empty(model.VisibleEvents);
+    }
+
+    [Fact]
+    public async Task Unchanged_refresh_and_copy_do_not_recreate_activity_rows()
+    {
+        var log = new LogStub($"{DateTimeOffset.UtcNow:O}\tapp\tstarted");
+        var model = new DiagnosticsViewModel(log, new ClipboardProbe());
+        var updates = 0;
+        model.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(model.VisibleEvents))
+                updates++;
+        };
+
+        await model.RefreshCommand.ExecuteAsync(null);
+        await model.RefreshCommand.ExecuteAsync(null);
+        await model.CopyLogCommand.ExecuteAsync(null);
+        Assert.Equal(1, updates);
+        await model.ClearLogCommand.ExecuteAsync(null);
+        Assert.Equal(2, updates);
+    }
+
+    [Fact]
     public async Task Preview_is_newest_first_bounded_and_filtered_after_sanitization()
     {
         var directory = Directory.CreateTempSubdirectory();
@@ -115,12 +252,13 @@ public sealed class DiagnosticsViewModelTests
         Assert.True(model.IsBusy);
         Assert.False(model.RefreshCommand.CanExecute(null));
         Assert.False(model.CopyLogCommand.CanExecute(null));
+        Assert.False(model.ClearLogCommand.CanExecute(null));
         model.CopyLogCommand.Cancel();
         pending.SetResult($"{DateTimeOffset.UtcNow:O}\tapp\tstarted");
         await copy;
         Assert.Equal("previous", clipboard.Text);
         Assert.False(model.IsBusy);
-        Assert.Equal(DiagnosticCopyStatus.None, model.CopyStatus);
+        Assert.Equal(DiagnosticStatus.None, model.Status);
         await model.RefreshCommand.ExecuteAsync(null);
         Assert.Single(model.VisibleEvents);
         Assert.True(model.CopyLogCommand.CanExecute(null));
@@ -133,23 +271,23 @@ public sealed class DiagnosticsViewModelTests
         var log = new LogStub($"{DateTimeOffset.UtcNow:O}\tapp\tstarted");
         var model = new DiagnosticsViewModel(log, clipboard);
         await model.CopyLogCommand.ExecuteAsync(null);
-        Assert.Equal(DiagnosticCopyStatus.Failed, model.CopyStatus);
+        Assert.Equal(DiagnosticStatus.Failed, model.Status);
         Assert.Single(model.VisibleEvents);
 
         log.Error = new IOException("private", unchecked((int)0x80070020));
         await model.CopyLogCommand.ExecuteAsync(null);
-        Assert.Equal(DiagnosticCopyStatus.Busy, model.CopyStatus);
+        Assert.Equal(DiagnosticStatus.Busy, model.Status);
         Assert.Empty(model.VisibleEvents);
         log.Error = new UnauthorizedAccessException("private");
         await model.RefreshCommand.ExecuteAsync(null);
-        Assert.Equal(DiagnosticCopyStatus.AccessDenied, model.CopyStatus);
+        Assert.Equal(DiagnosticStatus.AccessDenied, model.Status);
         log.Error = new IOException("private");
         await model.RefreshCommand.ExecuteAsync(null);
-        Assert.Equal(DiagnosticCopyStatus.ReadFailed, model.CopyStatus);
+        Assert.Equal(DiagnosticStatus.ReadFailed, model.Status);
         Assert.Equal("previous", clipboard.Text);
         log.Error = null;
         await model.RefreshCommand.ExecuteAsync(null);
-        Assert.Equal(DiagnosticCopyStatus.None, model.CopyStatus);
+        Assert.Equal(DiagnosticStatus.None, model.Status);
         Assert.Single(model.VisibleEvents);
     }
 
@@ -169,7 +307,7 @@ public sealed class DiagnosticsViewModelTests
         Assert.Contains("architecture\tOS=", clipboard.Text);
         Assert.Contains("manager-mode\t", clipboard.Text);
         Assert.EndsWith($"chatgpt-version\t26.1201.5006.0{Environment.NewLine}safe export", clipboard.Text);
-        Assert.Equal(DiagnosticCopyStatus.Copied, model.CopyStatus);
+        Assert.Equal(DiagnosticStatus.Copied, model.Status);
     }
 
     [Fact]
@@ -181,19 +319,29 @@ public sealed class DiagnosticsViewModelTests
         await model.CopyLogCommand.ExecuteAsync(null);
 
         Assert.Equal("previous clipboard text", clipboard.Text);
-        Assert.Equal(DiagnosticCopyStatus.Empty, model.CopyStatus);
+        Assert.Equal(DiagnosticStatus.Empty, model.Status);
     }
 
     private sealed class LogStub(string export) : IDiagnosticLog
     {
         public Exception? Error { get; set; }
         public Task<string>? Pending { get; init; }
+        public bool BlockClear { get; init; }
 
         public Task WriteAsync(DiagnosticEvent entry, CancellationToken cancellationToken) =>
             throw new InvalidOperationException();
 
         public Task<string> ExportSanitizedAsync(CancellationToken cancellationToken) =>
             Error is null ? Pending ?? Task.FromResult(export) : Task.FromException<string>(Error);
+
+        public async Task ClearAsync(CancellationToken cancellationToken)
+        {
+            if (Error is not null)
+                throw Error;
+            if (BlockClear)
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            export = "";
+        }
     }
 
     private sealed class ClipboardProbe(string? initialText = null) : IClipboardService

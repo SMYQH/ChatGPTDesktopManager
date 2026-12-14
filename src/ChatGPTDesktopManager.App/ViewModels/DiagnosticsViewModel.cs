@@ -6,65 +6,79 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace ChatGPTDesktopManager.App.ViewModels;
 
-public enum DiagnosticCopyStatus { None, Copied, Empty, Failed, ReadFailed, AccessDenied, Busy }
+public enum DiagnosticStatus { None, Copied, Empty, Failed, ReadFailed, AccessDenied, Busy, Cleared, ClearFailed }
 
 public sealed class DiagnosticsViewModel : ObservableObject
 {
-    private DiagnosticCopyStatus _copyStatus;
+    private enum Operation { Idle, Refresh, Copy, Clear }
+
+    private DiagnosticStatus _status;
     private DiagnosticPreview _preview = new();
     private bool _issuesOnly;
-    private bool _isBusy;
+    private Operation _operation;
 
     public DiagnosticsViewModel(IDiagnosticLog log, IClipboardService clipboard,
         Func<CancellationToken, Task<Version?>>? readChatGptVersion = null)
     {
-        RefreshCommand = new AsyncRelayCommand(token => ReadAsync(false, token), () => !IsBusy);
-        CopyLogCommand = new AsyncRelayCommand(token => ReadAsync(true, token), () => !IsBusy);
+        RefreshCommand = new AsyncRelayCommand(token => RunAsync(Operation.Refresh, token), () => !IsBusy);
+        CopyLogCommand = new AsyncRelayCommand(token => RunAsync(Operation.Copy, token), () => !IsBusy);
+        ClearLogCommand = new AsyncRelayCommand(token => RunAsync(Operation.Clear, token), () => !IsBusy);
 
-        async Task ReadAsync(bool copy, CancellationToken cancellationToken)
+        async Task RunAsync(Operation operation, CancellationToken cancellationToken)
         {
             if (IsBusy)
                 return;
-            IsBusy = true;
-            CopyStatus = DiagnosticCopyStatus.None;
+            SetOperation(operation);
+            Status = DiagnosticStatus.None;
             var writingClipboard = false;
             try
             {
+                if (operation == Operation.Clear)
+                {
+                    await log.ClearAsync(cancellationToken);
+                    SetPreview(new());
+                    Status = DiagnosticStatus.Cleared;
+                    return;
+                }
+
                 var (export, preview) = await ReadPreviewAsync(log, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 SetPreview(preview);
-                if (!copy)
+                if (operation != Operation.Copy)
                     return;
                 if (string.IsNullOrEmpty(export))
                 {
-                    CopyStatus = DiagnosticCopyStatus.Empty;
+                    Status = DiagnosticStatus.Empty;
                     return;
                 }
 
                 var report = await AddContextAsync(export, readChatGptVersion, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 writingClipboard = true;
-                CopyStatus = await clipboard.SetTextAsync(report, cancellationToken)
-                    ? DiagnosticCopyStatus.Copied : DiagnosticCopyStatus.Failed;
+                Status = await clipboard.SetTextAsync(report, cancellationToken)
+                    ? DiagnosticStatus.Copied : DiagnosticStatus.Failed;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or COMException)
             {
-                if (!writingClipboard)
+                if (operation == Operation.Clear)
+                    SetPreview(await ReadRemainingAsync(log));
+                else if (!writingClipboard)
                     SetPreview(new());
-                CopyStatus = exception switch
+                Status = exception switch
                 {
-                    _ when writingClipboard => DiagnosticCopyStatus.Failed,
-                    UnauthorizedAccessException => DiagnosticCopyStatus.AccessDenied,
-                    IOException { HResult: unchecked((int)0x80070020) } => DiagnosticCopyStatus.Busy,
-                    _ => DiagnosticCopyStatus.ReadFailed
+                    _ when writingClipboard => DiagnosticStatus.Failed,
+                    UnauthorizedAccessException => DiagnosticStatus.AccessDenied,
+                    IOException { HResult: unchecked((int)0x80070020) } => DiagnosticStatus.Busy,
+                    _ when operation == Operation.Clear => DiagnosticStatus.ClearFailed,
+                    _ => DiagnosticStatus.ReadFailed
                 };
             }
             finally
             {
-                IsBusy = false;
+                SetOperation(Operation.Idle);
             }
         }
     }
@@ -76,12 +90,31 @@ public sealed class DiagnosticsViewModel : ObservableObject
         return (export, DiagnosticPreview.FromSanitized(export));
     }
 
+    private static async Task<DiagnosticPreview> ReadRemainingAsync(IDiagnosticLog log)
+    {
+        // Windows can allow deletion of one generation while another is locked.
+        try
+        {
+            return (await ReadPreviewAsync(log, CancellationToken.None).ConfigureAwait(false)).Preview;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or COMException)
+        {
+            // Keep the original clear error and avoid displaying events that may have been deleted.
+            return new();
+        }
+    }
+
     private void SetPreview(DiagnosticPreview preview)
     {
+        var previous = _preview;
+        var visible = VisibleEvents;
         _preview = preview;
-        OnPropertyChanged(nameof(EventCount));
-        OnPropertyChanged(nameof(IssueCount));
-        OnPropertyChanged(nameof(VisibleEvents));
+        if (previous.EventCount != EventCount)
+            OnPropertyChanged(nameof(EventCount));
+        if (previous.IssueCount != IssueCount)
+            OnPropertyChanged(nameof(IssueCount));
+        if (!visible.SequenceEqual(VisibleEvents))
+            OnPropertyChanged(nameof(VisibleEvents));
     }
 
     private static async Task<string> AddContextAsync(string export, Func<CancellationToken, Task<Version?>>? readChatGptVersion,
@@ -111,6 +144,7 @@ public sealed class DiagnosticsViewModel : ObservableObject
 
     public IAsyncRelayCommand CopyLogCommand { get; }
     public IAsyncRelayCommand RefreshCommand { get; }
+    public IAsyncRelayCommand ClearLogCommand { get; }
     public int EventCount => _preview.EventCount;
     public int IssueCount => _preview.IssueCount;
     public IReadOnlyList<DiagnosticActivity> VisibleEvents => IssuesOnly ? _preview.Issues : _preview.Recent;
@@ -125,21 +159,24 @@ public sealed class DiagnosticsViewModel : ObservableObject
         }
     }
 
-    public bool IsBusy
+    public bool IsBusy => _operation != Operation.Idle;
+    public bool IsClearing => _operation == Operation.Clear;
+
+    private void SetOperation(Operation operation)
     {
-        get => _isBusy;
-        private set
-        {
-            if (!SetProperty(ref _isBusy, value))
-                return;
-            RefreshCommand.NotifyCanExecuteChanged();
-            CopyLogCommand.NotifyCanExecuteChanged();
-        }
+        var clearing = IsClearing;
+        _operation = operation;
+        if (clearing != IsClearing)
+            OnPropertyChanged(nameof(IsClearing));
+        OnPropertyChanged(nameof(IsBusy));
+        RefreshCommand.NotifyCanExecuteChanged();
+        CopyLogCommand.NotifyCanExecuteChanged();
+        ClearLogCommand.NotifyCanExecuteChanged();
     }
 
-    public DiagnosticCopyStatus CopyStatus
+    public DiagnosticStatus Status
     {
-        get => _copyStatus;
-        private set => SetProperty(ref _copyStatus, value);
+        get => _status;
+        private set => SetProperty(ref _status, value);
     }
 }

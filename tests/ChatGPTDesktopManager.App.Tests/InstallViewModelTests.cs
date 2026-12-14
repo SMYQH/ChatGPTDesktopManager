@@ -721,5 +721,6 @@ public sealed class InstallViewModelTests
         }
 
         public Task<string> ExportSanitizedAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task ClearAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

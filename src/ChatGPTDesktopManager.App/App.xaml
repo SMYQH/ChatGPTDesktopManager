@@ -11,6 +11,9 @@
                 <!-- Other merged dictionaries here -->
             </ResourceDictionary.MergedDictionaries>
             <!-- Other app resources here -->
+            <DataTemplate x:Key="WrappingButtonLabel">
+                <TextBlock Text="{Binding}" TextWrapping="Wrap" TextAlignment="Center" />
+            </DataTemplate>
             <Style x:Key="SettingsCardStyle" TargetType="Border">
                 <Setter Property="Padding" Value="16" />
                 <Setter Property="CornerRadius" Value="8" />

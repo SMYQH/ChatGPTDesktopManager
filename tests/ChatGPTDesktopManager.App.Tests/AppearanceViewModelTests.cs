@@ -948,6 +948,7 @@ public sealed class AppearanceViewModelTests
         }
 
         public Task<string> ExportSanitizedAsync(CancellationToken cancellationToken) => Task.FromResult(string.Empty);
+        public Task ClearAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class WaitingImporter : IThemeArchiveImporter

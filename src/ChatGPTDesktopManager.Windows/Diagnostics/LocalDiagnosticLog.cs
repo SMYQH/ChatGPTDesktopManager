@@ -5,12 +5,23 @@ using ChatGPTDesktopManager.Application.Diagnostics;
 
 namespace ChatGPTDesktopManager.Windows.Diagnostics;
 
-public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
+public sealed class LocalDiagnosticLog : IDiagnosticLog
 {
     private const int MaxFileBytes = 128 * 1024;
     private const int SharingViolation = unchecked((int)0x80070020);
-    private readonly string _directory = Path.GetFullPath(directory);
+    private readonly string _directory;
+    private readonly string _current;
+    private readonly string _previous;
+    private readonly string _lockPath;
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public LocalDiagnosticLog(string directory)
+    {
+        _directory = Path.GetFullPath(directory);
+        _current = Path.Combine(_directory, "activity.log");
+        _previous = Path.Combine(_directory, "activity.previous.log");
+        _lockPath = Path.Combine(_directory, "activity.lock");
+    }
 
     public Task WriteAsync(DiagnosticEvent entry, CancellationToken cancellationToken)
     {
@@ -25,13 +36,12 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
             {
                 Directory.CreateDirectory(_directory);
                 using var access = await AcquireFileAccessAsync(cancellationToken).ConfigureAwait(false);
-                var current = Path.Combine(_directory, "activity.log");
                 var line = string.Create(CultureInfo.InvariantCulture, $"{entry.Timestamp:O}\t{entry.Feature}\t{entry.EventName}{detail}\n");
 
-                if (File.Exists(current) && new FileInfo(current).Length + Encoding.UTF8.GetByteCount(line) > MaxFileBytes)
-                    File.Move(current, Path.Combine(_directory, "activity.previous.log"), overwrite: true);
+                if (File.Exists(_current) && new FileInfo(_current).Length + Encoding.UTF8.GetByteCount(line) > MaxFileBytes)
+                    File.Move(_current, _previous, overwrite: true);
 
-                await File.AppendAllTextAsync(current, line, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+                await File.AppendAllTextAsync(_current, line, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -40,35 +50,47 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
         }, cancellationToken);
     }
 
-    public Task<string> ExportSanitizedAsync(CancellationToken cancellationToken) =>
+    public async Task<string> ExportSanitizedAsync(CancellationToken cancellationToken)
+    {
+        var export = new StringBuilder();
+        await WithExistingLogsAsync(path => AppendFile(export, path, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return export.ToString();
+    }
+
+    public Task ClearAsync(CancellationToken cancellationToken) =>
+        WithExistingLogsAsync(File.Delete, cancellationToken);
+
+    private Task WithExistingLogsAsync(Action<string> action, CancellationToken cancellationToken) =>
         Task.Run(async () =>
         {
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 using var access = await AcquireFileAccessAsync(cancellationToken).ConfigureAwait(false);
-                var export = new StringBuilder();
-                foreach (var name in new[] { "activity.previous.log", "activity.log" })
-                {
-                    var path = Path.Combine(_directory, name);
-                    try
-                    {
-                        AppendFile(export, path, cancellationToken);
-                    }
-                    catch (FileNotFoundException)
-                    {
-                        // Either generation may be absent. Surface access errors to the caller.
-                    }
-                }
-                return export.ToString();
+                // Once deletion starts, finish both generations under the same lock.
+                cancellationToken.ThrowIfCancellationRequested();
+                Visit(_previous);
+                Visit(_current);
             }
             catch (DirectoryNotFoundException)
             {
-                return "";
+                // No activity has been recorded yet.
             }
             finally
             {
                 _gate.Release();
+            }
+
+            void Visit(string path)
+            {
+                try
+                {
+                    action(path);
+                }
+                catch (FileNotFoundException)
+                {
+                    // Either generation may be absent. Surface access errors to the caller.
+                }
             }
         }, cancellationToken);
 
@@ -102,13 +124,12 @@ public sealed class LocalDiagnosticLog(string directory) : IDiagnosticLog
 
     private async Task<FileStream> AcquireFileAccessAsync(CancellationToken cancellationToken)
     {
-        var path = Path.Combine(_directory, "activity.lock");
         for (var retry = 0; ; retry++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                return new FileStream(_lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
             catch (IOException error) when (error.HResult == SharingViolation && retry < 20)
             {

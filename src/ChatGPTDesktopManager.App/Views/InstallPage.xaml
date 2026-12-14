@@ -12,8 +12,10 @@
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
                         <Setter Target="MaintenanceText.(Grid.ColumnSpan)" Value="1" />
+                        <Setter Target="Maintenance.RowSpacing" Value="0" />
                         <Setter Target="MaintenanceActions.(Grid.Row)" Value="0" />
                         <Setter Target="MaintenanceActions.(Grid.Column)" Value="1" />
+                        <Setter Target="MaintenanceActions.(Grid.ColumnSpan)" Value="1" />
                         <Setter Target="MaintenanceActions.HorizontalAlignment" Value="Right" />
                     </VisualState.Setters>
                 </VisualState>
@@ -28,13 +30,18 @@
                        TextWrapping="Wrap" IsTextSelectionEnabled="True" />
             <controls:WrapPanel>
                 <Button x:Name="CheckButton" x:Uid="PackageCheck" AutomationProperties.AutomationId="CheckPackage"
+                        ContentTemplate="{StaticResource WrappingButtonLabel}"
                         Command="{x:Bind ViewModel.CheckCommand}" Style="{StaticResource AccentButtonStyle}" />
                 <Button x:Name="InstallButton" Command="{x:Bind ViewModel.InstallCommand}" Visibility="Collapsed"
+                        ContentTemplate="{StaticResource WrappingButtonLabel}"
                         Style="{StaticResource AccentButtonStyle}" />
-                <Button x:Name="StopButton" Command="{x:Bind ViewModel.StopCommand}" Visibility="Collapsed" />
+                <Button x:Name="StopButton" Command="{x:Bind ViewModel.StopCommand}" Visibility="Collapsed"
+                        ContentTemplate="{StaticResource WrappingButtonLabel}" />
                 <Button x:Name="LocalButton" x:Uid="PackageLocal" Click="OnChooseLocal"
+                        ContentTemplate="{StaticResource WrappingButtonLabel}"
                         AutomationProperties.AutomationId="InstallLocalPackage" />
                 <Button x:Name="OpenButton" x:Uid="PackageOpen" Click="OnOpen" Visibility="Collapsed"
+                        ContentTemplate="{StaticResource WrappingButtonLabel}"
                         AutomationProperties.AutomationId="OpenChatGpt" />
             </controls:WrapPanel>
             <TextBlock x:Name="LocalHint" x:Uid="PackageLocalHint" Style="{StaticResource SecondaryTextStyle}" />
@@ -69,10 +76,13 @@
                     <TextBlock x:Uid="PackageMaintenance" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                     <TextBlock x:Uid="PackageMaintenanceHelp" Style="{StaticResource SecondaryTextStyle}" />
                 </StackPanel>
-                <controls:WrapPanel x:Name="MaintenanceActions" Grid.Row="1" VerticalAlignment="Center">
+                <controls:WrapPanel x:Name="MaintenanceActions" Grid.Row="1" Grid.ColumnSpan="2" VerticalAlignment="Center">
                     <Button x:Name="ReinstallButton" x:Uid="PackageReinstall" AutomationProperties.AutomationId="ReinstallPackage"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}"
                             Command="{x:Bind ViewModel.ReinstallCommand}" />
-                    <Button x:Uid="PackageUninstall" x:Name="UninstallButton" Click="OnUninstall" />
+                    <Button x:Uid="PackageUninstall" x:Name="UninstallButton" Click="OnUninstall"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}"
+                            AutomationProperties.AutomationId="UninstallPackage" />
                 </controls:WrapPanel>
             </Grid>
         </StackPanel>

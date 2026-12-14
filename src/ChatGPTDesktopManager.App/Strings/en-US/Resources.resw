@@ -18,10 +18,17 @@
   <data name="DiagnosticFailed" xml:space="preserve"><value>Couldn’t copy the report. Close any app using the clipboard, then try again.</value></data>
   <data name="DiagnosticsReport.Text" xml:space="preserve"><value>Diagnostic report</value></data>
   <data name="DiagnosticsRefresh.Content" xml:space="preserve"><value>Refresh</value></data>
+  <data name="DiagnosticsClear.Content" xml:space="preserve"><value>Clear logs…</value></data>
+  <data name="DiagnosticClearTitle" xml:space="preserve"><value>Clear all diagnostic logs?</value></data>
+  <data name="DiagnosticClearMessage" xml:space="preserve"><value>This permanently deletes the manager’s local logs, including events hidden by the filter. ChatGPT data and copied reports stay unchanged.</value></data>
+  <data name="DiagnosticClearConfirm" xml:space="preserve"><value>Clear logs</value></data>
+  <data name="DiagnosticClearing" xml:space="preserve"><value>Clearing logs…</value></data>
+  <data name="DiagnosticCleared" xml:space="preserve"><value>Diagnostic logs cleared.</value></data>
+  <data name="DiagnosticClearFailed" xml:space="preserve"><value>Couldn’t clear all logs. Select Refresh to check what remains, then try again.</value></data>
   <data name="DiagnosticsActivity.Text" xml:space="preserve"><value>Recent activity</value></data>
   <data name="DiagnosticReadFailed" xml:space="preserve"><value>Couldn’t read the activity log. Check the manager’s data folder, then select Refresh.</value></data>
-  <data name="DiagnosticAccessDenied" xml:space="preserve"><value>Windows denied access to the log. Check read and write permissions for the manager’s data folder.</value></data>
-  <data name="DiagnosticBusy" xml:space="preserve"><value>The log is in use. Wait a moment, then select Refresh.</value></data>
+  <data name="DiagnosticAccessDenied" xml:space="preserve"><value>Windows denied access to the log. Check permissions for the manager’s data folder.</value></data>
+  <data name="DiagnosticBusy" xml:space="preserve"><value>A log is in use. Wait a moment, then try again.</value></data>
   <data name="DiagnosticReading" xml:space="preserve"><value>Reading activity…</value></data>
   <data name="DiagnosticUnavailable" xml:space="preserve"><value>Activity unavailable</value></data>
   <data name="DiagnosticIssuesOnly" xml:space="preserve"><value>Issues only ({0})</value></data>

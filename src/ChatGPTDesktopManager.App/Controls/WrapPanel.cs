@@ -6,49 +6,55 @@ namespace ChatGPTDesktopManager.App.Controls;
 
 public sealed class WrapPanel : Panel
 {
-    private const double Spacing = 8;
+    private readonly List<(UIElement Child, Rect Bounds)> _placements = [];
 
-    protected override Size MeasureOverride(Size availableSize) => LayoutChildren(availableSize, arrange: false);
-
-    protected override Size ArrangeOverride(Size finalSize)
+    protected override Size MeasureOverride(Size availableSize)
     {
-        LayoutChildren(finalSize, arrange: true);
-        return finalSize;
-    }
-
-    private Size LayoutChildren(Size availableSize, bool arrange)
-    {
-        double usedWidth = 0;
-        double rowWidth = 0;
-        double rowHeight = 0;
-        double top = 0;
-
+        _placements.Clear();
+        var layout = new WrapLayout(availableSize.Width);
         foreach (var child in Children)
         {
             // Measure collapsed children so they can participate when they become visible.
-            if (!arrange)
-                child.Measure(availableSize);
+            child.Measure(availableSize);
+            if (child.Visibility != Visibility.Collapsed)
+                _placements.Add((child, layout.Place(child.DesiredSize)));
+        }
+        return layout.DesiredSize;
+    }
 
-            if (child.Visibility == Visibility.Collapsed)
-                continue;
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        // Rounding an Auto column must never introduce a row that Measure did not reserve.
+        foreach (var (child, bounds) in _placements)
+            child.Arrange(bounds);
+        return finalSize;
+    }
+}
 
-            var size = child.DesiredSize;
-            var left = rowWidth > 0 ? rowWidth + Spacing : 0;
-            if (left > 0 && left + size.Width > availableSize.Width)
-            {
-                usedWidth = Math.Max(usedWidth, rowWidth);
-                top += rowHeight + Spacing;
-                rowHeight = 0;
-                left = 0;
-            }
+internal struct WrapLayout(double availableWidth)
+{
+    private const double Spacing = 8;
+    private double _usedWidth;
+    private double _rowWidth;
+    private double _rowHeight;
+    private double _top;
 
-            if (arrange)
-                child.Arrange(new Rect(left, top, size.Width, size.Height));
+    public readonly Size DesiredSize => new(Math.Max(_usedWidth, _rowWidth), _top + _rowHeight);
 
-            rowWidth = left + size.Width;
-            rowHeight = Math.Max(rowHeight, size.Height);
+    public Rect Place(Size size)
+    {
+        var left = _rowWidth > 0 ? _rowWidth + Spacing : 0;
+        // Compare at the same precision as Windows.Foundation.Size.
+        if (left > 0 && (float)(left + size.Width) > availableWidth)
+        {
+            _usedWidth = Math.Max(_usedWidth, _rowWidth);
+            _top += _rowHeight + Spacing;
+            _rowHeight = 0;
+            left = 0;
         }
 
-        return new Size(Math.Max(usedWidth, rowWidth), top + rowHeight);
+        _rowWidth = left + size.Width;
+        _rowHeight = Math.Max(_rowHeight, size.Height);
+        return new Rect(left, _top, size.Width, size.Height);
     }
 }

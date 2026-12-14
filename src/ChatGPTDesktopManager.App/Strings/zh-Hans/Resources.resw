@@ -18,10 +18,17 @@
   <data name="DiagnosticFailed" xml:space="preserve"><value>无法复制报告。请关闭正在使用剪贴板的应用后重试。</value></data>
   <data name="DiagnosticsReport.Text" xml:space="preserve"><value>诊断报告</value></data>
   <data name="DiagnosticsRefresh.Content" xml:space="preserve"><value>刷新</value></data>
+  <data name="DiagnosticsClear.Content" xml:space="preserve"><value>清空日志…</value></data>
+  <data name="DiagnosticClearTitle" xml:space="preserve"><value>清空所有诊断日志？</value></data>
+  <data name="DiagnosticClearMessage" xml:space="preserve"><value>这会永久删除管理器的全部本地日志，包括筛选后隐藏的记录。ChatGPT 数据和已复制的报告不受影响。</value></data>
+  <data name="DiagnosticClearConfirm" xml:space="preserve"><value>清空日志</value></data>
+  <data name="DiagnosticClearing" xml:space="preserve"><value>正在清空日志…</value></data>
+  <data name="DiagnosticCleared" xml:space="preserve"><value>已清空诊断日志。</value></data>
+  <data name="DiagnosticClearFailed" xml:space="preserve"><value>未能清空所有日志。请选择“刷新”查看剩余记录，然后重试。</value></data>
   <data name="DiagnosticsActivity.Text" xml:space="preserve"><value>近期活动</value></data>
   <data name="DiagnosticReadFailed" xml:space="preserve"><value>无法读取活动日志。请检查管理器的数据目录，然后选择“刷新”。</value></data>
-  <data name="DiagnosticAccessDenied" xml:space="preserve"><value>Windows 拒绝访问日志。请检查管理器数据目录的读写权限。</value></data>
-  <data name="DiagnosticBusy" xml:space="preserve"><value>日志正被占用。请稍后选择“刷新”。</value></data>
+  <data name="DiagnosticAccessDenied" xml:space="preserve"><value>Windows 拒绝访问日志。请检查管理器数据目录的访问权限。</value></data>
+  <data name="DiagnosticBusy" xml:space="preserve"><value>日志正被占用。请稍后重试。</value></data>
   <data name="DiagnosticReading" xml:space="preserve"><value>正在读取活动记录…</value></data>
   <data name="DiagnosticUnavailable" xml:space="preserve"><value>无法显示活动记录</value></data>
   <data name="DiagnosticIssuesOnly" xml:space="preserve"><value>仅显示问题 ({0})</value></data>

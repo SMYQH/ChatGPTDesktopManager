@@ -5,6 +5,93 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 
 public sealed class LocalDiagnosticLogTests
 {
+    [Fact]
+    public async Task Clear_removes_only_both_log_generations_and_allows_new_activity()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            var current = Path.Combine(directory.FullName, "activity.log");
+            var previous = Path.Combine(directory.FullName, "activity.previous.log");
+            var unrelated = Path.Combine(directory.FullName, "other.log");
+            await File.WriteAllTextAsync(unrelated, "keep", token);
+            await File.WriteAllTextAsync(previous, "unexportable data", token);
+            await log.RecordAsync("install", "check-failed");
+            Assert.Contains("check-failed", await log.ExportSanitizedAsync(token));
+
+            await log.ClearAsync(token);
+
+            Assert.False(File.Exists(previous));
+            Assert.False(File.Exists(current));
+            Assert.Equal("keep", await File.ReadAllTextAsync(unrelated, token));
+            Assert.True(File.Exists(Path.Combine(directory.FullName, "activity.lock")));
+            await log.ClearAsync(token);
+            Assert.Empty(await log.ExportSanitizedAsync(token));
+            var scheduled = new LocalDiagnosticLog(directory.FullName);
+            await scheduled.RecordAsync("updates", "scheduled-no-update");
+            var line = Assert.Single((await log.ExportSanitizedAsync(token)).Split('\n', StringSplitOptions.RemoveEmptyEntries));
+            Assert.Contains("scheduled-no-update", line);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Clear_does_not_create_a_missing_directory_or_delete_a_directory_named_like_a_log()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(directory.FullName, "Diagnostics");
+            var log = new LocalDiagnosticLog(path);
+            await log.ClearAsync(token);
+            Assert.False(Directory.Exists(path));
+
+            var folder = Directory.CreateDirectory(Path.Combine(path, "activity.log"));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => log.ClearAsync(token));
+            Assert.True(Directory.Exists(folder.FullName));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Clear_waits_for_the_shared_lock_and_cancellation_keeps_both_files()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var log = new LocalDiagnosticLog(directory.FullName);
+            await log.RecordAsync("app", "started");
+            var previous = Path.Combine(directory.FullName, "activity.previous.log");
+            await File.WriteAllTextAsync(previous, "previous", token);
+            using (var busy = File.Open(Path.Combine(directory.FullName, "activity.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                await Assert.ThrowsAsync<IOException>(() => log.ClearAsync(token));
+                using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var clearing = log.ClearAsync(cancellation.Token);
+                cancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => clearing);
+            }
+            Assert.Equal("previous", await File.ReadAllTextAsync(previous, token));
+            Assert.Contains("started", await log.ExportSanitizedAsync(token));
+            await log.ClearAsync(token);
+            Assert.Empty(await log.ExportSanitizedAsync(token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(HttpRequestError.NameResolutionError, "network=dns")]
     [InlineData(HttpRequestError.SecureConnectionError, "network=tls")]
