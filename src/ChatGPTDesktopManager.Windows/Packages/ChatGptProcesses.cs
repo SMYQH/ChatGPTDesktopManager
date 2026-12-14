@@ -15,6 +15,7 @@ public sealed record ChatGptProcessState(IReadOnlyList<DateTimeOffset> StartTime
 public static class ChatGptProcesses
 {
     private const uint QueryLimitedInformation = 0x1000;
+    private const uint Terminate = 0x0001;
     private const uint Synchronize = 0x00100000;
     private const uint WaitTimeout = 0x00000102;
 
@@ -71,12 +72,50 @@ public static class ChatGptProcesses
         return new ChatGptProcessState(times, unknown);
     }
 
+    internal static void ForceCloseOfficial(string expectedPath)
+    {
+        using var current = Process.GetCurrentProcess();
+        var session = current.SessionId;
+        var processes = Process.GetProcessesByName("ChatGPT");
+        try
+        {
+            foreach (var process in processes)
+            {
+                try
+                {
+                    if (process.SessionId != session)
+                        continue;
+
+                    var started = process.StartTime.ToUniversalTime();
+                    using var handle = OpenProcess(QueryLimitedInformation | Synchronize | Terminate, false, process.Id);
+                    // Never reopen by PID between verifying identity and terminating the process.
+                    if (IsSameOfficialProcess(handle, started, expectedPath))
+                        TerminateProcess(handle, 1);
+                }
+                catch (Exception error) when (error is Win32Exception or InvalidOperationException or ArgumentException)
+                {
+                    // A process may have exited. A fresh process inventory decides whether exit is safe.
+                }
+            }
+        }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
+    }
+
     internal static bool IsSameOfficialProcess(int processId, DateTime started, string expectedPath)
+    {
+        using var handle = OpenProcess(QueryLimitedInformation | Synchronize, false, processId);
+        return IsSameOfficialProcess(handle, started, expectedPath);
+    }
+
+    private static bool IsSameOfficialProcess(SafeProcessHandle handle, DateTime started, string expectedPath)
     {
         try
         {
             // Keep the creation time, package, image path, and liveness checks on the same process handle.
-            using var handle = OpenProcess(QueryLimitedInformation | Synchronize, false, processId);
             if (handle.IsInvalid || !GetProcessTimes(handle, out var creationTime, out _, out _, out _)
                 || DateTime.FromFileTimeUtc(creationTime) != started)
                 return false;
@@ -97,6 +136,10 @@ public static class ChatGptProcesses
             return false;
         }
     }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool TerminateProcess(SafeProcessHandle process, uint exitCode);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

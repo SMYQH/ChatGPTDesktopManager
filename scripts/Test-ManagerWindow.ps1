@@ -622,11 +622,10 @@ function Save-ChatGptScreenshot([string] $Step, [switch] $WaitForStableFrame) {
     throw "The ChatGPT window did not appear for $Step."
 }
 
-function Confirm-WallpaperDebuggerConsent([string] $Step) {
-    Invoke-LocalizedButton 'ThemeStart.Content'
-    $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeConsentTitle) 'the debugger consent dialog'
+function Start-WallpaperSession([string] $Step) {
+    $null = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeSessionHint.Text') 'the local debugger warning'
     Save-WindowScreenshot $Step
-    (Find-WindowControl 'PrimaryButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-LocalizedButton 'ThemeStart.Content'
 }
 
 function Confirm-WallpaperRestore([string] $Step) {
@@ -644,7 +643,7 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     if ($VerifyMissingChatGpt) {
         Select-ManagerSection 'Appearance'
         Save-WindowScreenshot '11a-appearance-before-install'
-        Confirm-WallpaperDebuggerConsent '11b-debugger-consent-before-install'
+        Start-WallpaperSession '11b-debugger-warning-before-install'
         try {
             $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeOfficialAppUnavailable) 'the install ChatGPT guidance'
         }
@@ -696,7 +695,7 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     foreach ($hint in $window.FindAll($scope, (New-LocalizedNameCondition ThemeOfficialAppUnavailable))) {
         if (!$hint.Current.IsOffscreen) { throw 'The install hint remained visible after ChatGPT was installed.' }
     }
-    Confirm-WallpaperDebuggerConsent '15-debugger-consent'
+    Start-WallpaperSession '15-debugger-warning'
     $null = Wait-WindowElement $window (New-LocalizedNameCondition ThemeWallpaperSurfaceUnavailable) 'the initial wallpaper result on the sign-in screen' 40
     Save-WindowScreenshot '16-debugger-ready'
     $null = Wait-WindowElement $window $warning 'the debugger warning'
@@ -735,6 +734,7 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
         $scroll.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 100)
         $null = Wait-WindowElement $window $warning 'the debugger warning while the Appearance page is scrolled'
         $null = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeRestore.Content') 'the restore action while scrolled'
+        $null = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeForceExit.Content') 'the force-close action while scrolled'
         Save-WindowScreenshot '18c-debugger-warning-while-scrolled'
         $scroll.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0)
     }

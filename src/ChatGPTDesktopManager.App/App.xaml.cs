@@ -70,7 +70,7 @@ public partial class App : Microsoft.UI.Xaml.Application
             return;
         }
 
-        _window?.Activate();
+        _window?.ShowWindow();
         if (_window is { } window && activation?.Kind == ExtendedActivationKind.Protocol)
         {
             var versionId = activation.Data is IProtocolActivatedEventArgs protocol

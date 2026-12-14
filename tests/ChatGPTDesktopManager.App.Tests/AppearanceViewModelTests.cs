@@ -150,8 +150,9 @@ public sealed class AppearanceViewModelTests
 
         await viewModel.ImportAsync(image, "Wallpaper", wallpaper: true, token);
         Assert.Null(renderer.Theme);
-        await viewModel.StartSessionAsync(consent: true, useWallpaperProfile: true);
+        await viewModel.StartSessionAsync(consent: true);
 
+        Assert.False(renderer.UsesWallpaperProfile);
         Assert.Equal(viewModel.Selected?.Id, renderer.Theme?.Manifest.Id);
         Assert.Equal(WallpaperTransparency.Default, renderer.Transparency);
         Assert.Equal("ThemeApplied", viewModel.SessionStatusKey);
@@ -880,6 +881,7 @@ public sealed class AppearanceViewModelTests
         public int TintWrites { get; private set; }
         public bool RejectNextTint { get; set; }
         public int StartCalls { get; private set; }
+        public bool UsesWallpaperProfile { get; private set; }
         public int RestoreCalls { get; private set; }
         public Func<CancellationToken, Task>? BeforeCompletingTint { get; init; }
         public Queue<RendererRestoreResult>? RestoreResults { get; init; }
@@ -888,6 +890,7 @@ public sealed class AppearanceViewModelTests
         public Task<RendererConnectionResult> StartAsync(CancellationToken token, bool useWallpaperProfile = false)
         {
             StartCalls++;
+            UsesWallpaperProfile = useWallpaperProfile;
             PortStatus = CdpPortStatus.Open;
             return Task.FromResult(new RendererConnectionResult(CdpCapability.Started, PortStatus));
         }

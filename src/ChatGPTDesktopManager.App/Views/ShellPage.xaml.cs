@@ -23,12 +23,13 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     public event Action<bool>? ThemeRiskChanged;
     public bool ThemeRisk => _renderer.PortStatus != CdpPortStatus.Closed;
 
-    private readonly Action _closeAfterUpdate;
+    private readonly Action _closeWindow;
     private bool _startingUpdate;
+    public bool ExitingThemeSession { get; private set; }
 
-    public ShellPage(Microsoft.UI.WindowId windowId, Action closeAfterUpdate)
+    public ShellPage(Microsoft.UI.WindowId windowId, Action closeWindow)
     {
-        _closeAfterUpdate = closeAfterUpdate;
+        _closeWindow = closeWindow;
         _viewModel = new ShellViewModel(this);
         _windowId = windowId;
         InitializeComponent();
@@ -59,7 +60,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
 
     public bool CanClose()
     {
-        if (_startingUpdate)
+        if (_startingUpdate || ExitingThemeSession)
             return false;
         if (_pages.GetValueOrDefault(ShellSection.Appearance) is AppearancePage current && current.ViewModel.IsBusy)
             return false;
@@ -69,6 +70,63 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         ThemeNotice.Title = Strings.Get("ThemeMustRestoreBeforeExit");
         Select(ShellSection.Appearance);
         return false;
+    }
+
+    private async void OnForceExit(object sender, RoutedEventArgs args)
+    {
+        if (!ThemeRisk || ExitingThemeSession || AppearanceModel?.IsBusy == true)
+            return;
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Strings.Get("ThemeForceExitTitle"),
+            Content = new TextBlock { Text = Strings.Get("ThemeForceExitMessage"), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = Strings.Get("ThemeForceExit.Content"),
+            CloseButtonText = Strings.Get("ThemeCancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        ContentDialogResult choice;
+        ExitingThemeSession = true;
+        try
+        {
+            choice = await dialog.ShowAsync();
+        }
+        finally
+        {
+            ExitingThemeSession = false;
+        }
+        if (choice == ContentDialogResult.Primary)
+            await ExitThemeSessionAsync(forceClose: true);
+    }
+
+    public async Task ExitThemeSessionAsync(bool forceClose, Func<bool>? hideToTray = null)
+    {
+        if (!ThemeRisk || ExitingThemeSession || _startingUpdate || AppearanceModel?.IsBusy == true)
+            return;
+
+        ExitingThemeSession = true;
+        Navigation.IsEnabled = false;
+        try
+        {
+            await FlushWallpaperTransparencyAsync();
+            var result = await _renderer.PrepareForExitAsync(forceClose);
+            if (result.PortStatus != CdpPortStatus.Closed || ThemeRisk)
+            {
+                if (!result.RecordCleanupFailed && hideToTray?.Invoke() == true)
+                    return;
+
+                ThemeNotice.Title = Strings.Get(result.RecordCleanupFailed ? "ThemeRestoreRecordBlocked" :
+                    forceClose ? "ThemeForceExitFailed" : "ThemeMustRestoreBeforeExit");
+                return;
+            }
+        }
+        finally
+        {
+            Navigation.IsEnabled = true;
+            ExitingThemeSession = false;
+        }
+        _closeWindow();
     }
 
     internal void DiscardManagerDownload()
@@ -248,7 +306,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             {
                 if (args.PropertyName == nameof(AppearanceViewModel.IsBusy))
                 {
-                    DispatcherQueue.TryEnqueue(() => RestoreThemeButton.IsEnabled = !model.IsBusy);
+                    DispatcherQueue.TryEnqueue(() => RestoreThemeButton.IsEnabled = ForceExitButton.IsEnabled = !model.IsBusy);
                     return;
                 }
                 if (args.PropertyName != nameof(AppearanceViewModel.PortStatus))
@@ -266,7 +324,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         {
             var manager = new ManagerUpdateCoordinator(new GitHubManagerReleaseCatalog(), ManagerDeployment.Version);
             return new SettingsPage(new SettingsViewModel(manager, new ManagerInstaller(AppDataDirectory), AppActivityLog.Log),
-                _windowId, StartManagerUpdateAsync, _closeAfterUpdate);
+                _windowId, StartManagerUpdateAsync, _closeWindow);
         }
 
         if (section == ShellSection.Diagnostics)

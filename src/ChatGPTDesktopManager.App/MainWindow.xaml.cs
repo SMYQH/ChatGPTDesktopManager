@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
     private static readonly string IconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
     private readonly ShellPage _shell;
     private SystemTrayIconService? _tray;
+    private bool _hiddenInTray;
     private bool _waitingForTransparencySave;
 
     public MainWindow()
@@ -39,7 +40,18 @@ public sealed partial class MainWindow : Window
 
         _shell = new ShellPage(AppWindow.Id, Close);
         RootFrame.Content = _shell;
-        AppWindow.Closing += (_, args) => args.Cancel = !CanCloseAfterSaving();
+        AppWindow.Closing += (_, args) =>
+        {
+            if (!_shell.ThemeRisk)
+            {
+                args.Cancel = !CanCloseAfterSaving();
+                return;
+            }
+
+            args.Cancel = true;
+            DispatcherQueue.TryEnqueue(async () =>
+                await _shell.ExitThemeSessionAsync(forceClose: false, hideToTray: HideToTray));
+        };
         _shell.ThemeRiskChanged += ToggleTray;
         Closed += (_, _) =>
         {
@@ -88,8 +100,24 @@ public sealed partial class MainWindow : Window
         _tray.Show();
     }
 
-    private void ShowWindow()
+    private bool HideToTray()
     {
+        ToggleTray(true);
+        if (_tray?.IsVisible != true)
+            return false;
+
+        AppWindow.Hide();
+        _hiddenInTray = true;
+        return true;
+    }
+
+    internal void ShowWindow()
+    {
+        if (_hiddenInTray)
+        {
+            AppWindow.Show();
+            _hiddenInTray = false;
+        }
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
             presenter.Restore();
         Activate();
@@ -98,7 +126,8 @@ public sealed partial class MainWindow : Window
     private IReadOnlyList<TrayCommand> TrayCommands()
     {
         var model = _shell.AppearanceModel;
-        var available = model is { IsBusy: false, PortStatus: CdpPortStatus.Open };
+        var idle = !_shell.ExitingThemeSession && model?.IsBusy != true;
+        var available = idle && model?.PortStatus == CdpPortStatus.Open;
         return
         [
             new(Strings.Get("TrayOpen"), true, () => DispatcherQueue.TryEnqueue(ShowWindow)),
@@ -106,16 +135,16 @@ public sealed partial class MainWindow : Window
                 () => DispatcherQueue.TryEnqueue(async () => await model!.PauseAsync())),
             new(Strings.Get("ThemeResume.Content"), available && model?.SessionState == ThemeApplicationState.Paused,
                 () => DispatcherQueue.TryEnqueue(async () => await model!.ResumeAsync())),
-            new(Strings.Get("ThemeRestore.Content"), model?.IsBusy != true, () => DispatcherQueue.TryEnqueue(async () =>
+            new(Strings.Get("ThemeRestore.Content"), idle, () => DispatcherQueue.TryEnqueue(async () =>
             {
                 ShowWindow();
                 await _shell.RestoreAppearanceAsync();
             })),
-            new(Strings.Get("TrayExit"), true, () => DispatcherQueue.TryEnqueue(() =>
+            new(Strings.Get("TrayExit"), idle, () => DispatcherQueue.TryEnqueue(async () =>
             {
-                ShowWindow();
-                if (CanCloseAfterSaving())
-                    Close();
+                await _shell.ExitThemeSessionAsync(forceClose: false);
+                if (_shell.ThemeRisk)
+                    ShowWindow();
             }))
         ];
     }

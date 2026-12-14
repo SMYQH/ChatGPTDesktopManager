@@ -26,6 +26,8 @@ public sealed class SystemTrayIconService : IDisposable
     private bool _attached;
     private bool _visible;
 
+    public bool IsVisible => _visible;
+
     public SystemTrayIconService(nint window, string iconPath, string title, Action open,
         Func<IReadOnlyList<TrayCommand>> getCommands)
     {
@@ -81,6 +83,8 @@ public sealed class SystemTrayIconService : IDisposable
         {
             _visible = false;
             Show();
+            if (!_visible)
+                _open();
         }
         if (message == CallbackMessage && _visible && ((long)lParam >> 16) == NotificationId)
         {

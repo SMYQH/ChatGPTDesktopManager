@@ -218,13 +218,8 @@ public sealed partial class AppearancePage : Page
         }
     }
 
-    private async void OnStartSession(object sender, RoutedEventArgs e)
-    {
-        var choice = await ShowConfirmationAsync("ThemeConsentTitle", Strings.Get("ThemeConsentMessage"),
-            "ThemeUseCurrentProfile", secondary: "ThemeUseWallpaperProfile");
-        if (choice != ContentDialogResult.None)
-            await ViewModel.StartSessionAsync(consent: true, useWallpaperProfile: choice == ContentDialogResult.Secondary);
-    }
+    private async void OnStartSession(object sender, RoutedEventArgs e) =>
+        await ViewModel.StartSessionAsync(consent: true);
 
     private async void OnApply(object sender, RoutedEventArgs e) => await ViewModel.ApplyAsync();
     private async void OnPause(object sender, RoutedEventArgs e) => await ViewModel.PauseAsync();
@@ -288,15 +283,11 @@ public sealed partial class AppearancePage : Page
         "CommunityConfirmTitle", string.Format(System.Globalization.CultureInfo.CurrentCulture,
             Strings.Get("CommunityConfirmMessage"), entry.Name, entry.VersionId), "CommunityImport.Content");
 
-    private async Task<bool> ConfirmAsync(string title, string content, string primary, XamlRoot? owner = null) =>
-        await ShowConfirmationAsync(title, content, primary, owner) == ContentDialogResult.Primary;
-
-    private async Task<ContentDialogResult> ShowConfirmationAsync(string title, string content, string primary,
-        XamlRoot? owner = null, string? secondary = null)
+    private async Task<bool> ConfirmAsync(string title, string content, string primary, XamlRoot? owner = null)
     {
         var root = owner ?? XamlRoot;
         if (root is null || _dialogOpen || _pickerOpen || ViewModel.IsBusy)
-            return ContentDialogResult.None;
+            return false;
 
         var dialog = new ContentDialog
         {
@@ -304,14 +295,13 @@ public sealed partial class AppearancePage : Page
             Title = Strings.Get(title),
             Content = new TextBlock { Text = content, TextWrapping = TextWrapping.Wrap },
             PrimaryButtonText = Strings.Get(primary),
-            SecondaryButtonText = secondary is null ? "" : Strings.Get(secondary),
             CloseButtonText = Strings.Get("ThemeCancel"),
             DefaultButton = ContentDialogButton.Close
         };
         _dialogOpen = true;
         try
         {
-            return await dialog.ShowAsync();
+            return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
         finally
         {
@@ -336,7 +326,7 @@ public sealed partial class AppearancePage : Page
         var available = !ViewModel.IsBusy;
         var canPause = open && ViewModel.SessionState == ThemeApplicationState.Applied;
         var canResume = open && ViewModel.SessionState == ThemeApplicationState.Paused;
-        SessionHint.Visibility = !risk && ViewModel.SessionStatusKey is null ? Visibility.Visible : Visibility.Collapsed;
+        SessionHint.Visibility = risk ? Visibility.Collapsed : Visibility.Visible;
         ThemeList.Visibility = ViewModel.Themes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         StartButton.Visibility = risk ? Visibility.Collapsed : Visibility.Visible;
         ApplyButton.Visibility = open ? Visibility.Visible : Visibility.Collapsed;

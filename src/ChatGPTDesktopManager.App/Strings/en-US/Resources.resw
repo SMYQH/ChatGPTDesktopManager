@@ -173,21 +173,21 @@
   <data name="ThemePause.Content" xml:space="preserve"><value>Pause theme</value></data>
   <data name="ThemeResume.Content" xml:space="preserve"><value>Resume theme</value></data>
   <data name="ThemeRestore.Content" xml:space="preserve"><value>Restore official appearance</value></data>
-  <data name="ThemeConsentTitle" xml:space="preserve"><value>Enable the local debugger?</value></data>
-  <data name="ThemeConsentMessage" xml:space="preserve"><value>Save your work and fully quit ChatGPT. The manager applies the selected theme after connecting.&#10;&#10;Use your current profile to keep your sign-in. The fallback wallpaper profile uses separate data and may require another sign-in.&#10;&#10;Other processes on this computer can access the debugger without authentication. Restoring the official appearance removes the theme without restarting ChatGPT. To close the debugger, fully quit ChatGPT and then select Restore official appearance.</value></data>
-  <data name="ThemeUseCurrentProfile" xml:space="preserve"><value>Use current profile</value></data>
-  <data name="ThemeUseWallpaperProfile" xml:space="preserve"><value>Use wallpaper profile</value></data>
-  <data name="ThemePortWarning.Text" xml:space="preserve"><value>The debugger may be open. Other processes on this computer can connect without authentication.</value></data>
+  <data name="ThemeForceExit.Content" xml:space="preserve"><value>Force close ChatGPT and exit</value></data>
+  <data name="ThemeForceExitTitle" xml:space="preserve"><value>Force close ChatGPT and exit the manager?</value></data>
+  <data name="ThemeForceExitMessage" xml:space="preserve"><value>Save your work first. All ChatGPT windows in this Windows session will close immediately. Unsaved work may be lost.</value></data>
+  <data name="ThemeForceExitFailed" xml:space="preserve"><value>Couldn’t confirm that ChatGPT has closed. Quit ChatGPT manually, then try again.</value></data>
+  <data name="ThemePortWarning.Text" xml:space="preserve"><value>Other processes on this computer can connect without authentication while the debugger is open. Close this window to keep themes running in the system tray.</value></data>
   <data name="ThemeRestoreTitle" xml:space="preserve"><value>Restore the official appearance?</value></data>
   <data name="ThemeRestoreMessage" xml:space="preserve"><value>Restore removes the theme and never restarts ChatGPT. The debugger remains open while ChatGPT runs; to close it, save your work, fully quit ChatGPT, then select Restore.</value></data>
-  <data name="ThemeMustRestoreBeforeExit" xml:space="preserve"><value>Restore the official appearance and confirm the debugger is closed before exiting.</value></data>
+  <data name="ThemeMustRestoreBeforeExit" xml:space="preserve"><value>Quit ChatGPT completely before exiting the manager.</value></data>
   <data name="ThemeStarted" xml:space="preserve"><value>In-app themes are ready. Select a local theme and apply it.</value></data>
   <data name="ThemeAppMustExit" xml:space="preserve"><value>Save your work and fully quit ChatGPT, including its tray icon. Then retry or restore the official appearance.</value></data>
   <data name="ThemeOfficialAppUnavailable" xml:space="preserve"><value>Install the official ChatGPT desktop app to enable in-app themes.</value></data>
   <data name="ThemeActivationFailed" xml:space="preserve"><value>The manager could not start ChatGPT for in-app themes.</value></data>
   <data name="ThemeDebugLaunchDenied" xml:space="preserve"><value>Windows rejected the debug launch for this registered ChatGPT package.</value></data>
   <data name="ThemeProcessUnverified" xml:space="preserve"><value>The manager could not verify the ChatGPT process started for this session.</value></data>
-  <data name="ThemeListenerUnverified" xml:space="preserve"><value>ChatGPT did not open a verified debugger with the current profile. Restore the official appearance, then try the wallpaper profile.</value></data>
+  <data name="ThemeListenerUnverified" xml:space="preserve"><value>ChatGPT did not open a verified debugger. Fully quit ChatGPT before trying again.</value></data>
   <data name="ThemeWallpaperProfileStarted" xml:space="preserve"><value>Wallpaper profile started. Sign in if prompted, then apply a theme.</value></data>
   <data name="ThemeWallpaperProfileUnavailable" xml:space="preserve"><value>This ChatGPT build did not expose a verified debugger in the wallpaper profile. Restore the official appearance to return to your usual profile.</value></data>
   <data name="ThemeUnavailable" xml:space="preserve"><value>A compatible ChatGPT renderer could not be verified with the current profile.</value></data>
@@ -336,7 +336,7 @@
   <data name="SettingsManagerAccessDenied" xml:space="preserve"><value>Windows blocked access to the installer. Check permissions for the manager’s data folder.</value></data>
   <data name="SettingsManagerProgress" xml:space="preserve"><value>{0}% of {1:N1} MiB downloaded</value></data>
   <data name="SettingsManagerVerifying" xml:space="preserve"><value>Download complete. Verifying Setup.exe…</value></data>
-  <data name="ThemeSessionHint.Text" xml:space="preserve"><value>Save your work and fully quit ChatGPT first. Enabling themes opens a local debugger without authentication.</value></data>
+  <data name="ThemeSessionHint.Text" xml:space="preserve"><value>Save your work and quit ChatGPT first. Enabling themes starts ChatGPT with your current profile and opens a local debugger. Other processes on this computer can connect without authentication.</value></data>
   <data name="ThemeOpenFailed" xml:space="preserve"><value>Couldn’t open the selected file. Check read permissions and close any app using it.</value></data>
   <data name="ThemeWallpaperInvalid" xml:space="preserve"><value>Choose a single-frame PNG or JPEG up to 10 MiB, 16,384 pixels per side, and 50 megapixels total.</value></data>
   <data name="ThemeArchiveInvalid" xml:space="preserve"><value>Check the theme ZIP. Use a file up to 32 MiB with manifest.json at the root, supported CSS, and only the declared wallpaper.</value></data>

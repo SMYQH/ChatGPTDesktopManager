@@ -173,20 +173,20 @@
   <data name="ThemePause.Content" xml:space="preserve"><value>暂停主题</value></data>
   <data name="ThemeResume.Content" xml:space="preserve"><value>继续显示主题</value></data>
   <data name="ThemeRestore.Content" xml:space="preserve"><value>恢复官方外观</value></data>
-  <data name="ThemeConsentTitle" xml:space="preserve"><value>启用本机调试端口？</value></data>
-  <data name="ThemeConsentMessage" xml:space="preserve"><value>请保存工作并完全退出 ChatGPT。管理器会在连接后应用所选主题。&#10;&#10;建议使用当前配置以保留登录状态。备用的壁纸配置使用独立数据，可能需要重新登录。&#10;&#10;此电脑上的其他进程无需身份验证即可连接调试端口。恢复官方外观会移除主题，且不会重启 ChatGPT。如需关闭调试端口，请完全退出 ChatGPT，再选择“恢复官方外观”。</value></data>
-  <data name="ThemeUseCurrentProfile" xml:space="preserve"><value>使用当前配置</value></data>
-  <data name="ThemeUseWallpaperProfile" xml:space="preserve"><value>使用壁纸配置</value></data>
-  <data name="ThemePortWarning.Text" xml:space="preserve"><value>调试端口可能处于开放状态。端口开放时，其他本机进程无需身份验证即可连接。</value></data>
+  <data name="ThemeForceExit.Content" xml:space="preserve"><value>强制关闭 ChatGPT 并退出</value></data>
+  <data name="ThemeForceExitTitle" xml:space="preserve"><value>强制关闭 ChatGPT 并退出管理器？</value></data>
+  <data name="ThemeForceExitMessage" xml:space="preserve"><value>请先保存工作。当前 Windows 会话中的所有 ChatGPT 窗口将立即关闭，未保存的内容可能丢失。</value></data>
+  <data name="ThemeForceExitFailed" xml:space="preserve"><value>无法确认 ChatGPT 已完全退出。请手动退出 ChatGPT 后重试。</value></data>
+  <data name="ThemePortWarning.Text" xml:space="preserve"><value>调试端口开放时，其他本机进程无需身份验证即可连接。关闭窗口后，管理器将在系统托盘中继续运行，保留壁纸。</value></data>
   <data name="ThemeRestoreTitle" xml:space="preserve"><value>恢复官方外观？</value></data>
   <data name="ThemeRestoreMessage" xml:space="preserve"><value>恢复会移除主题且不会重启 ChatGPT。ChatGPT 运行时调试端口仍开放；要关闭端口，请保存工作并完全退出 ChatGPT 后再选择恢复。</value></data>
-  <data name="ThemeMustRestoreBeforeExit" xml:space="preserve"><value>请先恢复官方外观并确认调试端口已关闭，再退出管理器。</value></data>
+  <data name="ThemeMustRestoreBeforeExit" xml:space="preserve"><value>请先完全退出 ChatGPT，再退出管理器。</value></data>
   <data name="ThemeStarted" xml:space="preserve"><value>已启用应用内主题。请选择本地主题并应用。</value></data>
   <data name="ThemeAppMustExit" xml:space="preserve"><value>请保存工作并完全退出 ChatGPT，包括托盘图标。然后重试或恢复官方外观。</value></data>
   <data name="ThemeOfficialAppUnavailable" xml:space="preserve"><value>请安装官方 ChatGPT 桌面应用，再启用应用内主题。</value></data>
   <data name="ThemeActivationFailed" xml:space="preserve"><value>管理器无法启动 ChatGPT 以启用应用内主题。</value></data>
   <data name="ThemeProcessUnverified" xml:space="preserve"><value>管理器无法验证本次会话启动的 ChatGPT 进程。</value></data>
-  <data name="ThemeListenerUnverified" xml:space="preserve"><value>ChatGPT 未在当前配置下打开可验证的调试端口。请恢复官方外观，再尝试使用壁纸配置。</value></data>
+  <data name="ThemeListenerUnverified" xml:space="preserve"><value>ChatGPT 未打开可验证的调试端口。请完全退出 ChatGPT 后重试。</value></data>
   <data name="ThemeWallpaperProfileStarted" xml:space="preserve"><value>壁纸配置已启动。若有提示，请先登录，然后应用主题。</value></data>
   <data name="ThemeWallpaperProfileUnavailable" xml:space="preserve"><value>ChatGPT 未在壁纸配置下打开可验证的调试端口。请恢复官方外观以返回平常使用的配置。</value></data>
   <data name="ThemeUnavailable" xml:space="preserve"><value>无法在当前用户配置下验证兼容的 ChatGPT 渲染器。</value></data>
@@ -336,7 +336,7 @@
   <data name="SettingsManagerAccessDenied" xml:space="preserve"><value>Windows 拒绝访问安装程序。请检查管理器数据目录的访问权限。</value></data>
   <data name="SettingsManagerProgress" xml:space="preserve"><value>已下载 {0}% · 共 {1:N1} MiB</value></data>
   <data name="SettingsManagerVerifying" xml:space="preserve"><value>下载完成。正在验证 Setup.exe…</value></data>
-  <data name="ThemeSessionHint.Text" xml:space="preserve"><value>请先保存工作并完全退出 ChatGPT。启用主题会打开无需身份验证的本机调试端口。</value></data>
+  <data name="ThemeSessionHint.Text" xml:space="preserve"><value>请先保存工作并完全退出 ChatGPT。启用主题将使用当前配置启动 ChatGPT 并打开本机调试端口。其他本机进程无需身份验证即可连接。</value></data>
   <data name="ThemeOpenFailed" xml:space="preserve"><value>无法打开所选文件。请检查读取权限，并关闭正在使用该文件的应用。</value></data>
   <data name="ThemeWallpaperInvalid" xml:space="preserve"><value>请选择单帧 PNG 或 JPEG 图片。文件不能超过 10 MiB，每边最多 16,384 像素，总像素不超过 5,000 万。</value></data>
   <data name="ThemeArchiveInvalid" xml:space="preserve"><value>请检查主题 ZIP 文件。大小不能超过 32 MiB，根目录须包含 manifest.json。请使用支持的 CSS，且只附带已声明的壁纸。</value></data>

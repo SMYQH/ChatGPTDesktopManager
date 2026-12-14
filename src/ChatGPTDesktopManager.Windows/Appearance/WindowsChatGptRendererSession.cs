@@ -21,6 +21,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
     private readonly Func<CancellationToken, Task<ChatGptProcessState>> _readProcesses;
     private readonly Func<bool, string?> _findOfficialExecutable;
     private readonly Func<string, bool, int?, int> _launch;
+    private readonly Action<string> _forceClose;
 
     private readonly IDiagnosticLog? _diagnostics;
     private volatile bool _restartRequired;
@@ -35,7 +36,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
     internal WindowsChatGptRendererSession(string stateDirectory, string dreamSkinState,
         Func<CancellationToken, Task<ChatGptProcessState>>? readProcesses = null, IDiagnosticLog? diagnostics = null,
         Func<bool, string?>? findOfficialExecutable = null,
-        Func<string, bool, int?, int>? launch = null)
+        Func<string, bool, int?, int>? launch = null, Action<string>? forceClose = null)
     {
         _pending = Path.Combine(Path.GetFullPath(stateDirectory), "renderer-restart.pending");
         _wallpaperProfile = Path.Combine(Path.GetFullPath(stateDirectory), "WallpaperProfile");
@@ -43,6 +44,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         _readProcesses = readProcesses ?? ChatGptProcesses.ReadAsync;
         _findOfficialExecutable = findOfficialExecutable ?? FindOfficialExecutable;
         _launch = launch ?? LaunchOfficial;
+        _forceClose = forceClose ?? ChatGptProcesses.ForceCloseOfficial;
 
         _diagnostics = diagnostics;
         _restartRequired = File.Exists(_pending);
@@ -384,7 +386,15 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         }
     }
 
-    public async Task<RendererRestoreResult> RestoreAsync(CancellationToken cancellationToken)
+    private enum SessionAction { Restore, Exit, ForceExit }
+
+    public Task<RendererRestoreResult> RestoreAsync(CancellationToken cancellationToken) =>
+        RestoreCoreAsync(SessionAction.Restore, cancellationToken);
+
+    public Task<RendererRestoreResult> PrepareForExitAsync(bool forceClose) =>
+        RestoreCoreAsync(forceClose ? SessionAction.ForceExit : SessionAction.Exit, CancellationToken.None);
+
+    private async Task<RendererRestoreResult> RestoreCoreAsync(SessionAction action, CancellationToken cancellationToken)
     {
         if (PortStatus == CdpPortStatus.Closed)
             return new(true, CdpPortStatus.Closed);
@@ -393,8 +403,26 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         {
             var process = await _readProcesses(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            if (action == SessionAction.ForceExit && process.StartTimes.Count > 0)
+            {
+                var executable = await Task.Run(() => _findOfficialExecutable(true)).ConfigureAwait(false);
+                if (executable is null)
+                    return new(false, PortStatus);
+                await Task.Run(() => _forceClose(executable)).ConfigureAwait(false);
+                var wait = Stopwatch.StartNew();
+                process = await _readProcesses(cancellationToken).ConfigureAwait(false);
+                while (!process.HasExited && !process.HasUnknownProcess && wait.Elapsed < TimeSpan.FromSeconds(5))
+                {
+                    await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+                    process = await _readProcesses(cancellationToken).ConfigureAwait(false);
+                }
+            }
             if (!process.HasExited)
             {
+                // A blocked exit must leave the live wallpaper and its recovery record intact.
+                if (action != SessionAction.Restore)
+                    return new(false, PortStatus);
+
                 // Once restoration starts, finish both clears within SetThemeAsync's deadline.
                 // Cancelling a command after sending it would invalidate the connection with the result unknown.
                 var cleared = _connection is not null

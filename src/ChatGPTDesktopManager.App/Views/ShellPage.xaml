@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Page x:Class="ChatGPTDesktopManager.App.Views.ShellPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:ChatGPTDesktopManager.App.Controls">
     <NavigationView x:Name="Navigation"
                     IsBackButtonVisible="Collapsed"
                     IsSettingsVisible="False"
@@ -17,9 +18,10 @@
             <InfoBar x:Name="ThemeNotice" Severity="Warning" IsClosable="False" Margin="24,16,24,0"
                      AutomationProperties.AutomationId="ThemeDebuggerWarning"
                      Visibility="Collapsed">
-                <InfoBar.ActionButton>
+                <controls:WrapPanel Margin="0,8,0,0">
                     <Button x:Name="RestoreThemeButton" x:Uid="ThemeRestore" Click="OnRestoreTheme" />
-                </InfoBar.ActionButton>
+                    <Button x:Name="ForceExitButton" x:Uid="ThemeForceExit" Click="OnForceExit" />
+                </controls:WrapPanel>
             </InfoBar>
             <ScrollViewer x:Name="BodyScroll" Grid.Row="1" HorizontalScrollMode="Disabled"
                           HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">

@@ -10,6 +10,66 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 public sealed class RendererBoundaryTests
 {
     [Theory]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, true, true, false)]
+    public async Task ManagerExitRequiresConfirmedProcessExit(bool force, bool running, bool unknown, bool canExit)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            File.WriteAllText(marker, "pending");
+            var closed = new List<string>();
+            const string path = @"C:\WindowsApps\app\ChatGPT.exe";
+            using var session = new WindowsChatGptRendererSession(directory.FullName, Path.Combine(directory.FullName, "unused"),
+                _ => Task.FromResult(new ChatGptProcessState(running && closed.Count == 0 ? [DateTimeOffset.UtcNow] : [], unknown)),
+                findOfficialExecutable: requireStore => requireStore ? path : null,
+                forceClose: closed.Add);
+
+            var result = await session.PrepareForExitAsync(force);
+
+            Assert.Equal(force && running ? [path] : Array.Empty<string>(), closed);
+            Assert.Equal(canExit, result.PortStatus == CdpPortStatus.Closed);
+            Assert.Equal(result.PortStatus, session.PortStatus);
+            Assert.Equal(!canExit, File.Exists(marker));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ForceExitCannotTerminateWithoutVerifiedPackageOrActiveRecovery()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            var reads = 0;
+            using var session = new WindowsChatGptRendererSession(directory.FullName, Path.Combine(directory.FullName, "unused"),
+                _ => Task.FromResult(++reads == 1 ? new ChatGptProcessState([DateTimeOffset.UtcNow], false) :
+                    new ChatGptProcessState([], true)),
+                findOfficialExecutable: _ => null,
+                forceClose: _ => Assert.Fail("Cannot terminate an unverified process."));
+
+            Assert.Equal(CdpPortStatus.Closed, (await session.PrepareForExitAsync(true)).PortStatus);
+            Assert.Equal(0, reads);
+            File.WriteAllText(marker, "pending");
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, (await session.PrepareForExitAsync(true)).PortStatus);
+            Assert.True(File.Exists(marker));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task LosingTheRestartMarkerDoesNotClearRiskBeforeProcessExit(bool removeDirectory)
