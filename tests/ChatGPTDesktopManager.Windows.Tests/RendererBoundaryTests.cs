@@ -9,6 +9,122 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 
 public sealed class RendererBoundaryTests
 {
+    [Fact]
+    public async Task CloseForEnableWaitsForTheLastVerifiedBackgroundProcessWithoutTouchingRecovery()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            var first = DateTimeOffset.UtcNow;
+            var processes = new Queue<ChatGptProcessState>([
+                new([first, first.AddSeconds(1)], false), new([first], false), new([], false), new([], false)
+            ]);
+            var closed = new List<string>();
+            const string path = @"C:\WindowsApps\app\ChatGPT.exe";
+            using var session = new WindowsChatGptRendererSession(directory.FullName, Path.Combine(directory.FullName, "unused"),
+                _ => Task.FromResult(processes.Dequeue()), findOfficialExecutable: store => store ? path : null,
+                launch: (_, _, _) => throw new InvalidOperationException("Closing must not launch the app."),
+                forceClose: closed.Add);
+
+            Assert.Equal(ChatGptCloseResult.Exited, await session.CloseForEnableAsync());
+            Assert.Single(processes);
+            Assert.Equal(path, Assert.Single(closed));
+            Assert.False(File.Exists(marker));
+            Assert.Equal(ChatGptCloseResult.Exited, await session.CloseForEnableAsync());
+            Assert.Empty(processes);
+            Assert.Single(closed);
+
+            File.WriteAllText(marker, "pending");
+            Assert.Equal(ChatGptCloseResult.Unverified, await session.CloseForEnableAsync());
+            Assert.Equal("pending", File.ReadAllText(marker));
+            Assert.Single(closed);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_partial_denial_does_not_interrupt_verified_background_exit(bool managerExit)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            if (managerExit)
+                File.WriteAllText(marker, "pending");
+            var first = DateTimeOffset.UnixEpoch;
+            var processes = new Queue<ChatGptProcessState>([
+                new([first, first.AddSeconds(1)], false), new([first], false), new([], false)
+            ]);
+            var attempts = 0;
+            using var session = new WindowsChatGptRendererSession(directory.FullName, Path.Combine(directory.FullName, "unused"),
+                _ => Task.FromResult(processes.Dequeue()), findOfficialExecutable: _ => @"C:\Fixture\ChatGPT.exe",
+                forceClose: _ =>
+                {
+                    attempts++;
+                    throw new Win32Exception(5);
+                });
+
+            if (managerExit)
+                Assert.Equal(CdpPortStatus.Closed, (await session.PrepareForExitAsync(true)).PortStatus);
+            else
+                Assert.Equal(ChatGptCloseResult.Exited, await session.CloseForEnableAsync());
+            Assert.Empty(processes);
+            Assert.Equal(1, attempts);
+            Assert.False(File.Exists(marker));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("unknown", ChatGptCloseResult.Unverified, 0)]
+    [InlineData("access", ChatGptCloseResult.AccessDenied, 0)]
+    [InlineData("missing", ChatGptCloseResult.Unverified, 0)]
+    [InlineData("denied", ChatGptCloseResult.AccessDenied, 1)]
+    [InlineData("io", ChatGptCloseResult.Failed, 1)]
+    [InlineData("residual", ChatGptCloseResult.StillRunning, 1)]
+    public async Task CloseForEnableRejectsUncertainOrIncompleteExit(string scenario, ChatGptCloseResult expected, int attempts)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var calls = 0;
+            var snapshot = scenario switch
+            {
+                "unknown" => new ChatGptProcessState([], true),
+                "access" => new ChatGptProcessState([], true) { AccessDenied = true },
+                _ => new ChatGptProcessState([DateTimeOffset.UtcNow], false)
+            };
+            using var session = new WindowsChatGptRendererSession(directory.FullName, Path.Combine(directory.FullName, "unused"),
+                _ => Task.FromResult(snapshot), findOfficialExecutable: store =>
+                    store && scenario != "missing" ? @"C:\WindowsApps\app\ChatGPT.exe" : null,
+                forceClose: _ =>
+                {
+                    calls++;
+                    if (scenario == "denied")
+                        throw new Win32Exception(5);
+                    if (scenario == "io")
+                        throw new IOException();
+                });
+            Assert.Equal(expected, await session.CloseForEnableAsync());
+            Assert.Equal(attempts, calls);
+            Assert.Equal(CdpPortStatus.Closed, session.PortStatus);
+            Assert.Empty(directory.EnumerateFileSystemInfos());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(false, true, false, false)]
     [InlineData(false, false, true, false)]
@@ -116,6 +232,82 @@ public sealed class RendererBoundaryTests
                 File.Delete(marker);
                 directory.Delete();
             }
+        }
+    }
+
+    [Fact]
+    public async Task Recovery_discovered_during_confirmation_survives_a_lost_record_until_verified_exit()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            var processes = new ChatGptProcessState([DateTimeOffset.UnixEpoch], false);
+            var attempts = 0;
+            using var renderer = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused"), _ => Task.FromResult(processes),
+                findOfficialExecutable: _ => Path.Combine(directory.FullName, "ChatGPT.exe"),
+                forceClose: _ => attempts++);
+            var service = new ThemeApplicationService(renderer);
+            var token = TestContext.Current.CancellationToken;
+            Assert.Equal(CdpCapability.AppMustExit, await service.StartAsync(true, token));
+            Assert.Equal(CdpPortStatus.Closed, service.PortStatus);
+
+            File.WriteAllText(marker, "pending");
+            Assert.Equal(ChatGptCloseResult.Unverified, await service.CloseForEnableAsync(renderer.CloseForEnableAsync));
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, service.PortStatus);
+            File.Delete(marker);
+
+            Assert.Equal(service.PortStatus, renderer.PortStatus);
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, (await service.RestoreOfficialAsync(token)).PortStatus);
+            Assert.Equal(CdpCapability.AppMustExit, await service.StartAsync(true, token));
+            Assert.Equal(0, attempts);
+            processes = new ChatGptProcessState([], false);
+            Assert.Equal(CdpPortStatus.Closed, (await service.RestoreOfficialAsync(token)).PortStatus);
+            Assert.Equal(service.PortStatus, renderer.PortStatus);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_new_record_during_cleanup_keeps_recovery_active(bool exiting)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+            File.WriteAllText(marker, "previous");
+            using var renderer = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused"), _ => Task.FromResult(new ChatGptProcessState([], false)));
+            var session = new ThemeApplicationService(renderer);
+            var removals = 0;
+            renderer.RecoveryStateChanged += (_, _) =>
+            {
+                if (++removals == 1)
+                    File.WriteAllText(marker, "next");
+            };
+
+            var token = TestContext.Current.CancellationToken;
+            var result = exiting
+                ? await session.PrepareForExitAsync(() => renderer.PrepareForExitAsync(false))
+                : await session.RestoreOfficialAsync(token);
+            Assert.Equal("next", File.ReadAllText(marker));
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, result.PortStatus);
+            Assert.False(result.RecordCleanupFailed);
+            Assert.Equal(result.PortStatus, session.PortStatus);
+            File.Delete(marker);
+            Assert.Equal(session.PortStatus, renderer.PortStatus);
+            Assert.Equal(CdpPortStatus.Closed, (await session.RestoreOfficialAsync(token)).PortStatus);
+            Assert.Equal(2, removals);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 
@@ -466,6 +658,76 @@ public sealed class RendererBoundaryTests
             Assert.Equal(0, resolutions);
             Assert.Equal(0, launches);
             Assert.False(File.Exists(marker));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    public async Task EnableHonorsRecoveryRecordFoundDuringInventory(int markerRead, bool running)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+        try
+        {
+            var reads = 0;
+            var launches = 0;
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"),
+                _ =>
+                {
+                    if (++reads == markerRead)
+                        File.WriteAllText(marker, "existing");
+                    return Task.FromResult(new ChatGptProcessState(running ? [DateTimeOffset.UtcNow] : [], false));
+                },
+                findOfficialExecutable: _ => Path.Combine(directory.FullName, "ChatGPT.exe"),
+                launch: (_, _, _) =>
+                {
+                    launches++;
+                    throw new InvalidOperationException("Enable must preserve the pending recovery record.");
+                });
+            var service = new ThemeApplicationService(session);
+
+            var result = await service.StartAsync(true, TestContext.Current.CancellationToken, useWallpaperProfile: true);
+
+            Assert.Equal(CdpCapability.AppMustExit, result);
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, service.PortStatus);
+            Assert.Equal(markerRead, reads);
+            Assert.Equal(0, launches);
+            Assert.Equal("existing", File.ReadAllText(marker));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_recovery_record_created_during_package_lookup_keeps_the_retry_blocked()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+            using var renderer = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused"),
+                _ => Task.FromResult(new ChatGptProcessState([], false)),
+                findOfficialExecutable: _ =>
+                {
+                    File.WriteAllText(marker, "existing");
+                    return null;
+                });
+            var service = new ThemeApplicationService(renderer);
+
+            Assert.Equal(CdpCapability.AppMustExit, await service.StartAsync(true, TestContext.Current.CancellationToken));
+            Assert.Equal(CdpPortStatus.ClosureUnconfirmed, service.PortStatus);
+            Assert.Equal(renderer.PortStatus, service.PortStatus);
+            Assert.Equal("existing", File.ReadAllText(marker));
         }
         finally
         {

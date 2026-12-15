@@ -6,6 +6,8 @@ Importing an existing theme ID keeps the saved copy. Select it in the library or
 
 Save your work and fully quit ChatGPT. **Enable in-app themes** starts ChatGPT immediately with your current profile and applies the selected theme. The local debugger allows other processes on your computer to connect without authentication. Choose **Apply selected theme** or **Restore official appearance** to change the appearance without restarting ChatGPT. You can apply a theme again after restoring if the debugger is still connected. [Debugger and recovery](SECURITY.md)
 
+If ChatGPT is already running, quit it from its tray menu and retry. Alternatively, save your work and confirm **Force close ChatGPT** in Appearance. Unsaved work can be lost. The manager waits for verified processes to exit, then starts ChatGPT with the current profile and applies the selected theme automatically. Canceling leaves the session unchanged. If verification fails, the manager stays open and explains how to retry.
+
 Close the manager window during a session to keep your wallpaper running. Click the manager's system tray icon to reopen it. To exit the manager, fully quit ChatGPT first, then choose **Exit** in the manager's tray menu. If ChatGPT is unresponsive, save your work before confirming **Force close ChatGPT and exit**. Unsaved work may be lost.
 
 **Pause theme** temporarily removes the theme. **Resume theme** reapplies it. Both work in the same ChatGPT session and keep the debugger warning visible.

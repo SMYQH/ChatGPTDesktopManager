@@ -11,7 +11,7 @@
   <data name="Settings" xml:space="preserve"><value>Settings</value></data>
   <data name="Diagnostics" xml:space="preserve"><value>Diagnostics</value></data>
   <data name="PackageHeading.Text" xml:space="preserve"><value>ChatGPT desktop app</value></data>
-  <data name="DiagnosticsDescription.Text" xml:space="preserve"><value>Copy all recorded events, app versions, Windows version, and architecture. Reports exclude chats, account details, file paths, and URLs.</value></data>
+  <data name="DiagnosticsDescription.Text" xml:space="preserve"><value>The report includes recorded events, app versions, Windows version and architecture. It excludes chats, account details, file paths and URLs.</value></data>
   <data name="DiagnosticsCopyButton.Content" xml:space="preserve"><value>Copy full report</value></data>
   <data name="DiagnosticCopied" xml:space="preserve"><value>Copied the full report to the clipboard.</value></data>
   <data name="DiagnosticEmpty" xml:space="preserve"><value>No activity recorded yet.</value></data>
@@ -137,8 +137,8 @@
   <data name="PolicyDescription.Text" xml:space="preserve"><value>Changes need administrator approval. Turning the switch off restores the policy saved by this manager. Other tools can still update ChatGPT. Install security updates promptly.</value></data>
   <data name="PolicyRefresh.Content" xml:space="preserve"><value>Read local policy</value></data>
   <data name="PolicyToggle.Header" xml:space="preserve"><value>Disable in-app updates</value></data>
-  <data name="PolicyToggle.OnContent" xml:space="preserve"><value>Local policy blocks updates</value></data>
-  <data name="PolicyToggle.OffContent" xml:space="preserve"><value>No local block</value></data>
+  <data name="PolicyToggle.OnContent" xml:space="preserve"><value>Blocked by local policy</value></data>
+  <data name="PolicyToggle.OffContent" xml:space="preserve"><value>Allowed by local policy</value></data>
   <data name="PolicyUnknown" xml:space="preserve"><value>Read the policy to see the local setting.</value></data>
   <data name="PolicyUnmanaged" xml:space="preserve"><value>The local policy does not disable in-app updates.</value></data>
   <data name="PolicyPendingRestart" xml:space="preserve"><value>Save your work, fully quit ChatGPT, and reopen it.</value></data>
@@ -177,23 +177,35 @@
   <data name="ThemeForceExitTitle" xml:space="preserve"><value>Force close ChatGPT and exit the manager?</value></data>
   <data name="ThemeForceExitMessage" xml:space="preserve"><value>Save your work first. All ChatGPT windows in this Windows session will close immediately. Unsaved work may be lost.</value></data>
   <data name="ThemeForceExitFailed" xml:space="preserve"><value>Couldn’t confirm that ChatGPT has closed. Quit ChatGPT manually, then try again.</value></data>
-  <data name="ThemePortWarning.Text" xml:space="preserve"><value>Other processes on this computer can connect without authentication while the debugger is open. Close this window to keep themes running in the system tray.</value></data>
+  <data name="ThemePortWarning.Text" xml:space="preserve"><value>While the local debugger is open, other processes on this PC can connect without authentication. Close the window to keep the theme running in the tray.</value></data>
+  <data name="ThemeDebuggerRisk" xml:space="preserve"><value>While the local debugger is open, other processes on this PC can connect without authentication.</value></data>
+  <data name="ThemeRecoveryWarning" xml:space="preserve"><value>The local debugger may still allow other processes on this PC to connect without authentication. Save your work, quit ChatGPT from the tray, then select “Restore official appearance” before retrying.</value></data>
   <data name="ThemeRestoreTitle" xml:space="preserve"><value>Restore the official appearance?</value></data>
-  <data name="ThemeRestoreMessage" xml:space="preserve"><value>Restore removes the theme and never restarts ChatGPT. The debugger remains open while ChatGPT runs; to close it, save your work, fully quit ChatGPT, then select Restore.</value></data>
+  <data name="ThemeRestoreMessage" xml:space="preserve"><value>Restoring removes the theme without restarting ChatGPT. The debugger stays open until ChatGPT exits. Save your work, quit ChatGPT from the tray, then select Restore to confirm closure.</value></data>
   <data name="ThemeMustRestoreBeforeExit" xml:space="preserve"><value>Quit ChatGPT completely before exiting the manager.</value></data>
   <data name="ThemeStarted" xml:space="preserve"><value>In-app themes are ready. Select a local theme and apply it.</value></data>
-  <data name="ThemeAppMustExit" xml:space="preserve"><value>Save your work and fully quit ChatGPT, including its tray icon. Then retry or restore the official appearance.</value></data>
+  <data name="ThemeCloseForEnable.Content" xml:space="preserve"><value>Force close ChatGPT</value></data>
+  <data name="ThemeCloseForEnableTitle" xml:space="preserve"><value>Close ChatGPT and enable themes?</value></data>
+  <data name="ThemeCloseForEnableMessage" xml:space="preserve"><value>Save your work first. Force closing ChatGPT may interrupt tasks and discard unsaved changes. The manager will stay open, restart ChatGPT with your current profile, enable the local debugger and apply any selected theme.</value></data>
+  <data name="ThemeCloseForEnableConfirm" xml:space="preserve"><value>Force close and enable</value></data>
+  <data name="ThemeClosingForEnable" xml:space="preserve"><value>Closing ChatGPT and checking for background processes…</value></data>
+  <data name="ThemeStarting" xml:space="preserve"><value>Starting ChatGPT and connecting to the local debugger…</value></data>
+  <data name="ThemeCloseDenied" xml:space="preserve"><value>Windows denied access. Quit ChatGPT from its tray menu, then enable themes again.</value></data>
+  <data name="ThemeCloseUnverified" xml:space="preserve"><value>Couldn’t verify all ChatGPT processes. Quit ChatGPT manually, then retry. If this continues, check the official installation.</value></data>
+  <data name="ThemeClosePending" xml:space="preserve"><value>ChatGPT is still running in the background. Wait a moment and retry, or quit ChatGPT from the tray.</value></data>
+  <data name="ThemeCloseFailed" xml:space="preserve"><value>Couldn’t confirm that ChatGPT exited. Quit ChatGPT manually or retry force close.</value></data>
+  <data name="ThemeAppMustExit" xml:space="preserve"><value>Save your work and quit ChatGPT from the tray, then retry. To continue automatically, select “Force close ChatGPT” in Appearance.</value></data>
   <data name="ThemeOfficialAppUnavailable" xml:space="preserve"><value>Install the official ChatGPT desktop app to enable in-app themes.</value></data>
-  <data name="ThemeActivationFailed" xml:space="preserve"><value>The manager could not start ChatGPT for in-app themes.</value></data>
-  <data name="ThemeDebugLaunchDenied" xml:space="preserve"><value>Windows rejected the debug launch for this registered ChatGPT package.</value></data>
-  <data name="ThemeProcessUnverified" xml:space="preserve"><value>The manager could not verify the ChatGPT process started for this session.</value></data>
+  <data name="ThemeActivationFailed" xml:space="preserve"><value>Couldn’t start ChatGPT. Check that it opens normally, quit it from the tray and retry.</value></data>
+  <data name="ThemeDebugLaunchDenied" xml:space="preserve"><value>Windows blocked the local debugger. Check for ChatGPT updates and retry.</value></data>
+  <data name="ThemeProcessUnverified" xml:space="preserve"><value>Couldn’t verify the ChatGPT process. Quit ChatGPT and check that the official app is installed before retrying.</value></data>
   <data name="ThemeListenerUnverified" xml:space="preserve"><value>ChatGPT did not open a verified debugger. Fully quit ChatGPT before trying again.</value></data>
   <data name="ThemeWallpaperProfileStarted" xml:space="preserve"><value>Wallpaper profile started. Sign in if prompted, then apply a theme.</value></data>
   <data name="ThemeWallpaperProfileUnavailable" xml:space="preserve"><value>This ChatGPT build did not expose a verified debugger in the wallpaper profile. Restore the official appearance to return to your usual profile.</value></data>
-  <data name="ThemeUnavailable" xml:space="preserve"><value>A compatible ChatGPT renderer could not be verified with the current profile.</value></data>
+  <data name="ThemeUnavailable" xml:space="preserve"><value>Couldn’t connect to a compatible ChatGPT window with your current profile. Quit ChatGPT, check for updates and retry.</value></data>
   <data name="ThemeDreamSkinActive" xml:space="preserve"><value>Dream Skin is still running. Save your work, restore the official appearance in Dream Skin, then exit it and retry.</value></data>
   <data name="ThemeDreamSkinStateUnverified" xml:space="preserve"><value>The saved Dream Skin session could not be checked. Verify that it has restored the official appearance and exited, then retry.</value></data>
-  <data name="ThemeAccessDenied" xml:space="preserve"><value>Windows denied access while preparing or verifying the theme session.</value></data>
+  <data name="ThemeAccessDenied" xml:space="preserve"><value>Windows denied access. Make sure both apps run under the same Windows account, then retry.</value></data>
   <data name="ThemeApplied" xml:space="preserve"><value>Theme applied to the connected ChatGPT window.</value></data>
   <data name="ThemePaused" xml:space="preserve"><value>Theme paused. The debugger is still open.</value></data>
   <data name="ThemeChangeFailed" xml:space="preserve"><value>ChatGPT did not confirm the change. Restore the official appearance if the session ended.</value></data>
@@ -207,12 +219,12 @@
   <data name="ThemeTransparencyReset.Content" xml:space="preserve"><value>Reset to default</value></data>
   <data name="ThemeTransparencySaveFailed" xml:space="preserve"><value>Couldn’t save transparency. Check write access to the manager’s data folder, then adjust the slider again.</value></data>
   <data name="ThemeTransparencySavedNotApplied" xml:space="preserve"><value>Wallpaper transparency saved. ChatGPT could not confirm the change. Select this wallpaper and choose Apply selected theme to retry.</value></data>
-  <data name="ThemeRestored" xml:space="preserve"><value>Official appearance restored. The managed debug session is closed. ChatGPT was not restarted; open it when ready.</value></data>
-  <data name="ThemeRestoredConnected" xml:space="preserve"><value>Official appearance restored. ChatGPT is still connected, so you can apply a theme again.</value></data>
+  <data name="ThemeRestored" xml:space="preserve"><value>Official appearance restored. The debugger is closed. ChatGPT stays closed until you open it.</value></data>
+  <data name="ThemeRestoredConnected" xml:space="preserve"><value>Official appearance restored. The debugger is still open. Apply another theme or quit ChatGPT to close the debugger.</value></data>
   <data name="ThemeRestoreRetry" xml:space="preserve"><value>Official appearance could not be restored. ChatGPT is still connected. Select Restore official appearance again to retry while ChatGPT stays open.</value></data>
 
-  <data name="ThemeRestorePending" xml:space="preserve"><value>The debugger is still open. Save your work and fully quit ChatGPT, including its tray icon, then select Restore official appearance. The manager will not restart ChatGPT.</value></data>
-  <data name="ThemeRestoreRecordBlocked" xml:space="preserve"><value>ChatGPT has exited. The manager could not clear its recovery file. Check access to the manager’s data folder, then retry.</value></data>
+  <data name="ThemeRestorePending" xml:space="preserve"><value>The debugger may still be open. Save your work and quit ChatGPT from the tray. Then select “Restore official appearance”. The manager will not restart ChatGPT.</value></data>
+  <data name="ThemeRestoreRecordBlocked" xml:space="preserve"><value>ChatGPT has exited. The manager could not clear its recovery file. Check access to the manager’s data folder, then select “Restore official appearance”.</value></data>
   <data name="ThemeRestoreConfirm" xml:space="preserve"><value>Restore</value></data>
   <data name="ThemeCancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="ThemeCancelOperation.Content" xml:space="preserve"><value>Cancel</value></data>
@@ -232,7 +244,7 @@
   <data name="SettingsManager.Text" xml:space="preserve"><value>Manager updates</value></data>
   <data name="SettingsInstalledVersion" xml:space="preserve"><value>Installed version {0}</value></data>
   <data name="SettingsManagerCheck.Content" xml:space="preserve"><value>Check for manager updates</value></data>
-  <data name="SettingsManagerUnavailable" xml:space="preserve"><value>No compatible Setup.exe was found in the latest GitHub release.</value></data>
+  <data name="SettingsManagerUnavailable" xml:space="preserve"><value>The latest GitHub release has no compatible Setup.exe. Check again later.</value></data>
   <data name="SettingsManagerCurrent" xml:space="preserve"><value>The manager is up to date.</value></data>
   <data name="SettingsManagerAvailable" xml:space="preserve"><value>Manager {0} is available ({1:N1} MiB). Download and verify Setup.exe from GitHub.</value></data>
   <data name="SettingsManagerDigest.Header" xml:space="preserve"><value>SHA-256 from GitHub</value></data>
@@ -275,8 +287,8 @@
   <data name="PackagePolicyBlocked" xml:space="preserve"><value>Windows policy blocked installation. Check app installation restrictions with your administrator.</value></data>
   <data name="PackageDependencyFailed" xml:space="preserve"><value>Windows detected a package conflict or missing dependency. Check Windows Update and retry.</value></data>
   <data name="PackageServiceDisabled" xml:space="preserve"><value>A required Windows service is disabled. Ask your administrator to check AppXSvc and ClipSVC.</value></data>
-  <data name="PackageRegistrationFailed" xml:space="preserve"><value>Windows could not register the package. Check the AppXDeploymentServer event log.</value></data>
-  <data name="PackageDeploymentFailed" xml:space="preserve"><value>Windows could not install the package. Check the AppXDeploymentServer event log.</value></data>
+  <data name="PackageRegistrationFailed" xml:space="preserve"><value>Windows couldn’t register ChatGPT. Open Diagnostics for the error code. See the AppXDeploymentServer log in Event Viewer for details.</value></data>
+  <data name="PackageDeploymentFailed" xml:space="preserve"><value>Windows couldn’t install ChatGPT. Open Diagnostics for the error code. See the AppXDeploymentServer log in Event Viewer for details.</value></data>
   <data name="PackageUntrustedCertificate" xml:space="preserve"><value>Windows does not trust the package certificate. Check your system clock and root certificates.</value></data>
   <data name="PackageLocal.Content" xml:space="preserve"><value>Install local MSIX…</value></data>
   <data name="PackageOpen.Content" xml:space="preserve"><value>Open ChatGPT</value></data>
@@ -292,7 +304,7 @@
   <data name="SettingsLanguageTitle.Text" xml:space="preserve"><value>Manager language</value></data>
   <data name="SettingsLanguageSystem.Content" xml:space="preserve"><value>Use system language</value></data>
   <data name="SettingsLanguageRestart" xml:space="preserve"><value>Restart the manager to apply the language.</value></data>
-  <data name="SettingsLanguageFailed" xml:space="preserve"><value>Couldn’t save the language. Kept your previous selection.</value></data>
+  <data name="SettingsLanguageFailed" xml:space="preserve"><value>Couldn’t save the language. Check write access to the manager’s data folder. Your previous language is still selected.</value></data>
   <data name="PackageAppXDisabled" xml:space="preserve"><value>AppX Deployment Service (AppXSvc) is disabled.</value></data>
   <data name="PackageLicensingDisabled" xml:space="preserve"><value>Client License Service (ClipSVC) is disabled.</value></data>
   <data name="PackagePolicyWarning" xml:space="preserve"><value>Device policy restricts installation of trusted apps. Check with your administrator.</value></data>
@@ -310,7 +322,7 @@
   <data name="SettingsManagerNotStarted" xml:space="preserve"><value>Update did not start. Finish other operations and approve Setup when prompted, then try again.</value></data>
   <data name="PackageLocalHint.Text" xml:space="preserve"><value>You can also drop one .msix file here to verify and install it.</value></data>
   <data name="PackageMaintenance.Text" xml:space="preserve"><value>Repair or uninstall</value></data>
-  <data name="PackageMaintenanceHelp.Text" xml:space="preserve"><value>Quit ChatGPT first. Reinstall re-registers the app and keeps your data.</value></data>
+  <data name="PackageMaintenanceHelp.Text" xml:space="preserve"><value>Quit ChatGPT first. Reinstall registers the app again without deleting your data.</value></data>
   <data name="PackageDownloadSize" xml:space="preserve"><value>  ·  {0:N1} MiB</value></data>
   <data name="PackageTransfer" xml:space="preserve"><value>{0}%  ·  {1:N1} of {2:N1} MiB downloaded</value></data>
   <data name="PackageInstalled" xml:space="preserve"><value>Windows registered the new ChatGPT version. You can open ChatGPT now.</value></data>
@@ -336,7 +348,7 @@
   <data name="SettingsManagerAccessDenied" xml:space="preserve"><value>Windows blocked access to the installer. Check permissions for the manager’s data folder.</value></data>
   <data name="SettingsManagerProgress" xml:space="preserve"><value>{0}% of {1:N1} MiB downloaded</value></data>
   <data name="SettingsManagerVerifying" xml:space="preserve"><value>Download complete. Verifying Setup.exe…</value></data>
-  <data name="ThemeSessionHint.Text" xml:space="preserve"><value>Save your work and quit ChatGPT first. Enabling themes starts ChatGPT with your current profile and opens a local debugger. Other processes on this computer can connect without authentication.</value></data>
+  <data name="ThemeSessionHint.Text" xml:space="preserve"><value>Save your work first. Enabling themes opens ChatGPT with your current profile and starts a local debugger. Other processes on this PC can connect without authentication.</value></data>
   <data name="ThemeOpenFailed" xml:space="preserve"><value>Couldn’t open the selected file. Check read permissions and close any app using it.</value></data>
   <data name="ThemeWallpaperInvalid" xml:space="preserve"><value>Choose a single-frame PNG or JPEG up to 10 MiB, 16,384 pixels per side, and 50 megapixels total.</value></data>
   <data name="ThemeArchiveInvalid" xml:space="preserve"><value>Check the theme ZIP. Use a file up to 32 MiB with manifest.json at the root, supported CSS, and only the declared wallpaper.</value></data>
@@ -355,6 +367,7 @@
   <data name="DiagnosticInstalling" xml:space="preserve"><value>Starting installation</value></data>
   <data name="DiagnosticDeployed" xml:space="preserve"><value>Installation complete</value></data>
   <data name="DiagnosticNativeAdvice" xml:space="preserve"><value>Use the code and time below to find the deployment error in Windows Event Viewer.</value></data>
+  <data name="DiagnosticRegistrationMismatch" xml:space="preserve"><value>Windows didn’t register the expected ChatGPT version. Check the AppXDeploymentServer log in Event Viewer at the time shown below.</value></data>
   <data name="PackageDiagnosticsLink.Content" xml:space="preserve"><value>View diagnostics</value></data>
   <data name="PackageLocalDenied" xml:space="preserve"><value>Windows denied access to this file. Choose an MSIX file you can read on a local drive.</value></data>
   <data name="PackagePickerFailed" xml:space="preserve"><value>Couldn’t open the selected file. Try dragging a local .msix file onto this card.</value></data>

@@ -530,6 +530,55 @@ public sealed class LoopbackCdpConnectionTests
     }
 
     [Fact]
+    public async Task ExitWithALockedRecordRetiresTheSessionWithoutWaitingForConnectionLoss()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var marker = Path.Combine(directory.FullName, "renderer-restart.pending");
+            await File.WriteAllTextAsync(marker, "pending", Token);
+            await using var renderer = new Renderer();
+            using var connection = await renderer.ConnectAsync(Token);
+            var processes = new ChatGptProcessState([DateTimeOffset.UtcNow], false);
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused"), _ => Task.FromResult(processes),
+                forceClose: _ => Assert.Fail("A normal exit must never request termination."));
+            Assert.True(session.AttachConnection(connection));
+            var service = new ThemeApplicationService(session);
+            using var image = new MemoryStream(Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII="));
+            var theme = await new SafeThemeArchiveImporter().ImportWallpaperAsync(image, "Wallpaper", Token);
+            Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(theme, 30, Token));
+            var writes = renderer.Requests.Count(r => r.GetProperty("method").GetString() == "CSS.setStyleSheetText");
+            Assert.True(writes > 0);
+
+            using (File.Open(marker, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var blocked = await service.PrepareForExitAsync(() => session.PrepareForExitAsync(false));
+                Assert.False(blocked.AppearanceRestored);
+                Assert.True(connection.IsOpen);
+                Assert.Equal(ThemeApplicationState.Applied, service.State);
+                processes = new([], false);
+                var exited = await service.PrepareForExitAsync(() => session.PrepareForExitAsync(false));
+                Assert.True(exited.RecordCleanupFailed);
+                Assert.False(connection.IsOpen);
+                Assert.Equal(CdpPortStatus.ClosureUnconfirmed, service.PortStatus);
+                Assert.Equal(ThemeApplicationState.NoTheme, service.State);
+                Assert.True(service.RecordCleanupFailed);
+                Assert.True(File.Exists(marker));
+            }
+            Assert.Equal(CdpPortStatus.Closed, (await service.RestoreOfficialAsync(Token)).PortStatus);
+            Assert.False(service.RecordCleanupFailed);
+            Assert.False(File.Exists(marker));
+            Assert.Equal(writes, renderer.Requests.Count(r => r.GetProperty("method").GetString() == "CSS.setStyleSheetText"));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RestoreContinuesAfterTheFirstStylesheetClearIsRejected()
     {
         var directory = Directory.CreateTempSubdirectory();

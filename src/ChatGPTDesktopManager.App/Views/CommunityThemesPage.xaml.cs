@@ -61,7 +61,7 @@ public sealed partial class CommunityThemesPage : UserControl
     {
         CommunityList.IsEnabled = LoadButton.IsEnabled = !ViewModel.IsBusy;
         ImportButton.IsEnabled = _appearanceAvailable && !ViewModel.IsBusy && ViewModel.Selected is not null;
-        CancelButton.IsEnabled = ViewModel.IsBusy;
+        CancelButton.Visibility = ViewModel.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         CommunityList.Visibility = ViewModel.Entries.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         Status.Text = Strings.Get(ViewModel.StatusKey);
     }

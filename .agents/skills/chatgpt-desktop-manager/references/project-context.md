@@ -20,7 +20,7 @@ The two source projects target the same installed app. `bak/chatgpt-installer/sr
 
 ## Known CDP security limit
 
-The Windows Dream Skin README states that CDP binds to 127.0.0.1 without authentication. The manager requires explicit opt-in, preserves the current profile as the default, and offers the separate wallpaper profile as an explicit fallback. Follow the skill's current CDP warning and recovery requirements.
+The Windows Dream Skin README states that CDP binds to 127.0.0.1 without authentication. The manager requires explicit opt-in, starts directly with the current profile, and keeps the manager running in the tray while a theme session is active. Follow the skill's current CDP warning and recovery requirements.
 
 ## User direction
 
@@ -30,7 +30,7 @@ The Windows Dream Skin README states that CDP binds to 127.0.0.1 without authent
 - Prioritize individual users.
 - Include a manager toggle for the app's built-in updater and a recovery path for the local system policy.
 - Keep an explicit uninstall option for clearing ChatGPT app data; preserve data by default and require separate confirmation before cleanup.
-- Consider memory/background use and startup/interaction response from the first design and implementation. No performance benchmarks, cross-project comparisons, or numeric acceptance targets are required at this stage.
+- Consider memory/background use and startup/interaction response from the first design and implementation. Follow the [test workflow](../../../../docs/TESTING.md) and compare the [wallpaper benchmark](../../../../docs/PERFORMANCE.md) on long transcripts and route changes.
 - Use native Windows Settings as the visual reference.
 - Use phase-based scheduling; no fixed release date was given.
 - Publish the new project as open source under AGPL-3.0.

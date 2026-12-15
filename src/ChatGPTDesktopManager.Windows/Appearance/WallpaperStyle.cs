@@ -1,4 +1,7 @@
+using System.Buffers;
+using System.Buffers.Text;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using ChatGPTDesktopManager.Core.Appearance;
 
@@ -7,53 +10,96 @@ namespace ChatGPTDesktopManager.Windows.Appearance;
 internal static class WallpaperStyle
 {
     private const string ActivePage = """:not([data-app-shell-active-page="false"], [data-app-shell-active-page="false"] *, [hidden], [hidden] *)""";
-    internal const string MainSurface = """:is([data-app-shell-main-surface], main.main-surface, main[class*="MainContentSurface"])""" + ActivePage;
-    private const string ThreadFooter = """.thread-scroll-container > :has(> [data-thread-scroll-footer])""";
-    private const string ComposerSurface = MainSurface + " [data-composer-layout]" + ActivePage;
-    private const string TaskSummary = """[data-summary-panel-variant="summary"]""";
-    private const string TaskSummaryHeader = TaskSummary + """ header[class~="bg-surface-elevated-secondary"]""";
+    private const string ShellMain = "[data-app-shell-main-surface]";
+    private const string ClassMain = "main.main-surface";
+    private const string LegacyMain = """main[class*="MainContentSurface"]""";
+    // Descendant selectors already exclude inactive ancestors at the target. Check that chain once.
+    private const string SurfaceAncestor = ":is(" + ShellMain + ", " + ClassMain + ", " + LegacyMain + ")";
+    // In :has(), try the current shell attribute first. Only check fallback classes when it misses.
+    internal const string MainSurface = ShellMain + ActivePage + ", " + ClassMain + ActivePage + ", " + LegacyMain + ActivePage;
+    // The shell can outlive the active page during navigation and sign-out.
+    private const string ActiveShell = "body:has(" + MainSurface + ")";
+    private const string ComposerSurface = SurfaceAncestor + """ :is([data-composer-layout], [data-composer-layout] [class*="ComposerSurface-"])""" + ActivePage;
+    private const string Messaging = ".messaging-root.messaging-embedded:not([data-floating])";
+    private const string ComposerWrap = SurfaceAncestor + " " + Messaging + " .composer-wrap:not([data-has-composer-surface])" + ActivePage;
+    private const string TaskSummary = """:is([data-summary-panel-variant="summary"], [data-summary-panel-variant="panel"])""";
+    private const string TaskSummaryHeader = TaskSummary +
+        """ header:is([class~="bg-surface-elevated-secondary"], [class~="before:bg-[var(--app-shell-panel-background,var(--color-surface))]"])""";
     private const string TurnDiffCard = """[data-transcript-spacing] [class~="bg-surface-elevated-secondary/50"]:has(> [class~="group/turn-diff-header"])""";
     private const string ReviewScroll = "[data-app-action-review-scroll]";
     private const string ReviewBacking = """div[class~="bg-[var(--app-shell-panel-background,var(--color-surface))]"]:has(""" + ReviewScroll + ActivePage + ")";
     private const string ReviewFile = ReviewScroll + """ [class~="group/file-diff"]""";
     private const string ReviewFileHeader = ReviewFile + """ > div[role="presentation"][class~="sticky"]""";
     private const string ReviewDiffHost = ReviewScroll + " diffs-container";
-    private const string ApplicationMenuShell = """:root[data-codex-window-chrome="application-menu"] body:has(""" + MainSurface + ")";
+    private const string NotFloating = ":not([data-app-shell-floating-left-panel], [data-app-shell-floating-left-panel] *)";
+    private const string DockedSidebar = "[data-app-shell-frame] .app-shell-left-panel" + NotFloating + ActivePage;
+    // Settings also uses surface classes on alerts, menus and action buttons.
+    private const string SettingsOverlay = """:is(dialog, .settings-dialog-content, [aria-modal="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="alert"], [role="tooltip"])""";
+    private const string OutsideSettingsOverlay = ":not(" + SettingsOverlay + ", " + SettingsOverlay + " *)";
+    private const string SettingsSurface = """:is(div, section, form):not([aria-modal], [role]:not([role="tabpanel"], [role="presentation"], [role="none"]))""" +
+        OutsideSettingsOverlay;
+    private const string Idle = """
+        :not(:hover, :active, :focus-visible, :disabled, [aria-disabled="true"], [aria-busy="true"],
+            [aria-expanded="true"], [aria-pressed="true"], [aria-pressed="mixed"], [aria-selected="true"],
+            [aria-checked="true"], [aria-checked="mixed"], [aria-current]:not([aria-current="false"]),
+            [data-state="open"], [data-state="checked"], [data-state="indeterminate"], [data-state="on"], [data-loading="true"])
+        """;
+    private const string StickyHeader = SurfaceAncestor +
+        """ div.sticky.z-30.bg-surface[class~="after:from-surface"][class~="after:bg-linear-to-b"]""" + OutsideSettingsOverlay + ActivePage;
+    private const string ApplicationMenuShell = """:root[data-codex-window-chrome="application-menu"] """ + ActiveShell;
     private const string ApplicationMenuBar = $$"""
         {{ApplicationMenuShell}} [data-app-shell-titlebar][data-app-shell-application-menu-bar="true"],
         {{ApplicationMenuShell}} [data-app-shell-frame][data-app-shell-application-menu-bar="true"] [class~="h-toolbar-sm"]:has(> [role="menubar"])
         """;
 
     // Route wrappers, the shell backing layer and token-painted panes sit above the shell background.
-    private const string BackgroundLayers = $$"""
-        body :has({{MainSurface}}),
-        body :has({{MainSurface}}) [data-app-shell-surface-backing],
-        {{ApplicationMenuBar}},
-        {{MainSurface}},
-        {{MainSurface}} :is(
-            [data-app-shell-page-surface], [data-app-shell-main-content-layout], [role="main"], .thread-scroll-container,
-            .messaging-root.messaging-embedded:not([data-floating]),
-            .messaging-root.messaging-embedded:not([data-floating]) :is(.thread-pane, .composer-disclaimer),
-            [data-app-shell-focus-area] > .bg-surface,
-            [data-app-shell-focus-area="main"] > div > .h-full[class~="electron:bg-surface"],
-            [data-app-shell-focus-area="main"] [data-settings-panel] > [class~="electron:bg-surface"],
-            [class~="bg-surface"],
-            [class*="app-shell-content-fade"],
-            [data-composer-layout],
-            [data-composer-body],
-            [data-composer-utility-rail],
-            [data-composer-attachment-pill],
-            {{ThreadFooter}},
-            {{TurnDiffCard}},
-            {{TaskSummary}}, {{TaskSummaryHeader}},
-            {{ReviewBacking}}, {{ReviewScroll}}, {{ReviewFile}}, {{ReviewFileHeader}}, {{ReviewDiffHost}},
-            [data-app-shell-pane-frame], [data-app-shell-pane-frame] .bg-surface,
-            :is(div, section, aside).bg-token-main-surface-primary
-        ){{ActivePage}},
-        {{MainSurface}} {{TurnDiffCard}} button[class~="bg-surface/70"]:not(:hover, :focus-visible){{ActivePage}},
-        {{MainSurface}}
-            :is(.app-shell-main-content-top-fade, [class*="MainContentTopFade"], [data-app-shell-main-content-top-fade]):not(:has(*))
+    // Give Chromium individual class and attribute keys. A single giant :is() makes every
+    // inserted message pay for all the alternatives, even when none of them can match.
+    // Check the parent chain before :has() so unrelated transcript rows skip the footer lookup.
+    private const string FooterLayer = ":is(" + SurfaceAncestor +
+        " .thread-scroll-container > *):has(> [data-thread-scroll-footer])" + ActivePage;
+    // Class-based routes can mount under the root without a shell frame.
+    private const string RootLayers = $$"""
+        #root:has([data-app-shell-frame]{{ActivePage}}, {{MainSurface}}),
+        #root > div:has(> [data-app-shell-frame]{{ActivePage}}, > {{SurfaceAncestor}}{{ActivePage}})
         """;
+    private static readonly string[] ShellSelectors =
+    [
+        .. Scope("", "[data-app-shell-frame]", "[data-app-shell-page-surface]", "[data-app-shell-surface-backing]",
+            "[data-app-shell-main-pane]", "[data-app-shell-workspace]", "[data-app-shell-main-titlebar]",
+            "[data-app-shell-titlebar]", "[data-sidebar-navigation-root]" + NotFloating),
+        DockedSidebar
+    ];
+    private static readonly string[] BackgroundSelectors =
+    [
+        ApplicationMenuBar, MainSurface,
+        .. Scope(SurfaceAncestor + " ",
+            "[data-app-shell-main-content-layout]", """[role="main"]""", ".thread-scroll-container",
+            Messaging, Messaging + " .thread-pane", Messaging + " .composer-disclaimer",
+            "[data-app-shell-focus-area] > div.bg-surface:not([role])" + OutsideSettingsOverlay,
+            """[data-app-shell-focus-area="main"] > div > .h-full[class~="electron:bg-surface"]""" + SettingsSurface,
+            """[data-app-shell-focus-area="main"] [data-settings-panel] > [class~="electron:bg-surface"]""" + SettingsSurface,
+            """[data-settings-panel] > div:is(.bg-surface, [class~="electron:bg-surface"])""" + SettingsSurface,
+            """[data-settings-panel] div[role="tabpanel"].min-h-full.w-full.flex-col.bg-surface""" + OutsideSettingsOverlay,
+            "[data-app-shell-fade]", ".app-shell-content-fade", """[aria-hidden="true"][class*="app-shell-content-fade"]""",
+            "[data-composer-layout]", """[data-composer-layout] [class*="ComposerSurface-"]""",
+            "[data-composer-body]", "[data-composer-utility-rail]", """[data-composer-attachment-pill]:not(button, [role="button"])""",
+            "[data-thread-scroll-footer]",
+            """.thread-scroll-container .pointer-events-none.absolute.z-0:is(.from-surface, [class~="bg-surface"])""",
+            TurnDiffCard, TaskSummary, TaskSummaryHeader,
+            ReviewBacking, ReviewScroll, ReviewFile, ReviewFileHeader, ReviewDiffHost,
+            "[data-app-shell-pane-frame]",
+            ":is([data-app-shell-pane-frame], [data-app-shell-pane-content-viewport]) > div.bg-surface:not([role])",
+            "[data-app-shell-pane-content-viewport] > .absolute.inset-y-0.w-full > :is(div,section).h-full.bg-surface:not([role], .absolute, .sticky, .fixed, [aria-modal])",
+            """[role="main"] > :is(div, section, aside).bg-token-main-surface-primary:not([role])""",
+            TurnDiffCard + """ button[class~="bg-surface/70"]""" + Idle,
+            """:is(.app-shell-main-content-top-fade, [class*="MainContentTopFade"], [data-app-shell-main-content-top-fade]):not(:has(*))""")
+    ];
+
+    private static readonly string BackgroundLayers = string.Join(",\n", BackgroundSelectors.Append(FooterLayer));
+
+    private static IEnumerable<string> Scope(string prefix, params string[] layers) =>
+        layers.Select(layer => prefix + layer + ActivePage);
 
     private const string ElementVisibilityCheck = "element.checkVisibility({ visibilityProperty: true, opacityProperty: true })";
 
@@ -66,8 +112,15 @@ internal static class WallpaperStyle
         }
         """;
 
-    internal const string SurfaceReadyExpression = $$"""
-        [...document.querySelectorAll('{{MainSurface}}')].some({{IsVisible}})
+    // Readiness and tint only need one visible surface. A cached route can precede the visible one.
+    internal static readonly string SurfaceReadyExpression = $$"""
+        (() => {
+            const selector = '{{MainSurface}}';
+            const visible = {{IsVisible}};
+            const first = document.querySelector(selector);
+            return !!first && (visible(first) ||
+                [...document.querySelectorAll(selector)].some(element => element !== first && visible(element)));
+        })()
         """;
 
     // Verify the computed body tint, including a fully transparent tint at 100%.
@@ -87,35 +140,73 @@ internal static class WallpaperStyle
         """;
 
     // Verify that the known visible structural layers have cleared after the full stylesheet write.
-    private const string StructuralProbe = $$"""
-        const structureClear = () => {
+    private static readonly string StructuralProbe = $$"""
+        const structureClear = layers => {
             const visible = {{IsVisible}};
-            const clear = paint => paint.backgroundImage === "none" && paint.backgroundColor === "rgba(0, 0, 0, 0)";
-            // Only a layer that still paints needs a viewport check.
-            for (const layer of document.querySelectorAll(`{{BackgroundLayers}}`)) {
-                if (!clear(getComputedStyle(layer)) && visible(layer))
-                    return false;
+            const clear = paint => {
+                if (paint.backgroundImage !== "none") return false;
+                const color = paint.backgroundColor;
+                // A transparent route wrapper can retain its RGB channels or use modern color syntax.
+                return color === "rgba(0, 0, 0, 0)" || color.endsWith(" / 0)") ||
+                    (color.startsWith("rgba(") && color.endsWith(", 0)"));
+            };
+            // A new route wrapper can cover the image without matching any known shell selector.
+            // Walk up from the matched surfaces without searching every ancestor in the transcript.
+            for (const surface of layers(`{{MainSurface}}`)) {
+                for (let parent = surface.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+                    if (!clear(getComputedStyle(parent)) && visible(parent) && visible(surface))
+                        return false;
+                }
             }
-            for (const bar of document.querySelectorAll(`{{ApplicationMenuBar}}`)) {
+            // The root rules can only match the root and its direct children. Avoid querying every
+            // div in a long conversation for a possible route wrapper.
+            for (const root of layers("#root")) {
+                for (const layer of [root, ...root.children]) {
+                    if (!clear(getComputedStyle(layer)) && layer.matches(`{{RootLayers}}`) && visible(layer))
+                        return false;
+                }
+            }
+            // Only a layer that still paints needs a viewport check.
+            // Separate queries let Chromium use each selector's own fast path on a long transcript.
+            for (const selector of {{JsonSerializer.Serialize(ShellSelectors.Concat(BackgroundSelectors))}}) {
+                for (const layer of layers(selector)) {
+                    if (!clear(getComputedStyle(layer)) && visible(layer))
+                        return false;
+                }
+            }
+            for (const bar of layers(`{{ApplicationMenuBar}}`)) {
                 if (!visible(bar)) continue;
                 const paint = getComputedStyle(bar);
                 if (paint.boxShadow !== "none" || paint.backdropFilter !== "none" ||
                     (parseFloat(paint.borderBottomWidth) > 0 && paint.borderBottomColor !== "rgba(0, 0, 0, 0)"))
                     return false;
             }
-            for (const composer of document.querySelectorAll(`{{ComposerSurface}}`)) {
-                if (visible(composer) && getComputedStyle(composer).backdropFilter !== "none")
+            for (const composer of layers(`{{ComposerSurface}}`)) {
+                if (getComputedStyle(composer).backdropFilter !== "none" && visible(composer))
                     return false;
             }
-            for (const footer of document.querySelectorAll(`{{MainSurface}} {{ThreadFooter}}{{ActivePage}}`)) {
-                if (visible(footer) && (!clear(getComputedStyle(footer, "::before")) || !clear(getComputedStyle(footer, "::after"))))
+            for (const wrap of layers(`{{ComposerWrap}}`)) {
+                const paint = getComputedStyle(wrap);
+                if (parseFloat(paint.borderBottomWidth) > 0 && paint.borderBottomColor !== "rgba(0, 0, 0, 0)" && visible(wrap))
                     return false;
             }
-            for (const header of document.querySelectorAll(`{{MainSurface}} {{TaskSummaryHeader}}{{ActivePage}}`)) {
+            for (const sidebar of layers(`{{DockedSidebar}}`)) {
+                if (!clear(getComputedStyle(sidebar, "::after")) && visible(sidebar))
+                    return false;
+            }
+            // Start with the direct child instead of matching :has() against every possible parent.
+            for (const child of layers("[data-thread-scroll-footer]")) {
+                const footer = child.parentElement;
+                if (!footer?.matches(`{{FooterLayer}}`)) continue;
+                if ((!clear(getComputedStyle(footer)) || !clear(getComputedStyle(footer, "::before")) ||
+                        !clear(getComputedStyle(footer, "::after"))) && visible(footer))
+                    return false;
+            }
+            for (const header of layers(`{{SurfaceAncestor}} {{TaskSummaryHeader}}{{ActivePage}}`)) {
                 if (visible(header) && !clear(getComputedStyle(header, "::before")))
                     return false;
             }
-            for (const host of document.querySelectorAll(`{{MainSurface}} {{ReviewDiffHost}}{{ActivePage}}`)) {
+            for (const host of layers(`{{SurfaceAncestor}} {{ReviewDiffHost}}{{ActivePage}}`)) {
                 if (!visible(host) || !host.shadowRoot) continue;
                 for (const layer of host.shadowRoot.querySelectorAll("[data-diffs-header], [data-diff], [data-file]")) {
                     if (!clear(getComputedStyle(layer)) && visible(layer))
@@ -126,16 +217,27 @@ internal static class WallpaperStyle
         };
         """;
 
-    internal const string VerifyFunction = $$"""
+    internal static readonly string VerifyFunction = $$"""
         (async (expectedSurfacePercent) => {
-            const surfaceReady = () => {{SurfaceReadyExpression}};
-            if (!surfaceReady()) return "surface-missing";
             {{TintProbe}}
             {{StructuralProbe}}
-            const initialTint = verifyTint();
-            if (initialTint !== "verified") return initialTint;
+            const verifyPage = expectedImage => {
+                // Reuse matching nodes only within this synchronous pass. Decoding can change the route.
+                const matches = new Map();
+                const layers = selector => {
+                    if (!matches.has(selector)) matches.set(selector, document.querySelectorAll(selector));
+                    return matches.get(selector);
+                };
+                if (![...layers('{{MainSurface}}')].some({{IsVisible}})) return "surface-missing";
+                const tint = verifyTint();
+                if (tint !== "verified") return tint;
+                if (expectedImage && getComputedStyle(document.documentElement).backgroundImage !== expectedImage)
+                    return "background-missing";
+                return structureClear(layers) ? "verified" : "background-covered";
+            };
             // Route transitions can cover the wallpaper on several consecutive probes. Check paint before reading the image.
-            if (!structureClear()) return "background-covered";
+            const initial = verifyPage();
+            if (initial !== "verified") return initial;
             const art = getComputedStyle(document.documentElement).backgroundImage;
             if (!(art.startsWith('url("data:image/png;base64,') || art.startsWith('url("data:image/jpeg;base64,'))
                 || !art.endsWith('")'))
@@ -147,18 +249,13 @@ internal static class WallpaperStyle
             } catch {
                 return "image-unavailable";
             }
-            if (!surfaceReady()) return "surface-missing";
-            const currentTint = verifyTint();
-            if (currentTint !== "verified") return currentTint;
-            if (getComputedStyle(document.documentElement).backgroundImage !== art)
-                return "background-missing";
-            return structureClear() ? "verified" : "background-covered";
+            return verifyPage(art);
         })
         """;
 
     // A transparency change rewrites only the tint. Check that the root still has a URL image without
     // serializing or decoding it again. The full probe verifies the actual wallpaper when it is applied.
-    internal const string TintFunction = $$"""
+    internal static readonly string TintFunction = $$"""
         ((expectedSurfacePercent) => {
             if (!({{SurfaceReadyExpression}})) return "surface-missing";
             {{TintProbe}}
@@ -176,6 +273,66 @@ internal static class WallpaperStyle
     internal static string TintExpression(int transparency) =>
         FormattableString.Invariant($"{TintFunction}({WallpaperTransparency.SurfacePercent(transparency)})");
 
+    // Inherit one stable flag from the root. Repeating :has() on ancestors of shell layers
+    // forces Chromium to recheck the transcript when history, settings or the sidebar changes.
+    private static readonly byte[] ImageRules = Encoding.UTF8.GetBytes($$"""
+            ") !important;
+                --desktop-manager-wallpaper-active: 1;
+                background-position: center !important;
+                background-repeat: no-repeat !important;
+                background-size: cover !important;
+                background-attachment: fixed !important;
+            }
+            @container style(--desktop-manager-wallpaper-active: 1) {
+                {{RootLayers}},
+                {{string.Join(",\n", ShellSelectors)}},
+                {{DockedSidebar}}::after {
+                    background: transparent !important;
+                }
+            }
+            {{BackgroundLayers}} {
+                background: transparent !important;
+            }
+            {{ApplicationMenuBar}} {
+                backdrop-filter: none !important;
+                border-bottom-color: transparent !important;
+                box-shadow: none !important;
+            }
+            {{ComposerSurface}} {
+                backdrop-filter: none !important;
+            }
+            {{ComposerWrap}} {
+                border-bottom-color: transparent !important;
+            }
+            {{SurfaceAncestor}} {{Messaging}} :is(.message-row .dot-answer-part > .message-inline-actions,
+                .conversation-footer .typing-indicator:not(:empty)){{ActivePage}},
+            {{SurfaceAncestor}} :is(button[data-composer-attachment-pill],
+                [data-composer-leading-controls] button.bg-surface){{Idle}}{{ActivePage}} {
+                background-color: rgb(from var(--color-surface, Canvas) r g b / 72%) !important;
+            }
+            {{SurfaceAncestor}} button[data-composer-attachment-pill]{{Idle}}{{ActivePage}} {
+                border-color: rgb(from currentColor r g b / 22%) !important;
+            }
+            {{StickyHeader}} {
+                background-color: rgb(from var(--color-surface, Canvas) r g b / 88%) !important;
+            }
+            {{StickyHeader}}::after {
+                background-image: linear-gradient(to bottom, rgb(from var(--color-surface, Canvas) r g b / 88%), transparent) !important;
+            }
+            {{SurfaceAncestor}} {{ReviewDiffHost}}{{ActivePage}} {
+                /* The shadow tree derives its wallpaper-facing background from this inherited token. */
+                --color-surface: transparent !important;
+            }
+            {{ApplicationMenuShell}} :is(#application-menu-content[data-radix-menubar-content], [data-radix-menubar-sub-content]) {
+                background-color: rgb(from var(--color-codex-application-menu, Canvas) r g b / 80%) !important;
+            }
+            {{SurfaceAncestor}} {{TaskSummaryHeader}}{{ActivePage}}::before,
+            {{FooterLayer}}::before,
+            {{FooterLayer}}::after {
+                background: transparent !important;
+            }
+            """);
+
     internal static void WriteCss(ValidatedTheme theme, Utf8JsonWriter writer, CancellationToken cancellationToken)
     {
         theme.Manifest.Validate();
@@ -190,58 +347,40 @@ internal static class WallpaperStyle
         // Chromium drops a declaration that mixes var() with a multi-megabyte data URL, so the
         // wallpaper and its tint stay in separate rules on separate elements. The tint lives in its
         // own stylesheet, so changing the transparency never repeats this transfer.
+        // Register this once with the image. Re-registering it on each slider tick invalidates the document.
+        // A negative initial value cannot satisfy the probe when the tint sheet goes missing.
         var prefix = $$"""
             {{theme.Manifest.Css}}
+            @property --desktop-manager-wallpaper-tint {
+                syntax: "<percentage>";
+                inherits: false;
+                initial-value: -1%;
+            }
             html:has({{MainSurface}}) {
                 background-image: url("data:{{mime}};base64,
             """;
-        const string suffix = $$"""
-            ") !important;
-                background-position: center !important;
-                background-repeat: no-repeat !important;
-                background-size: cover !important;
-                background-attachment: fixed !important;
-            }
-            {{BackgroundLayers}} {
-                background: transparent !important;
-            }
-            {{ApplicationMenuBar}} {
-                backdrop-filter: none !important;
-                border-bottom-color: transparent !important;
-                box-shadow: none !important;
-            }
-            {{ComposerSurface}} {
-                backdrop-filter: none !important;
-            }
-            {{MainSurface}} {{ReviewDiffHost}}{{ActivePage}} {
-                /* The shadow tree derives its wallpaper-facing background from this inherited token. */
-                --color-surface: transparent !important;
-            }
-            {{ApplicationMenuShell}} :is(#application-menu-content[data-radix-menubar-content], [data-radix-menubar-sub-content]) {
-                background-color: rgb(from var(--color-codex-application-menu, Canvas) r g b / 80%) !important;
-            }
-            {{MainSurface}} {{TaskSummaryHeader}}{{ActivePage}}::before,
-            {{MainSurface}} {{ThreadFooter}}{{ActivePage}}::before,
-            {{MainSurface}} {{ThreadFooter}}{{ActivePage}}::after {
-                background: transparent !important;
-            }
-            """;
-
-        writer.WriteStringValueSegment(prefix.AsSpan(), isFinalSegment: false);
-        const int charactersPerBlock = 4 * 1024;
-        const int bytesPerBlock = charactersPerBlock / 4 * 3;
-        Span<char> encoded = stackalloc char[charactersPerBlock];
+        writer.WriteStringValueSegment(Encoding.UTF8.GetBytes(prefix), isFinalSegment: false);
+        const int encodedBlock = 4 * 1024;
+        const int bytesPerBlock = encodedBlock / 4 * 3;
+        Span<byte> encoded = stackalloc byte[encodedBlock];
         var remaining = theme.WallpaperBytes.Span;
         while (!remaining.IsEmpty)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var length = Math.Min(remaining.Length, bytesPerBlock);
-            if (!Convert.TryToBase64Chars(remaining[..length], encoded, out var written))
+            if (Base64.EncodeToUtf8(remaining[..length], encoded, out var consumed, out var written) != OperationStatus.Done)
                 throw new InvalidOperationException("Unable to encode the wallpaper.");
             writer.WriteStringValueSegment(encoded[..written], isFinalSegment: false);
-            remaining = remaining[length..];
+            remaining = remaining[consumed..];
         }
-        writer.WriteStringValueSegment(suffix.AsSpan(), isFinalSegment: true);
+        // A single large suffix can make Utf8JsonWriter grow and copy the entire multi-megabyte request.
+        ReadOnlySpan<byte> rules = ImageRules;
+        while (rules.Length > encodedBlock)
+        {
+            writer.WriteStringValueSegment(rules[..encodedBlock], isFinalSegment: false);
+            rules = rules[encodedBlock..];
+        }
+        writer.WriteStringValueSegment(rules, isFinalSegment: true);
     }
 
     /// <summary>
@@ -257,7 +396,7 @@ internal static class WallpaperStyle
             ? "transparent"
             : "rgb(from var(--color-token-main-surface-primary, var(--color-surface, Canvas)) r g b / var(--desktop-manager-wallpaper-tint))";
         writer.WriteStringValue($$"""
-            body:has({{MainSurface}}) {
+            {{ActiveShell}} {
                 --desktop-manager-wallpaper-tint: {{percent}}%;
                 background-color: {{color}} !important;
                 background-image: none !important;

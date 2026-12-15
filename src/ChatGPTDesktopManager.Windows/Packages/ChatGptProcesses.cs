@@ -9,7 +9,8 @@ namespace ChatGPTDesktopManager.Windows.Packages;
 
 public sealed record ChatGptProcessState(IReadOnlyList<DateTimeOffset> StartTimes, bool HasUnknownProcess)
 {
-    public bool HasExited => !HasUnknownProcess && StartTimes.Count == 0;
+    public bool AccessDenied { get; init; }
+    public bool HasExited => !HasUnknownProcess && !AccessDenied && StartTimes.Count == 0;
 }
 
 public static class ChatGptProcesses
@@ -26,6 +27,7 @@ public static class ChatGptProcesses
     {
         var times = new List<DateTimeOffset>();
         var unknown = false;
+        var denied = false;
         var processes = Process.GetProcessesByName("ChatGPT");
         try
         {
@@ -37,6 +39,7 @@ public static class ChatGptProcesses
                     using var handle = OpenProcess(QueryLimitedInformation, false, process.Id);
                     if (handle.IsInvalid)
                     {
+                        denied |= Marshal.GetLastWin32Error() == 5;
                         unknown |= !process.HasExited;
                         continue;
                     }
@@ -48,15 +51,17 @@ public static class ChatGptProcesses
                         continue;
                     if (result != 0)
                     {
+                        denied |= result == 5;
                         unknown |= !process.HasExited;
                         continue;
                     }
                     if (family.ToString() == PackageRelease.OfficialFamily)
                         times.Add(process.StartTime);
                 }
-                catch (Win32Exception)
+                catch (Win32Exception error)
                 {
                     unknown = true;
+                    denied |= error.NativeErrorCode == 5;
                 }
                 catch (InvalidOperationException)
                 {
@@ -69,13 +74,14 @@ public static class ChatGptProcesses
             foreach (var process in processes)
                 process.Dispose();
         }
-        return new ChatGptProcessState(times, unknown);
+        return new ChatGptProcessState(times, unknown) { AccessDenied = denied };
     }
 
     internal static void ForceCloseOfficial(string expectedPath)
     {
         using var current = Process.GetCurrentProcess();
         var session = current.SessionId;
+        var denied = false;
         var processes = Process.GetProcessesByName("ChatGPT");
         try
         {
@@ -89,12 +95,15 @@ public static class ChatGptProcesses
                     var started = process.StartTime.ToUniversalTime();
                     using var handle = OpenProcess(QueryLimitedInformation | Synchronize | Terminate, false, process.Id);
                     // Never reopen by PID between verifying identity and terminating the process.
-                    if (IsSameOfficialProcess(handle, started, expectedPath))
-                        TerminateProcess(handle, 1);
+                    if (handle.IsInvalid)
+                        denied |= Marshal.GetLastWin32Error() == 5;
+                    else if (IsSameOfficialProcess(handle, started, expectedPath) && !TerminateProcess(handle, 1))
+                        denied |= Marshal.GetLastWin32Error() == 5;
                 }
                 catch (Exception error) when (error is Win32Exception or InvalidOperationException or ArgumentException)
                 {
                     // A process may have exited. A fresh process inventory decides whether exit is safe.
+                    denied |= error is Win32Exception { NativeErrorCode: 5 };
                 }
             }
         }
@@ -103,6 +112,8 @@ public static class ChatGptProcesses
             foreach (var process in processes)
                 process.Dispose();
         }
+        if (denied)
+            throw new UnauthorizedAccessException("Windows denied access to a process.");
     }
 
     internal static bool IsSameOfficialProcess(int processId, DateTime started, string expectedPath)
@@ -137,7 +148,7 @@ public static class ChatGptProcesses
         }
     }
 
-    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool TerminateProcess(SafeProcessHandle process, uint exitCode);
 

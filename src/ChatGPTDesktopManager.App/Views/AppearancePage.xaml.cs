@@ -23,6 +23,7 @@ public sealed partial class AppearancePage : Page
     private CancellationTokenSource? _preview;
     private XamlRoot? _previewRoot;
     private double _previewScale;
+    private bool _previewSuspended;
     private bool _pickerOpen;
     private bool _loadedOnce;
     private bool _dialogOpen;
@@ -83,10 +84,25 @@ public sealed partial class AppearancePage : Page
         if (_previewRoot is { } root)
             root.Changed -= OnPreviewRootChanged;
         _previewRoot = null;
+        ReleasePreview();
+        await FlushPendingTransparencyAsync();
+    }
+
+    internal void SetPreviewSuspended(bool suspended)
+    {
+        if (_previewSuspended == suspended)
+            return;
+        _previewSuspended = suspended;
+        if (suspended)
+            ReleasePreview();
+        else
+            _ = ShowPreviewAsync();
+    }
+
+    private void ReleasePreview()
+    {
         _preview?.Cancel();
-        var flushing = FlushPendingTransparencyAsync();
         SetPreview(null);
-        await flushing;
     }
 
     private async void OnPreviewRootChanged(XamlRoot sender, XamlRootChangedEventArgs e)
@@ -151,14 +167,16 @@ public sealed partial class AppearancePage : Page
         RefreshStatus();
         if (e.PropertyName == nameof(AppearanceViewModel.Selected))
         {
+            var selection = ViewModel.Selected;
             await FlushPendingTransparencyAsync();
-            await ShowPreviewAsync();
+            if (ReferenceEquals(selection, ViewModel.Selected))
+                await ShowPreviewAsync();
         }
     }
 
     private async Task ShowPreviewAsync(bool keepCurrentImage = false)
     {
-        if (!IsLoaded || _previewRoot is not { } root)
+        if (_previewSuspended || !IsLoaded || _previewRoot is not { } root)
             return;
 
         _preview?.Cancel();
@@ -220,6 +238,15 @@ public sealed partial class AppearancePage : Page
 
     private async void OnStartSession(object sender, RoutedEventArgs e) =>
         await ViewModel.StartSessionAsync(consent: true);
+
+    private async void OnCloseForEnable(object sender, RoutedEventArgs e)
+    {
+        if (!ViewModel.CanForceCloseForEnable)
+            return;
+        var confirmed = await ConfirmAsync("ThemeCloseForEnableTitle", Strings.Get("ThemeCloseForEnableMessage"),
+            "ThemeCloseForEnableConfirm");
+        await ViewModel.ForceCloseAndStartAsync(confirmed);
+    }
 
     private async void OnApply(object sender, RoutedEventArgs e) => await ViewModel.ApplyAsync();
     private async void OnPause(object sender, RoutedEventArgs e) => await ViewModel.PauseAsync();
@@ -327,6 +354,10 @@ public sealed partial class AppearancePage : Page
         var canPause = open && ViewModel.SessionState == ThemeApplicationState.Applied;
         var canResume = open && ViewModel.SessionState == ThemeApplicationState.Paused;
         SessionHint.Visibility = risk ? Visibility.Collapsed : Visibility.Visible;
+        var working = ViewModel.IsBusy && ViewModel.SessionStatusKey is "ThemeClosingForEnable" or "ThemeStarting" or "ThemeWorking";
+        SessionProgress.IsActive = working;
+        SessionProgress.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
+        CloseForEnableButton.Visibility = ViewModel.CanForceCloseForEnable ? Visibility.Visible : Visibility.Collapsed;
         ThemeList.Visibility = ViewModel.Themes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         StartButton.Visibility = risk ? Visibility.Collapsed : Visibility.Visible;
         ApplyButton.Visibility = open ? Visibility.Visible : Visibility.Collapsed;

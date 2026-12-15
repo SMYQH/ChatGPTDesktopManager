@@ -19,6 +19,8 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     private readonly Microsoft.UI.WindowId _windowId;
     private static string AppDataDirectory => UpdateSettings.DataDirectory;
     private readonly WindowsChatGptRendererSession _renderer = new(AppDataDirectory, AppActivityLog.Log);
+    private ThemeApplicationService? _themeSession;
+    private ThemeApplicationService ThemeSession => _themeSession ??= new ThemeApplicationService(_renderer);
     private readonly Dictionary<ShellSection, UIElement> _pages = new();
     public event Action<bool>? ThemeRiskChanged;
     public bool ThemeRisk => _renderer.PortStatus != CdpPortStatus.Closed;
@@ -35,9 +37,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         InitializeComponent();
 
         ProtocolNotice.Title = Strings.Get("ProtocolReceived");
-        ThemeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
-        ThemeNotice.Message = Strings.Get("ThemePortWarning.Text");
-        SetNotice(ThemeNotice, ThemeRisk);
+        RefreshThemeNotice(_renderer.PortStatus);
         _renderer.RecoveryStateChanged += (_, _) => QueueThemeRiskUpdate();
 
         foreach (var section in _viewModel.Sections)
@@ -67,9 +67,15 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         if (!ThemeRisk)
             return true;
 
-        ThemeNotice.Title = Strings.Get("ThemeMustRestoreBeforeExit");
+        RefreshThemeNotice(_renderer.PortStatus, "ThemeMustRestoreBeforeExit");
         Select(ShellSection.Appearance);
         return false;
+    }
+
+    private void OnContentSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        // Keep both the warning and the page reachable at large text sizes and short window heights.
+        WarningViewport.MaxHeight = args.NewSize.Height * 0.6;
     }
 
     private async void OnForceExit(object sender, RoutedEventArgs args)
@@ -110,13 +116,12 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         try
         {
             await FlushWallpaperTransparencyAsync();
-            var result = await _renderer.PrepareForExitAsync(forceClose);
+            var result = await ThemeSession.PrepareForExitAsync(() => _renderer.PrepareForExitAsync(forceClose));
             if (result.PortStatus != CdpPortStatus.Closed || ThemeRisk)
             {
-                if (!result.RecordCleanupFailed && hideToTray?.Invoke() == true)
-                    return;
-
-                ThemeNotice.Title = Strings.Get(result.RecordCleanupFailed ? "ThemeRestoreRecordBlocked" :
+                AppearanceModel?.ReportBlockedExit();
+                var hidden = !result.RecordCleanupFailed && hideToTray?.Invoke() == true;
+                RefreshThemeNotice(_renderer.PortStatus, hidden ? null :
                     forceClose ? "ThemeForceExitFailed" : "ThemeMustRestoreBeforeExit");
                 return;
             }
@@ -162,6 +167,12 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     public AppearanceViewModel? AppearanceModel =>
         (_pages.GetValueOrDefault(ShellSection.Appearance) as AppearancePage)?.ViewModel;
 
+    internal void SetPreviewSuspended(bool suspended)
+    {
+        if (_pages.GetValueOrDefault(ShellSection.Appearance) is AppearancePage page)
+            page.SetPreviewSuspended(suspended);
+    }
+
     internal Task FlushWallpaperTransparencyAsync() =>
         (_pages.GetValueOrDefault(ShellSection.Appearance) as AppearancePage)?.FlushPendingTransparencyAsync()
         ?? Task.CompletedTask;
@@ -199,12 +210,21 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         notice.IsOpen = open;
     }
 
+    private bool RefreshThemeNotice(CdpPortStatus status, string? exitFailureKey = null)
+    {
+        var themeRisk = status != CdpPortStatus.Closed;
+        var sessionStatusKey = _themeSession?.RecordCleanupFailed == true
+            ? "ThemeRestoreRecordBlocked" : AppearanceModel?.SessionStatusKey;
+        var warning = _viewModel.GetThemeWarning(status, sessionStatusKey, exitFailureKey);
+        ThemeNotice.Title = Strings.Get(warning.Title);
+        ThemeNotice.Message = Strings.Get(warning.Message);
+        SetNotice(ThemeNotice, themeRisk);
+        return themeRisk;
+    }
+
     private void QueueThemeRiskUpdate() => DispatcherQueue.TryEnqueue(() =>
     {
-        var themeRisk = ThemeRisk;
-        SetNotice(ThemeNotice, themeRisk);
-        if (!themeRisk)
-            ThemeNotice.Title = Strings.Get("ThemeSessionTitle.Text");
+        var themeRisk = RefreshThemeNotice(_renderer.PortStatus);
         ThemeRiskChanged?.Invoke(themeRisk);
     });
 
@@ -285,7 +305,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             var policy = new ManagedUpdatePolicyService(new ElevatedManagedPolicyCommands(), async (applied, token) =>
             {
                 var running = await ChatGptProcesses.ReadAsync(token);
-                return !running.HasUnknownProcess && running.StartTimes.Count > 0
+                return !running.HasUnknownProcess && !running.AccessDenied && running.StartTimes.Count > 0
                     && running.StartTimes.All(start => start > applied);
             }, TimeProvider.System);
             return new UpdatesPage(packages, _windowId, new ManagedUpdatePolicyViewModel(policy, AppActivityLog.Log),
@@ -298,10 +318,9 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             var importer = new SafeThemeArchiveImporter();
             var store = new LocalThemeStore(directory, importer);
             var library = new ThemeLibrary(importer, store);
-            var session = new ThemeApplicationService(_renderer);
-            var model = new AppearanceViewModel(library, session, AppActivityLog.Log,
-                new LocalWallpaperTransparencyStore(UpdateSettings.DataDirectory));
-            session.ConnectionLost += (_, _) => DispatcherQueue.TryEnqueue(model.ReportConnectionLost);
+            var model = new AppearanceViewModel(library, ThemeSession, AppActivityLog.Log,
+                new LocalWallpaperTransparencyStore(UpdateSettings.DataDirectory), _renderer.CloseForEnableAsync);
+            ThemeSession.ConnectionLost += (_, _) => DispatcherQueue.TryEnqueue(model.ReportConnectionLost);
             model.PropertyChanged += (_, args) =>
             {
                 if (args.PropertyName == nameof(AppearanceViewModel.IsBusy))

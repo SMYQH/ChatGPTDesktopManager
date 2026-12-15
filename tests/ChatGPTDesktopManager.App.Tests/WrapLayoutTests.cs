@@ -6,6 +6,33 @@ namespace ChatGPTDesktopManager.App.Tests;
 public sealed class WrapLayoutTests
 {
     [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public void Warning_actions_keep_spacing_at_fractional_scale_and_with_wrapped_labels(double scale)
+    {
+        // Exercise measured-size inputs for short and long labels. Real font metrics require WinUI.
+        foreach (var (restore, exit) in new[] { (105, 182), (159, 242) })
+        foreach (var zoom in new[] { 1.0, 1.5, 2.0 })
+        foreach (var available in new[] { 216, 320, 1040 })
+        {
+            Size Button(double width) => new(Math.Min(available, Math.Ceiling(width * zoom * scale) / scale),
+                12 + Math.Ceiling(width * zoom / available) * 20 * zoom);
+            var layout = new WrapLayout(available);
+            var first = layout.Place(Button(restore));
+            var second = layout.Place(Button(exit));
+            Assert.InRange(second.Right, 1, available);
+            if (first.Width + 8 + second.Width > available)
+                Assert.Equal(first.Bottom + 8, second.Top);
+            else
+                Assert.Equal(0, second.Top);
+            Assert.Equal(Math.Max(first.Bottom, second.Bottom), layout.DesiredSize.Height);
+        }
+    }
+
+    [Theory]
     [InlineData(64, 136, 1.25)]
     [InlineData(117, 195, 1.5)]
     [InlineData(158, 242, 1.75)]

@@ -247,11 +247,12 @@ internal sealed class LoopbackCdpConnection : IDisposable
             ?? throw new InvalidDataException("No stylesheet was created.");
     }
 
-    private static ReadOnlyMemory<byte> WriteStyleRequest(int id, string styleSheetId,
+    internal static ReadOnlyMemory<byte> WriteStyleRequest(int id, string styleSheetId,
         Action<Utf8JsonWriter>? writeStyle, int wallpaperBytes)
     {
+        // Reserve room for the structural rules and up to 8 KiB of user CSS after JSON escaping.
         var buffer = wallpaperBytes > 0
-            ? new ArrayBufferWriter<byte>(checked(Base64.GetMaxEncodedToUtf8Length(wallpaperBytes) + 32 * 1024))
+            ? new ArrayBufferWriter<byte>(checked(Base64.GetMaxEncodedToUtf8Length(wallpaperBytes) + 48 * 1024))
             : new ArrayBufferWriter<byte>();
         // The debugger reads this as UTF-8 JSON over WebSocket. Base64 characters can go on the wire unchanged.
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))

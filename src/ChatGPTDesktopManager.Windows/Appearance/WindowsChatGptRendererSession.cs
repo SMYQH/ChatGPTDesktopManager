@@ -24,7 +24,8 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
     private readonly Action<string> _forceClose;
 
     private readonly IDiagnosticLog? _diagnostics;
-    private volatile bool _restartRequired;
+    private readonly object _recoveryState = new();
+    private bool _restartRequired;
     private LoopbackCdpConnection? _connection;
     private int? _processId;
     public event EventHandler? ConnectionLost;
@@ -50,12 +51,35 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         _restartRequired = File.Exists(_pending);
     }
 
-    public CdpPortStatus PortStatus => _connection is { IsOpen: true }
-        ? CdpPortStatus.Open
-        : _restartRequired || File.Exists(_pending) ? CdpPortStatus.ClosureUnconfirmed : CdpPortStatus.Closed;
+    public CdpPortStatus PortStatus
+    {
+        get
+        {
+            if (_connection is { IsOpen: true })
+                return CdpPortStatus.Open;
+
+            lock (_recoveryState)
+            {
+                // A marker discovered after startup carries the same risk as one present at startup.
+                // Only verified process exit can clear it, even if the file disappears first.
+                if (!_restartRequired && File.Exists(_pending))
+                    _restartRequired = true;
+                return _restartRequired ? CdpPortStatus.ClosureUnconfirmed : CdpPortStatus.Closed;
+            }
+        }
+    }
+
+    private Task<CdpCapability?> CheckDreamSkinAsync(CancellationToken cancellationToken) =>
+        Task.Run(() => DreamSkinSession.GetBlockReason(_dreamSkinState), cancellationToken);
 
     public async Task<RendererConnectionResult> StartAsync(CancellationToken cancellationToken, bool useWallpaperProfile = false)
     {
+        RendererConnectionResult BlockedStart(CdpCapability reason)
+        {
+            var current = PortStatus;
+            return new(current == CdpPortStatus.Closed ? reason : CdpCapability.AppMustExit, current);
+        }
+
         var elapsed = Stopwatch.StartNew();
         await _diagnostics.RecordAsync("appearance", useWallpaperProfile ? "launch-wallpaper-profile" : "launch-current-profile")
             .ConfigureAwait(false);
@@ -65,19 +89,18 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         var failure = CdpCapability.Unknown;
         try
         {
-            var conflict = await Task.Run(() => DreamSkinSession.GetBlockReason(_dreamSkinState), cancellationToken)
-                .ConfigureAwait(false);
-            if (conflict is { } reason)
-                return new(reason, CdpPortStatus.Closed);
+            if (await CheckDreamSkinAsync(cancellationToken).ConfigureAwait(false) is { } reason)
+                return BlockedStart(reason);
 
             var app = await _readProcesses(cancellationToken).ConfigureAwait(false);
-            if (!app.HasExited)
-                return new(CdpCapability.AppMustExit, CdpPortStatus.Closed);
+            var status = PortStatus;
+            if (!app.HasExited || status != CdpPortStatus.Closed)
+                return new(CdpCapability.AppMustExit, status);
 
             var executable = await Task.Run(() => _findOfficialExecutable(useWallpaperProfile), cancellationToken)
                 .ConfigureAwait(false);
             if (executable is null)
-                return new(CdpCapability.OfficialAppUnavailable, CdpPortStatus.Closed);
+                return BlockedStart(CdpCapability.OfficialAppUnavailable);
 
             failure = CdpCapability.AppActivationFailed;
             int? port = useWallpaperProfile ? null : ChatGptDebugLauncher.SelectLoopbackPort();
@@ -85,9 +108,12 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 await Task.Run(() => PrepareWallpaperProfile(_wallpaperProfile), cancellationToken).ConfigureAwait(false);
 
             // Package lookup and profile preparation can take time. Confirm exit again immediately before launch.
+            if (await CheckDreamSkinAsync(cancellationToken).ConfigureAwait(false) is { } conflict)
+                return BlockedStart(conflict);
             var launchState = await _readProcesses(cancellationToken).ConfigureAwait(false);
-            if (!launchState.HasExited)
-                return new(CdpCapability.AppMustExit, PortStatus);
+            status = PortStatus;
+            if (!launchState.HasExited || status != CdpPortStatus.Closed)
+                return new(CdpCapability.AppMustExit, status);
 
             var activation = await ActivateWithRecoveryAsync(
                 () => _launch(executable, useWallpaperProfile, port), cancellationToken).ConfigureAwait(false);
@@ -204,7 +230,8 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_pending)!);
         using var journal = new FileStream(_pending, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-        _restartRequired = true;
+        lock (_recoveryState)
+            _restartRequired = true;
         journal.WriteByte(1);
         journal.Flush(flushToDisk: true);
     }
@@ -386,6 +413,73 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         }
     }
 
+    // This action only handles the blocked start. It must never clear a running session's recovery record.
+    public async Task<ChatGptCloseResult> CloseForEnableAsync()
+    {
+        if (PortStatus != CdpPortStatus.Closed)
+            return ChatGptCloseResult.Unverified;
+        try
+        {
+            var snapshot = await _readProcesses(CancellationToken.None).ConfigureAwait(false);
+            return await CloseVerifiedProcessesAsync(snapshot, beforeEnable: true).ConfigureAwait(false);
+        }
+        catch (Exception error) when (ChatGptDebugLauncher.IsAccessDenied(error))
+        {
+            return ChatGptCloseResult.AccessDenied;
+        }
+        catch (Exception error) when (IsRendererError(error))
+        {
+            return ChatGptCloseResult.Failed;
+        }
+    }
+
+    private async Task<ChatGptCloseResult> CloseVerifiedProcessesAsync(ChatGptProcessState snapshot, bool beforeEnable)
+    {
+        if (snapshot.HasExited)
+            return ChatGptCloseResult.Exited;
+        if (snapshot.StartTimes.Count == 0)
+            return snapshot.AccessDenied ? ChatGptCloseResult.AccessDenied : ChatGptCloseResult.Unverified;
+
+        var executable = await Task.Run(() => _findOfficialExecutable(true)).ConfigureAwait(false);
+        if (executable is null)
+            return ChatGptCloseResult.Unverified;
+        if (beforeEnable)
+        {
+            // A conflicting session can appear while the save-work confirmation is open.
+            var conflict = await CheckDreamSkinAsync(CancellationToken.None).ConfigureAwait(false);
+            if (conflict is not null)
+                return conflict == CdpCapability.DreamSkinActive
+                    ? ChatGptCloseResult.DreamSkinActive : ChatGptCloseResult.DreamSkinStateUnverified;
+            if (PortStatus != CdpPortStatus.Closed)
+                return ChatGptCloseResult.Unverified;
+        }
+
+        var denied = false;
+        try
+        {
+            await Task.Run(() => _forceClose(executable)).ConfigureAwait(false);
+        }
+        catch (Exception error) when (ChatGptDebugLauncher.IsAccessDenied(error))
+        {
+            denied = true;
+        }
+
+        // A successful termination request does not imply that the background processes have stopped.
+        var wait = Stopwatch.StartNew();
+        while (true)
+        {
+            var remaining = await _readProcesses(CancellationToken.None).ConfigureAwait(false);
+            if (remaining.HasExited)
+                return ChatGptCloseResult.Exited;
+            if (remaining.HasUnknownProcess || remaining.AccessDenied)
+                return denied || remaining.AccessDenied ? ChatGptCloseResult.AccessDenied : ChatGptCloseResult.Unverified;
+            // A denial for one process must not cut short the wait for other verified processes to exit.
+            if (wait.Elapsed >= TimeSpan.FromSeconds(5))
+                return denied ? ChatGptCloseResult.AccessDenied : ChatGptCloseResult.StillRunning;
+            await Task.Delay(100).ConfigureAwait(false);
+        }
+    }
+
     private enum SessionAction { Restore, Exit, ForceExit }
 
     public Task<RendererRestoreResult> RestoreAsync(CancellationToken cancellationToken) =>
@@ -403,21 +497,10 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         {
             var process = await _readProcesses(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (action == SessionAction.ForceExit && process.StartTimes.Count > 0)
-            {
-                var executable = await Task.Run(() => _findOfficialExecutable(true)).ConfigureAwait(false);
-                if (executable is null)
-                    return new(false, PortStatus);
-                await Task.Run(() => _forceClose(executable)).ConfigureAwait(false);
-                var wait = Stopwatch.StartNew();
-                process = await _readProcesses(cancellationToken).ConfigureAwait(false);
-                while (!process.HasExited && !process.HasUnknownProcess && wait.Elapsed < TimeSpan.FromSeconds(5))
-                {
-                    await Task.Delay(100, cancellationToken).ConfigureAwait(false);
-                    process = await _readProcesses(cancellationToken).ConfigureAwait(false);
-                }
-            }
-            if (!process.HasExited)
+            var exited = action == SessionAction.ForceExit
+                ? await CloseVerifiedProcessesAsync(process, beforeEnable: false).ConfigureAwait(false) == ChatGptCloseResult.Exited
+                : process.HasExited;
+            if (!exited)
             {
                 // A blocked exit must leave the live wallpaper and its recovery record intact.
                 if (action != SessionAction.Restore)
@@ -442,7 +525,8 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 return new(true, CdpPortStatus.ClosureUnconfirmed) { RecordCleanupFailed = true };
             }
 
-            return new(true, CdpPortStatus.Closed);
+            // Another session may already have written a new record during cleanup.
+            return new(true, PortStatus);
         }
         catch (Exception error) when (IsRendererError(error))
         {
@@ -460,7 +544,8 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         {
             // The marker's directory was already removed.
         }
-        _restartRequired = false;
+        lock (_recoveryState)
+            _restartRequired = false;
         RecoveryStateChanged?.Invoke(this, EventArgs.Empty);
     }
 

@@ -13,7 +13,8 @@
                           IsEnabled="False" />
             <TextBlock x:Name="PolicyStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             <Button x:Name="RefreshButton" x:Uid="PolicyRefresh" Command="{x:Bind ViewModel.RefreshCommand}"
-                    HorizontalAlignment="Left" />
+                    HorizontalAlignment="Left"
+                    ContentTemplate="{StaticResource WrappingButtonLabel}" />
         </StackPanel>
     </Border>
 </UserControl>

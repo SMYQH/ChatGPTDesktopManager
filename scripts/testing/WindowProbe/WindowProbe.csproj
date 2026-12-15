@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+    <ProjectReference Include="../../../src/ChatGPTDesktopManager.Core/ChatGPTDesktopManager.Core.csproj" />
+    <InternalsVisibleTo Include="ChatGPTDesktopManager.Windows.Tests" />
+  </ItemGroup>
+</Project>

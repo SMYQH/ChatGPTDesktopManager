@@ -30,8 +30,31 @@ public sealed class WallpaperStyleTests
         Assert.True(css.IndexOf("html:has(", StringComparison.Ordinal) < image,
             "The wallpaper image belongs to the root element.");
         // The tint lives in its own stylesheet, so a transparency change never repeats this transfer.
-        Assert.DoesNotContain("--desktop-manager-wallpaper-tint", css, StringComparison.Ordinal);
+        const string registration = "@property --desktop-manager-wallpaper-tint";
+        Assert.Contains(registration, css, StringComparison.Ordinal);
+        Assert.Contains("inherits: false;", css, StringComparison.Ordinal);
+        Assert.DoesNotContain("--desktop-manager-wallpaper-tint", css.Replace(registration, "", StringComparison.Ordinal),
+            StringComparison.Ordinal);
         Assert.DoesNotContain("backdrop-filter: blur(", css, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WallpaperDoesNotQueryEveryMessageAncestorOrClearArbitraryButtons()
+    {
+        var css = await RenderCssAsync(await CreateWallpaperThemeAsync(jpeg: false));
+        foreach (var rules in new[] { css, WallpaperStyle.VerifyExpression(60) })
+        {
+            Assert.DoesNotContain("body :has(", rules, StringComparison.Ordinal);
+            Assert.DoesNotContain("*:has(", rules, StringComparison.Ordinal);
+            // An unqualified footer :has() checks unrelated message descendants during route changes.
+            Assert.DoesNotContain(".thread-scroll-container > :has(", rules, StringComparison.Ordinal);
+            Assert.Contains("[data-app-shell-frame]", rules, StringComparison.Ordinal);
+            Assert.Contains("[data-app-shell-floating-left-panel]", rules, StringComparison.Ordinal);
+            Assert.Contains("[data-thread-scroll-footer]", rules, StringComparison.Ordinal);
+            Assert.Contains("[data-app-shell-pane-content-viewport]", rules, StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain("MutationObserver", WallpaperStyle.VerifyFunction, StringComparison.Ordinal);
+        Assert.DoesNotContain("@property", RenderTint(60), StringComparison.Ordinal);
     }
 
     [Fact]

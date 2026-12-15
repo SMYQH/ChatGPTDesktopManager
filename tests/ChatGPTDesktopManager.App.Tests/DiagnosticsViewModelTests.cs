@@ -1,6 +1,7 @@
 using System.Reflection;
 using ChatGPTDesktopManager.App.Services;
 using ChatGPTDesktopManager.App.ViewModels;
+using ChatGPTDesktopManager.App.Views;
 using ChatGPTDesktopManager.Application.Diagnostics;
 using ChatGPTDesktopManager.Windows.Diagnostics;
 
@@ -214,6 +215,22 @@ public sealed class DiagnosticsViewModelTests
         Assert.Equal(issue ? 1 : 0, model.IssueCount);
         Assert.Equal(model.IssueCount, model.VisibleEvents.Count);
         Assert.Equal(1, model.EventCount);
+    }
+
+    [Theory]
+    [InlineData("appearance", "start-close-denied", "ThemeCloseDenied")]
+    [InlineData("appearance", "start-close-unverified", "ThemeCloseUnverified")]
+    [InlineData("appearance", "start-close-pending", "ThemeClosePending")]
+    [InlineData("appearance", "start-restore-pending", "ThemeRestorePending")]
+    [InlineData("appearance", "start-close-failed", "ThemeCloseFailed")]
+    [InlineData("install", "deploy-registration-mismatch", "DiagnosticRegistrationMismatch")]
+    public async Task Issue_filter_preserves_specific_recovery_advice(string feature, string name, string key)
+    {
+        var model = new DiagnosticsViewModel(new LogStub($"{DateTimeOffset.UtcNow:O}\t{feature}\t{name}\n"),
+            new ClipboardProbe()) { IssuesOnly = true };
+        await model.RefreshCommand.ExecuteAsync(null);
+        var issue = Assert.Single(model.VisibleEvents);
+        Assert.Equal(key, DiagnosticRow.AdviceKey(issue.Feature, issue.Name));
     }
 
     [Fact]

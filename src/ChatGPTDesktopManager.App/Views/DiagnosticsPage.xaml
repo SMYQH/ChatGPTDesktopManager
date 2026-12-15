@@ -14,6 +14,7 @@
                 <TextBlock x:Uid="DiagnosticsDescription" Style="{StaticResource SecondaryTextStyle}" />
                 <controls:WrapPanel>
                     <Button x:Uid="DiagnosticsCopyButton" Command="{x:Bind ViewModel.CopyLogCommand}"
+                            AutomationProperties.AutomationId="DiagnosticsCopyButton"
                             ContentTemplate="{StaticResource WrappingButtonLabel}"
                             Style="{StaticResource AccentButtonStyle}" />
                     <Button x:Uid="DiagnosticsRefresh" Command="{x:Bind ViewModel.RefreshCommand}"
@@ -27,7 +28,7 @@
             </StackPanel>
         </Border>
         <Border Style="{StaticResource SettingsCardStyle}">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="10">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                     <SymbolIcon Symbol="Clock" Style="{StaticResource CardIconStyle}" />
                     <TextBlock Grid.Column="1" x:Uid="DiagnosticsActivity" Style="{StaticResource CardHeadingStyle}" />

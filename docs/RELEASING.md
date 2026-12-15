@@ -66,7 +66,7 @@ The same run checks the pixels before applying a wallpaper, after applying it, a
 
 ## Signed-in wallpaper regression
 
-Run in an authorized desktop session using the current ChatGPT profile. Record the ChatGPT build and manager commit. Use a test conversation if capturing evidence.
+Run in an authorized, isolated desktop session using a dedicated test account's current ChatGPT profile. Record the ChatGPT build and manager commit. Use only synthetic conversations for evidence.
 
 1. Fully quit ChatGPT. Select a PNG wallpaper over 2.25 MB to exercise the multi-megabyte CSS data URL. Read the inline debugger warning and enable in-app themes. Confirm the warning appears during startup and ChatGPT opens signed in to the existing account without a profile prompt. Record the ChatGPT browser PID, start time, and IPv4 loopback listener owner.
 2. At 30% and 60%, check the title bar, menu strip, central Settings panel, home and conversation composers, attachment area, disclaimer, task diff, top fade, and thread footer. Open the task's Changes pane. Confirm the wallpaper shows through the bottom prompt, side pane, file headers, and diff context. Check that additions and deletions remain distinguishable. Check that the composer's wallpaper is sharp and the opened File menu uses its theme color at 80% opacity. Open and close Settings and return to the composer. Confirm controls respond and structural surfaces share the wallpaper tint in both light and dark themes.
@@ -76,6 +76,8 @@ Run in an authorized desktop session using the current ChatGPT profile. Record t
 5. Start another session. Close the manager window and verify the wallpaper, ChatGPT PID and listener persist. Reopen from the tray. Choose **Exit** from the tray while ChatGPT runs and cancel **Force close ChatGPT and exit**. Verify the session still works. Fully quit ChatGPT, then confirm that tray **Exit** removes the recovery record and closes the manager. In a disposable session with no unsaved work, repeat with confirmed force-close and check that ChatGPT exits before the manager.
 
 ## Headless wallpaper regression
+
+Use [the local test runner](TESTING.md) for daily development. Its default is Headless. Before release, review the [regression matrix](COVERAGE.md) and compare the [performance workload](PERFORMANCE.md) against the previous build. Signed-in checks need explicitly designated test instances. Run the interactive walkthroughs, including clipboard, lifecycle, policy and installer operations, only on separate disposable systems or hosted CI runners. A background virtual desktop alone does not isolate those operations.
 
 Windows CI runs the headless regression on its x64 runner. It checks the compiled wallpaper and tint styles against a local shell fixture in an isolated Chromium profile. The fixture reports completion over a temporary loopback HTTP connection after the image decode and paint checks finish. It checks paint on the Windows title bar, menu strip, open menu, Settings, composer, composer disclaimer, task diff, top fade, and thread footer. Screenshot pixels verify 60% transparency in light and dark themes and check restored paint on the title bar, menu strip, and structural surfaces. The fixture checks transparency endpoints and obstruction detection with an imported PNG whose base64 payload exceeds 3,000,000 characters. A separate CDP transport test checks that a simulated renderer receives a payload of this size intact. ChatGPT and the manager can stay closed.
 

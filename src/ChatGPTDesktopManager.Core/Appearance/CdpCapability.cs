@@ -20,6 +20,17 @@ public enum CdpCapability
 
 public enum CdpPortStatus { Closed, Open, ClosureUnconfirmed }
 
+public enum ChatGptCloseResult
+{
+    Failed,
+    Exited,
+    Unverified,
+    AccessDenied,
+    StillRunning,
+    DreamSkinActive,
+    DreamSkinStateUnverified
+}
+
 public sealed record RendererConnectionResult(CdpCapability Capability, CdpPortStatus PortStatus);
 
 public sealed record RendererRestoreResult(bool AppearanceRestored, CdpPortStatus PortStatus)

@@ -139,6 +139,338 @@ public sealed class AppearanceViewModelTests
     }
 
     [Fact]
+    public async Task Failed_debugger_start_with_pending_recovery_keeps_the_error_and_shows_the_restore_action()
+    {
+        var renderer = new ReadyRenderer
+        {
+            BlockFirstStart = true,
+            BlockedCapability = CdpCapability.DebugLaunchDenied,
+            BlockedPort = CdpPortStatus.ClosureUnconfirmed,
+            RestoreResults = new Queue<RendererRestoreResult>([new(true, CdpPortStatus.Closed)])
+        };
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), closeForEnable: () => throw new InvalidOperationException());
+
+        await model.StartSessionAsync(consent: true);
+
+        Assert.Equal("ThemeDebugLaunchDenied", model.SessionStatusKey);
+        Assert.Equal(CdpPortStatus.ClosureUnconfirmed, model.PortStatus);
+        Assert.False(model.CanForceCloseForEnable);
+        Assert.Equal("ThemeRecoveryWarning", ShellViewModel.ThemeWarningKey(model.PortStatus, model.SessionStatusKey));
+        Assert.Equal("ThemeRecoveryWarning", ShellViewModel.ThemeWarningKey(model.PortStatus, null));
+        Assert.Equal("ThemeDebuggerRisk", ShellViewModel.ThemeWarningKey(model.PortStatus, "ThemeStarting"));
+
+        await model.RestoreAsync();
+        Assert.Equal(CdpPortStatus.Closed, model.PortStatus);
+        await model.StartSessionAsync(consent: true);
+        Assert.Equal(CdpPortStatus.Open, model.PortStatus);
+        Assert.Equal("ThemePortWarning.Text", ShellViewModel.ThemeWarningKey(model.PortStatus, model.SessionStatusKey));
+    }
+
+    [Fact]
+    public async Task A_recovery_record_found_during_start_does_not_advertise_an_unavailable_close_action()
+    {
+        var renderer = new ReadyRenderer { BlockFirstStart = true, BlockedPort = CdpPortStatus.ClosureUnconfirmed };
+        var log = new RecordingDiagnosticLog();
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), log, closeForEnable: () => throw new InvalidOperationException());
+        Assert.Equal(CdpPortStatus.Closed, model.PortStatus);
+
+        await model.StartSessionAsync(consent: true);
+
+        Assert.Equal(CdpPortStatus.ClosureUnconfirmed, model.PortStatus);
+        Assert.False(model.CanForceCloseForEnable);
+        Assert.Equal("ThemeRestorePending", model.SessionStatusKey);
+        Assert.Contains(log.Entries, entry => entry.EventName == "start-restore-pending");
+        await model.ForceCloseAndStartAsync(confirmed: true);
+        Assert.Equal(1, renderer.StartCalls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Recovery_detected_during_confirmed_close_disables_retries_until_restore(bool beforeClose)
+    {
+        var renderer = new ReadyRenderer
+        {
+            BlockFirstStart = true,
+            RestoreResults = new Queue<RendererRestoreResult>([new(true, CdpPortStatus.Closed)])
+        };
+        var log = new RecordingDiagnosticLog();
+        var closeCalls = 0;
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), log, closeForEnable: () =>
+            {
+                closeCalls++;
+                renderer.ReportPendingRecovery();
+                return Task.FromResult(ChatGptCloseResult.Unverified);
+            });
+
+        await model.StartSessionAsync(consent: true);
+        Assert.True(model.CanForceCloseForEnable);
+        if (beforeClose)
+            renderer.ReportPendingRecovery();
+        await model.ForceCloseAndStartAsync(confirmed: true);
+
+        Assert.Equal(CdpPortStatus.ClosureUnconfirmed, model.PortStatus);
+        Assert.Equal("ThemeRestorePending", model.SessionStatusKey);
+        Assert.False(model.CanForceCloseForEnable);
+        Assert.Contains(log.Entries, entry => entry.EventName == "start-restore-pending");
+        await model.ForceCloseAndStartAsync(confirmed: true);
+        Assert.Equal(beforeClose ? 0 : 1, closeCalls);
+        Assert.Equal(1, renderer.StartCalls);
+        await model.RestoreAsync();
+        Assert.Equal(CdpPortStatus.Closed, model.PortStatus);
+        await model.StartSessionAsync(consent: true);
+        Assert.Equal("ThemeStarted", model.SessionStatusKey);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EnableCannotOvertakeLibraryWorkWhileDeferredTransparencySaves(bool import)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer();
+        var transparency = new BlockingThemeTransparencyStore();
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), transparencyStore: transparency);
+        await using var first = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await model.ImportAsync(first, "First", true, token);
+        var original = Assert.Single(model.Themes);
+        model.ChooseTransparency(61);
+        await using var second = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        var update = import ? model.ImportAsync(second, "Second", true, token) : model.RefreshAsync(token);
+        var enable = Task.CompletedTask;
+        try
+        {
+            await transparency.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+            enable = model.StartSessionAsync(consent: true);
+        }
+        finally
+        {
+            transparency.ContinueWrite.TrySetResult();
+            await Task.WhenAll(update, enable).WaitAsync(TimeSpan.FromSeconds(5), token);
+        }
+
+        Assert.Equal(0, renderer.StartCalls);
+        Assert.Null(renderer.Theme);
+        Assert.Equal(61, await transparency.ReadAsync(original.Id, token));
+        Assert.Equal(import ? "Second" : "First", model.Selected?.Name);
+        Assert.False(model.IsBusy);
+        await model.StartSessionAsync(consent: true);
+        Assert.Equal(model.Selected, renderer.Theme?.Manifest);
+    }
+
+    [Fact]
+    public async Task CancellingImportDuringDeferredSavePreservesTheSliderChoiceAndOriginalSelection()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var transparency = new BlockingThemeTransparencyStore();
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            transparencyStore: transparency);
+        await using var first = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await model.ImportAsync(first, "First", true, token);
+        var original = Assert.Single(model.Themes);
+        model.ChooseTransparency(41);
+        await using var second = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        var import = model.ImportAsync(second, "Second", true, token);
+        try
+        {
+            await transparency.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+            model.CancelOperation();
+        }
+        finally
+        {
+            transparency.ContinueWrite.TrySetResult();
+            await import.WaitAsync(TimeSpan.FromSeconds(5), token);
+        }
+
+        Assert.Equal("ThemeOperationCancelled", model.LibraryStatusKey);
+        Assert.Equal(0, second.Position);
+        Assert.Equal(original, Assert.Single(model.Themes));
+        Assert.Equal(original, model.Selected);
+        Assert.Equal(41, await transparency.ReadAsync(original.Id, token));
+        Assert.False(model.IsBusy);
+        Assert.False(model.CanCancel);
+    }
+
+    [Fact]
+    public async Task ConfirmedCloseGuardsExitAndRetryWhilePendingTintSaves()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer { BlockFirstStart = true };
+        var transparency = new BlockingWriteTransparencyStore();
+        var closeCalls = 0;
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), transparencyStore: transparency, closeForEnable: () =>
+            {
+                closeCalls++;
+                return Task.FromResult(ChatGptCloseResult.Exited);
+            });
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await model.ImportAsync(image, "Wallpaper", true, token);
+        await model.StartSessionAsync(consent: true);
+        model.ChooseTransparency(61);
+        var operation = model.ForceCloseAndStartAsync(true);
+        try
+        {
+            await transparency.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+            Assert.True(model.IsBusy);
+            Assert.False(model.CanForceCloseForEnable);
+            Assert.False(model.CanCancel);
+            await model.ForceCloseAndStartAsync(true).WaitAsync(TimeSpan.FromSeconds(2), token);
+            Assert.Equal(0, closeCalls);
+        }
+        finally
+        {
+            transparency.ContinueWrite.TrySetResult();
+            await operation.WaitAsync(TimeSpan.FromSeconds(5), token);
+        }
+        Assert.Equal(1, closeCalls);
+        Assert.Equal(61, renderer.Transparency);
+        Assert.Equal(61, transparency.Value);
+        Assert.False(model.IsBusy);
+    }
+
+    [Fact]
+    public async Task ConfirmedCloseResumesTheBlockedEnableOnceAndAppliesTheSelection()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer { BlockFirstStart = true };
+        var waiting = new TaskCompletionSource<ChatGptCloseResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), closeForEnable: () =>
+            {
+                calls++;
+                return waiting.Task;
+            });
+        using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await model.ImportAsync(image, "Wallpaper", true, token);
+        model.ChooseTransparency(64);
+        await model.ForceCloseAndStartAsync(confirmed: true);
+        Assert.Equal(0, calls);
+        await model.StartSessionAsync(consent: true);
+        Assert.True(model.CanForceCloseForEnable);
+        await model.ForceCloseAndStartAsync(confirmed: false);
+        Assert.Equal("ThemeAppMustExit", model.SessionStatusKey);
+        Assert.Equal(0, calls);
+        Assert.Equal(1, renderer.StartCalls);
+
+        var busyChanges = new List<bool>();
+        model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(model.IsBusy))
+                busyChanges.Add(model.IsBusy);
+        };
+        var closing = model.ForceCloseAndStartAsync(confirmed: true);
+        Assert.True(model.IsBusy);
+        Assert.False(model.CanCancel);
+        Assert.False(model.CanForceCloseForEnable);
+        Assert.Equal("ThemeClosingForEnable", model.SessionStatusKey);
+        await model.ForceCloseAndStartAsync(confirmed: true);
+        await model.StartSessionAsync(consent: true);
+        Assert.Equal(1, renderer.StartCalls);
+        Assert.Equal(1, calls);
+        waiting.SetResult(ChatGptCloseResult.Exited);
+        await closing.WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.Equal([true, false], busyChanges);
+        Assert.False(model.IsBusy);
+        Assert.False(model.CanForceCloseForEnable);
+        Assert.Equal("ThemeApplied", model.SessionStatusKey);
+        Assert.Equal(2, renderer.StartCalls);
+        Assert.Equal(0, renderer.RestoreCalls);
+        Assert.False(renderer.UsesWallpaperProfile);
+        Assert.Equal(model.Selected!.Id, renderer.Theme!.Manifest.Id);
+        Assert.Equal(64, renderer.Transparency);
+        await model.ForceCloseAndStartAsync(confirmed: true);
+        Assert.Equal(1, calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfirmedRetryPreservesRecoveryWhenTheNewConnectionDrops(bool duringLoad)
+    {
+        var renderer = new ReadyRenderer { BlockFirstStart = true };
+        var session = new ThemeApplicationService(renderer);
+        var log = new RecordingDiagnosticLog();
+        var store = new MemoryStore();
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), store),
+            session, log, closeForEnable: () => Task.FromResult(ChatGptCloseResult.Exited));
+        session.ConnectionLost += (_, _) => model.ReportConnectionLost();
+        using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await model.ImportAsync(image, "Wallpaper", true, TestContext.Current.CancellationToken);
+        await model.StartSessionAsync(consent: true);
+        Assert.True(model.CanForceCloseForEnable);
+
+        if (duringLoad)
+            store.BeforeLoad = renderer.Disconnect;
+        else
+            model.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(model.SessionStatusKey) && model.SessionStatusKey == "ThemeStarted")
+                    renderer.Disconnect();
+            };
+        await model.ForceCloseAndStartAsync(confirmed: true);
+
+        Assert.Equal(2, renderer.StartCalls);
+        Assert.Equal(CdpPortStatus.ClosureUnconfirmed, model.PortStatus);
+        Assert.Equal(ThemeApplicationState.Failed, model.SessionState);
+        Assert.Equal("ThemeConnectionLost", model.SessionStatusKey);
+        Assert.Equal(duringLoad, log.Entries.Any(entry => entry.EventName == "apply-started"));
+        Assert.Null(renderer.Theme);
+        Assert.False(model.CanForceCloseForEnable);
+        Assert.False(model.IsBusy);
+    }
+
+    [Theory]
+    [InlineData(ChatGptCloseResult.DreamSkinActive, "ThemeDreamSkinActive")]
+    [InlineData(ChatGptCloseResult.DreamSkinStateUnverified, "ThemeDreamSkinStateUnverified")]
+    public async Task A_new_conflict_replaces_the_close_action_with_recovery_guidance(
+        ChatGptCloseResult conflict, string message)
+    {
+        var renderer = new ReadyRenderer { BlockFirstStart = true };
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), closeForEnable: () => Task.FromResult(conflict));
+
+        await model.StartSessionAsync(consent: true);
+        Assert.True(model.CanForceCloseForEnable);
+        await model.ForceCloseAndStartAsync(confirmed: true);
+
+        Assert.Equal(message, model.SessionStatusKey);
+        Assert.False(model.CanForceCloseForEnable);
+        Assert.False(model.IsBusy);
+        Assert.Equal(1, renderer.StartCalls);
+    }
+
+    [Theory]
+    [InlineData(ChatGptCloseResult.AccessDenied, "ThemeCloseDenied")]
+    [InlineData(ChatGptCloseResult.Unverified, "ThemeCloseUnverified")]
+    [InlineData(ChatGptCloseResult.StillRunning, "ThemeClosePending")]
+    [InlineData(ChatGptCloseResult.Failed, "ThemeCloseFailed")]
+    public async Task FailedCloseKeepsRetryInPlaceAndNeverStartsUntilVerified(ChatGptCloseResult failure, string message)
+    {
+        var renderer = new ReadyRenderer { BlockFirstStart = true };
+        var attempts = 0;
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), closeForEnable: () =>
+                Task.FromResult(++attempts == 1 ? failure : ChatGptCloseResult.Exited));
+        await model.StartSessionAsync(consent: true);
+        await model.ForceCloseAndStartAsync(confirmed: true);
+        Assert.Equal(message, model.SessionStatusKey);
+        Assert.True(model.CanForceCloseForEnable);
+        Assert.False(model.IsBusy);
+        Assert.Equal(1, renderer.StartCalls);
+        await model.ForceCloseAndStartAsync(confirmed: true);
+        Assert.Equal(2, renderer.StartCalls);
+        Assert.Equal(2, attempts);
+        Assert.Equal("ThemeStarted", model.SessionStatusKey);
+        Assert.False(model.CanForceCloseForEnable);
+    }
+
+    [Fact]
     public async Task StartingTheSessionAppliesTheSelectedWallpaper()
     {
         var token = TestContext.Current.CancellationToken;
@@ -176,7 +508,11 @@ public sealed class AppearanceViewModelTests
         await viewModel.StartSessionAsync(consent: true);
         Assert.Equal(WallpaperTransparency.Default, renderer.Transparency);
 
+        var notifications = new List<string?>();
+        viewModel.PropertyChanged += (_, change) => notifications.Add(change.PropertyName);
         viewModel.ChooseTransparency(60);
+        Assert.Contains(nameof(AppearanceViewModel.Transparency), notifications);
+        Assert.DoesNotContain("SetTransparency", notifications);
         Assert.False(viewModel.FollowsDefault);
         await viewModel.CommitTransparencyAsync();
 
@@ -570,6 +906,115 @@ public sealed class AppearanceViewModelTests
     }
 
     [Fact]
+    public async Task Exit_finds_a_new_record_even_when_the_cached_session_was_closed()
+    {
+        var renderer = new ReadyRenderer();
+        var session = new ThemeApplicationService(renderer);
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()), session);
+        Assert.Equal(CdpPortStatus.Closed, model.PortStatus);
+        renderer.ReportPendingRecovery();
+        await session.PrepareForExitAsync(() => Task.FromResult(new RendererRestoreResult(false, renderer.PortStatus)));
+        model.ReportBlockedExit();
+
+        Assert.Equal(CdpPortStatus.ClosureUnconfirmed, model.PortStatus);
+        Assert.Equal("ThemeRestorePending", model.SessionStatusKey);
+        Assert.False(model.CanForceCloseForEnable);
+    }
+
+    [Fact]
+    public async Task Locked_record_after_manager_exit_keeps_the_verified_exit_guidance_when_appearance_opens_late()
+    {
+        var renderer = new ReadyRenderer
+        {
+            RestoreResults = new Queue<RendererRestoreResult>([new(true, CdpPortStatus.Closed)])
+        };
+        renderer.ReportPendingRecovery();
+        var session = new ThemeApplicationService(renderer);
+        var result = await session.PrepareForExitAsync(renderer.ExitWithLockedRecordAsync);
+        Assert.True(result.RecordCleanupFailed);
+
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()), session);
+        Assert.Equal("ThemeRestoreRecordBlocked", model.SessionStatusKey);
+        Assert.Equal("ThemeDebuggerRisk", ShellViewModel.ThemeWarningKey(model.PortStatus, model.SessionStatusKey));
+        await model.RestoreAsync();
+        Assert.Equal("ThemeRestored", model.SessionStatusKey);
+        Assert.Equal(CdpPortStatus.Closed, model.PortStatus);
+        Assert.False(session.RecordCleanupFailed);
+        Assert.Equal(0, renderer.StartCalls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Locked_record_after_manager_exit_clears_live_controls_even_without_a_disconnect_event(bool paused)
+    {
+        var renderer = new ReadyRenderer
+        {
+            RestoreResults = new Queue<RendererRestoreResult>([new(true, CdpPortStatus.Closed)])
+        };
+        var session = new ThemeApplicationService(renderer);
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()), session);
+        using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await model.ImportAsync(image, "Wallpaper", true, TestContext.Current.CancellationToken);
+        await model.StartSessionAsync(consent: true);
+        if (paused)
+            await model.PauseAsync();
+        Assert.Equal(paused ? ThemeApplicationState.Paused : ThemeApplicationState.Applied, model.SessionState);
+        var changed = new List<string?>();
+        model.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        var blocked = await session.PrepareForExitAsync(() =>
+            Task.FromResult(new RendererRestoreResult(false, CdpPortStatus.Open)));
+        model.ReportBlockedExit();
+        Assert.False(blocked.AppearanceRestored);
+        Assert.Equal(CdpPortStatus.Open, model.PortStatus);
+        Assert.Equal(paused ? ThemeApplicationState.Paused : ThemeApplicationState.Applied, model.SessionState);
+        Assert.Empty(changed);
+
+        var result = await session.PrepareForExitAsync(renderer.ExitWithLockedRecordAsync);
+        model.ReportBlockedExit();
+        Assert.True(result.RecordCleanupFailed);
+        Assert.Equal(0, renderer.RestoreCalls);
+        Assert.Equal(CdpPortStatus.ClosureUnconfirmed, model.PortStatus);
+        Assert.Equal(ThemeApplicationState.NoTheme, model.SessionState);
+        Assert.Contains(nameof(model.PortStatus), changed);
+        Assert.Contains(nameof(model.SessionState), changed);
+        Assert.Equal("ThemeRestoreRecordBlocked", model.SessionStatusKey);
+        model.ReportConnectionLost();
+        Assert.Equal("ThemeRestoreRecordBlocked", model.SessionStatusKey);
+        Assert.Equal("ThemeDebuggerRisk", ShellViewModel.ThemeWarningKey(model.PortStatus, model.SessionStatusKey));
+        await model.RestoreAsync();
+        Assert.Equal("ThemeRestored", model.SessionStatusKey);
+        Assert.Equal(CdpPortStatus.Closed, model.PortStatus);
+        Assert.Equal(1, renderer.StartCalls);
+    }
+
+    [Fact]
+    public async Task A_locked_recovery_record_after_exit_does_not_ask_for_another_quit()
+    {
+        var renderer = new ReadyRenderer
+        {
+            RestoreResults = new Queue<RendererRestoreResult>([
+                new(true, CdpPortStatus.ClosureUnconfirmed) { RecordCleanupFailed = true },
+                new(true, CdpPortStatus.Closed)])
+        };
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), closeForEnable: () => throw new InvalidOperationException());
+        await model.StartSessionAsync(consent: true);
+
+        await model.RestoreAsync();
+
+        Assert.Equal("ThemeRestoreRecordBlocked", model.SessionStatusKey);
+        Assert.Equal(CdpPortStatus.ClosureUnconfirmed, model.PortStatus);
+        Assert.False(model.CanForceCloseForEnable);
+        Assert.Equal("ThemeDebuggerRisk", ShellViewModel.ThemeWarningKey(model.PortStatus, model.SessionStatusKey));
+        await model.RestoreAsync();
+        Assert.Equal("ThemeRestored", model.SessionStatusKey);
+        Assert.Equal(CdpPortStatus.Closed, model.PortStatus);
+        Assert.Equal(1, renderer.StartCalls);
+    }
+
+    [Fact]
     public async Task CancelledRestoreKeepsDeferredTransparencyInSyncWithTheLiveWallpaper()
     {
         var token = TestContext.Current.CancellationToken;
@@ -874,13 +1319,30 @@ public sealed class AppearanceViewModelTests
 
     private sealed class ReadyRenderer : IChatGptRendererSession
     {
-        public event EventHandler? ConnectionLost { add { } remove { } }
+        public event EventHandler? ConnectionLost;
         public CdpPortStatus PortStatus { get; private set; }
         public ValidatedTheme? Theme { get; private set; }
         public int Transparency { get; private set; }
         public int TintWrites { get; private set; }
         public bool RejectNextTint { get; set; }
         public int StartCalls { get; private set; }
+        public bool BlockFirstStart { get; init; }
+        public CdpCapability BlockedCapability { get; init; } = CdpCapability.AppMustExit;
+        public CdpPortStatus BlockedPort { get; init; } = CdpPortStatus.Closed;
+        public void ReportPendingRecovery() => PortStatus = CdpPortStatus.ClosureUnconfirmed;
+        public void Disconnect()
+        {
+            ReportPendingRecovery();
+            ConnectionLost?.Invoke(this, EventArgs.Empty);
+        }
+
+        public Task<RendererRestoreResult> ExitWithLockedRecordAsync()
+        {
+            Theme = null;
+            PortStatus = CdpPortStatus.ClosureUnconfirmed;
+            return Task.FromResult(new RendererRestoreResult(true, PortStatus) { RecordCleanupFailed = true });
+        }
+
         public bool UsesWallpaperProfile { get; private set; }
         public int RestoreCalls { get; private set; }
         public Func<CancellationToken, Task>? BeforeCompletingTint { get; init; }
@@ -891,6 +1353,11 @@ public sealed class AppearanceViewModelTests
         {
             StartCalls++;
             UsesWallpaperProfile = useWallpaperProfile;
+            if (BlockFirstStart && StartCalls == 1)
+            {
+                PortStatus = BlockedPort;
+                return Task.FromResult(new RendererConnectionResult(BlockedCapability, PortStatus));
+            }
             PortStatus = CdpPortStatus.Open;
             return Task.FromResult(new RendererConnectionResult(CdpCapability.Started, PortStatus));
         }
@@ -1049,10 +1516,15 @@ public sealed class AppearanceViewModelTests
     {
         private readonly Dictionary<string, ValidatedTheme> _themes = new(StringComparer.Ordinal);
 
+        public Action? BeforeLoad { get; set; }
         public ValidatedTheme? Theme { get; private set; }
         public Task<IReadOnlyList<ThemeManifest>> ListAsync(CancellationToken token) =>
             Task.FromResult<IReadOnlyList<ThemeManifest>>(_themes.Values.Select(theme => theme.Manifest).ToArray());
-        public Task<ValidatedTheme> LoadAsync(string id, CancellationToken token) => Task.FromResult(_themes[id]);
+        public Task<ValidatedTheme> LoadAsync(string id, CancellationToken token)
+        {
+            BeforeLoad?.Invoke();
+            return Task.FromResult(_themes[id]);
+        }
         public Task SaveAsync(ValidatedTheme theme, CancellationToken token)
         {
             Theme = theme;

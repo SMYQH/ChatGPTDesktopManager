@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en" data-codex-window-chrome="application-menu">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; connect-src 'self'">
+<style>
+  :root { --color-surface: white; font: 14px system-ui; }
+  html,body,#root,[data-app-shell-frame],main,.thread-scroll-container { margin: 0; height: 100%; }
+  [hidden] { display: none !important; }
+  [data-app-shell-frame] { display: flex; }
+  aside { width: 220px; background: #eee; }
+  main { flex: 1; min-width: 0; position: relative; background: white; }
+  .thread-scroll-container { overflow: auto; overflow-anchor: none; background: white; }
+  article { max-width: 720px; padding: 8px; margin: 0 auto; }
+  pre, th { background: #eee; }
+  pre, p { margin: 0; }
+  .thread-scroll-container > footer { position: sticky; bottom: 0; }
+  footer::before { content: ""; position: absolute; inset: -18px 0 0; background: linear-gradient(transparent, white); }
+  [data-composer-layout] { position: relative; backdrop-filter: blur(12px); background: white; padding: 16px; }
+  [data-settings-panel] { position: absolute; inset: 0; }
+  [data-settings-panel] > div { height: 100%; background: white; }
+</style>
+<body>
+<div id="root">
+  <div data-app-shell-frame>
+    <aside data-app-shell-page-sidebar><button>ChatGPT</button><button>Codex</button></aside>
+    <main data-app-shell-main-surface>
+      <div class="thread-scroll-container">
+        <div id="transcript" data-transcript-spacing></div>
+        <footer><div data-thread-scroll-footer><div data-composer-layout><input><button>Send</button></div></div></footer>
+      </div>
+      <div data-app-shell-focus-area="main">
+        <div data-settings-panel hidden><div class="electron:bg-surface">Settings</div></div>
+      </div>
+    </main>
+  </div>
+</div>
+<template id="message">
+  <article data-conversation-role="assistant"><div><div><p><b>Sample</b> <i>message</i> <a>reference</a></p>
+    <pre><code><span>const</span> sample = <span>42</span>;</code></pre>
+    <table><tr><th>Key</th><td>Value</td></tr></table>
+    <img width="16" height="16" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Crect width='16' height='16' fill='blue'/%3E%3C/svg%3E">
+    <div class="message-inline-actions"><button>Copy</button><button>Like</button></div></div></div>
+  </article>
+</template>
+<script>
+(async () => {
+  const report = (state, value) => fetch(__RESULT_PATH__, {method:"POST", body:JSON.stringify({state,value})});
+  try {
+    const full = __WALLPAPER__, alternate = __ALTERNATE__, tints = __TINTS__;
+    const verify = __VERIFY__, checkTint = __TINT_CHECK__;
+    const sheet = document.createElement("style"), tint = document.createElement("style");
+    document.head.append(sheet,tint);
+    const target = document.querySelector("#transcript");
+    const main = document.querySelector("main"), sidebar = document.querySelector("aside");
+    const settings = document.querySelector("[data-settings-panel]");
+    const thread = document.querySelector(".thread-scroll-container");
+    const template = document.querySelector("#message");
+    const rows = n => {
+      const fragment = document.createDocumentFragment();
+      for (let i=0; i<n; i++) fragment.append(template.content.cloneNode(true));
+      return fragment;
+    };
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())));
+    const assert = (ok, reason) => { if (!ok) throw Error(reason); };
+    const round = n => Math.round(n*100)/100;
+    const heap = () => performance.memory?.usedJSHeapSize ?? null;
+    const tasks = [];
+    const observer = PerformanceObserver.supportedEntryTypes.includes("longtask") ?
+      new PerformanceObserver(list => tasks.push(...list.getEntries())) : null;
+    observer?.observe({type:"longtask"});
+    const summary = times => {
+      const sorted = [...times].sort((a,b) => a-b);
+      return { meanMs:round(times.reduce((a,b)=>a+b,0)/times.length),
+        p95Ms:round(sorted[Math.ceil(times.length*.95)-1]), maxMs:round(sorted.at(-1)) };
+    };
+    // Geometry reads occur only in the benchmark to include style and layout in the synchronous timings.
+    async function measure(count, mutate) {
+      const gaps = [], sync = [];
+      const begin = await frame();
+      let last = begin;
+      for(let i=0; i<count; i++) {
+        const t = performance.now();
+        mutate(i);
+        void thread.offsetHeight;
+        sync.push(performance.now()-t);
+        const next = await frame();
+        gaps.push(next-last);
+        last=next;
+      }
+      await frame();
+      const work = tasks.filter(t=>t.startTime >= begin && t.startTime < last);
+      return {frames:count, frame:summary(gaps), sync:summary(sync), fps:round(count*1000/(last-begin)),
+        estimatedMissed60Hz:gaps.reduce((v,t)=>v+Math.max(0,Math.round(t/(1000/60))-1),0),
+        longTasks:observer ? work.length : null, longestTaskMs:observer ? round(Math.max(0,...work.map(t=>t.duration))) : null};
+    }
+    const states = {};
+    let navigationWrites = 0;
+    const mutations = new MutationObserver(list=>navigationWrites+=list.length);
+    async function workload(state) {
+      target.replaceChildren(rows(1200));
+      thread.scrollTop=0;
+      await frame(); await frame();
+      mutations.observe(sheet,{childList:true});
+      mutations.observe(tint,{childList:true});
+      const max = thread.scrollHeight-thread.clientHeight;
+      assert(max>50000,"Short conversation");
+      let top=false, bottom=false;
+      const run=states[state]={heapStartBytes:heap()};
+      run.scroll = await measure(32,i=>{
+        thread.scrollTop = i<16 ? (i%2)*max : Math.abs((i%8)-4)*max/4;
+        top ||= thread.scrollTop===0;
+        bottom ||= Math.abs(thread.scrollTop-max)<1;
+      });
+      run.reachedBothEnds=top && bottom;
+      run.history = await measure(8,i=>{
+        target.prepend(rows(12));
+        thread.scrollTop=i%2 ? 0 : 500;
+      });
+      const task = document.createElement("section");
+      task.dataset.summaryPanelVariant="summary";
+      task.append(rows(60));
+      run.switch = await measure(8,i=>{
+        thread.hidden = i%2===0;
+        if (thread.hidden) main.append(task); else task.remove();
+      });
+      run.settings = await measure(8,i=>settings.hidden=i%2!==0);
+      run.sidebar = await measure(8,i=>sidebar.hidden=i%2===0);
+      const smaller = document.createElement("div");
+      smaller.append(rows(25));
+      run.conversation = await measure(8,i=>{
+        if(i%2) smaller.replaceWith(target);
+        else target.replaceWith(smaller);
+      });
+      run.heapEndBytes=heap();
+      mutations.disconnect();
+      assert(target.isConnected && !thread.hidden && !sidebar.hidden && settings.hidden,"Route did not return");
+    }
+
+    target.append(rows(1200));
+    await frame(); await frame();
+    const elements = document.querySelectorAll("*").length;
+    const before = getComputedStyle(main).backgroundColor;
+    const apply = async css => {
+      const t=performance.now();
+      sheet.textContent=css;
+      tint.textContent=tints[1];
+      assert(await verify(70)==="verified","Apply failed");
+      return round(performance.now()-t);
+    };
+    const clear = () => { sheet.textContent=""; tint.textContent=""; };
+    await workload("plain");
+    const applyMs=await apply(full);
+    await workload("applied");
+    const recheck = performance.now();
+    assert(await verify(70)==="verified","Lost wallpaper on route switch");
+    const recheckMs=round(performance.now()-recheck);
+    const decode=Image.prototype.decode;
+    let sliderDecodes=0;
+    Image.prototype.decode=function(){ sliderDecodes++; return decode.call(this); };
+    const sliders=[];
+    for(let i=0;i<32;i++) {
+      const t=performance.now();
+      tint.textContent=tints[i%4];
+      assert(checkTint([100,70,40,0][i%4])==="verified","Wrong tint");
+      sliders.push(performance.now()-t);
+    }
+    Image.prototype.decode=decode;
+    assert(sheet.textContent===full,"Slider rewrote the wallpaper");
+    clear();
+    assert(getComputedStyle(main).backgroundColor===before,"Pause left paint");
+    await workload("paused");
+    const resumeMs=await apply(full);
+    await workload("resumed");
+    const changeMs=[];
+    for (let i=0;i<4;i++) changeMs.push(await apply(i%2 ? full : alternate));
+    clear();
+    await workload("restored");
+    const restored=getComputedStyle(main).backgroundColor===before &&
+      getComputedStyle(document.documentElement).backgroundImage==="none" &&
+      getComputedStyle(document.body).getPropertyValue("--desktop-manager-wallpaper-tint")==="";
+    await apply(full);
+    // Profile the production verifier separately so instrumentation cannot skew the route and slider timings.
+    const queries = new Map();
+    const queryAll = document.querySelectorAll;
+    document.querySelectorAll = function(selector) {
+      const start=performance.now();
+      const result=queryAll.call(this,selector);
+      const cost=queries.get(selector) ?? {length:selector.length, calls:0, ms:0};
+      cost.ms+=performance.now()-start;
+      cost.calls++;
+      queries.set(selector,cost);
+      return result;
+    };
+    const verifiedAt=performance.now();
+    try {
+      assert(await verify(70)==="verified","Repeated verification failed");
+    } finally {
+      delete document.querySelectorAll;
+    }
+    const verification = {totalMs:round(performance.now()-verifiedAt), queries:[...queries.values()].map(q=>({...q,ms:round(q.ms)}))};
+    const virtualized = await measure(12,()=>target.replaceChildren(rows(48)));
+    assert(await verify(70)==="verified","Lost paint after recycling virtual rows");
+    clear();
+    assert(getComputedStyle(main).backgroundColor===before,"Virtualization left paint");
+    target.replaceChildren();
+    await frame();
+    observer?.disconnect();
+    await report("complete",{elements,viewport:[innerWidth,innerHeight],states,applyMs,resumeMs,recheckMs,
+      slider:summary(sliders),sliderDecodes,changeMs,navigationWrites,restored,verification,virtualized,
+      remainingSheets:sheet.sheet.cssRules.length+tint.sheet.cssRules.length,remainingRows:target.childElementCount});
+  } catch(error) { await report("error",{error:String(error)}); }
+})();
+</script>

@@ -32,6 +32,9 @@ if ($VerifyDiagnosticClipboard -and ($env:RUNNER_ENVIRONMENT -ne 'github-hosted'
 }
 $verifyTransparencyClose = $VerifyWallpaperPreview -and !$VerifyWallpaper
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+if ($VerifyWallpaper) {
+    & "$PSScriptRoot/testing/Import-WarningLayout.ps1"
+}
 
 if ($ScreenshotDirectory) {
     Add-Type -AssemblyName System.Drawing, System.Windows.Forms
@@ -57,6 +60,8 @@ public static class ManagerWindowCapture
     public static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, int flags);
     [DllImport("user32.dll")]
     public static extern nint SetThreadDpiAwarenessContext(nint context);
+    [DllImport("user32.dll")]
+    public static extern uint GetDpiForWindow(nint window);
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(WindowCallback callback, nint state);
     [DllImport("user32.dll")]
@@ -727,14 +732,25 @@ function Test-InAppWallpaper([switch] $VerifyMissingChatGpt) {
     # The automatic apply reached the sign-in screen without changing its appearance.
     Save-ChatGptScreenshot '18-chatgpt-sign-in-unchanged' -WaitForStableFrame
 
-    Set-CaptureWindowSize 900 400
+    $scale = [ManagerWindowCapture]::GetDpiForWindow($process.MainWindowHandle) / 96.0
+    if ($scale -le 0) { throw 'Could not determine manager DPI.' }
+    Set-CaptureWindowSize (900 * $scale) (400 * $scale)
     try {
         $scroller = Find-WindowControl 'BodyScroll'
         $scroll = $scroller.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
         $scroll.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 100)
-        $null = Wait-WindowElement $window $warning 'the debugger warning while the Appearance page is scrolled'
-        $null = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeRestore.Content') 'the restore action while scrolled'
-        $null = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeForceExit.Content') 'the force-close action while scrolled'
+        $bar = Wait-WindowElement $window $warning 'the debugger warning while the Appearance page is scrolled'
+        $restore = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeRestore.Content') 'the restore action while scrolled'
+        $exitAction = Wait-WindowElement $window (New-LocalizedNameCondition 'ThemeForceExit.Content') 'the force-close action while scrolled'
+        $bounds = $bar.Current.BoundingRectangle
+        $a = $restore.Current.BoundingRectangle
+        $b = $exitAction.Current.BoundingRectangle
+        $scale = [ManagerWindowCapture]::GetDpiForWindow($process.MainWindowHandle) / 96.0
+        $null = [WindowProbe.WarningLayout]::Measure($scale, $bounds, $a, $b)
+        $viewport = (Find-WindowControl 'WarningViewport').Current.BoundingRectangle
+        if (!$viewport.Contains($a) -or !$viewport.Contains($b)) {
+            throw 'Debugger warning actions are not fully visible in the warning viewport.'
+        }
         Save-WindowScreenshot '18c-debugger-warning-while-scrolled'
         $scroll.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0)
     }

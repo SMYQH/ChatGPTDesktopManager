@@ -10,25 +10,31 @@
                     CompactModeThresholdWidth="0"
                     OpenPaneLength="212"
                     SelectionChanged="OnSelectionChanged">
-        <Grid MaxWidth="1100">
+        <Grid MaxWidth="1100" SizeChanged="OnContentSizeChanged">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <InfoBar x:Name="ThemeNotice" Severity="Warning" IsClosable="False" Margin="24,16,24,0"
-                     AutomationProperties.AutomationId="ThemeDebuggerWarning"
-                     Visibility="Collapsed">
-                <controls:WrapPanel Margin="0,8,0,0">
-                    <Button x:Name="RestoreThemeButton" x:Uid="ThemeRestore" Click="OnRestoreTheme" />
-                    <Button x:Name="ForceExitButton" x:Uid="ThemeForceExit" Click="OnForceExit" />
-                </controls:WrapPanel>
-            </InfoBar>
+            <ScrollViewer x:Name="WarningViewport" HorizontalScrollMode="Disabled" IsTabStop="False"
+                          AutomationProperties.AutomationId="WarningViewport"
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <InfoBar x:Name="ThemeNotice" Severity="Warning" IsClosable="False" Margin="24,16,24,0"
+                         AutomationProperties.AutomationId="ThemeDebuggerWarning"
+                         Visibility="Collapsed">
+                    <controls:WrapPanel Margin="0,0,16,16">
+                        <Button x:Name="RestoreThemeButton" x:Uid="ThemeRestore" Click="OnRestoreTheme"
+                                ContentTemplate="{StaticResource WrappingButtonLabel}" />
+                        <Button x:Name="ForceExitButton" x:Uid="ThemeForceExit" Click="OnForceExit"
+                                ContentTemplate="{StaticResource WrappingButtonLabel}" />
+                    </controls:WrapPanel>
+                </InfoBar>
+            </ScrollViewer>
             <ScrollViewer x:Name="BodyScroll" Grid.Row="1" HorizontalScrollMode="Disabled"
                           HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <StackPanel Padding="24,16,24,24">
                     <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
                                AutomationProperties.AutomationId="SectionHeading" AutomationProperties.HeadingLevel="1"
-                               TextWrapping="Wrap" Margin="0,0,0,14" />
+                               TextWrapping="Wrap" Margin="0,0,0,16" />
                     <InfoBar x:Name="ProtocolNotice" Severity="Informational" Margin="0,0,0,12"
                              Closed="OnProtocolNoticeClosed" Visibility="Collapsed" />
                     <ContentPresenter x:Name="SectionContent" HorizontalContentAlignment="Stretch" />

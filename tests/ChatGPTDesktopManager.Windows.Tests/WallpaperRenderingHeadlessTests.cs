@@ -1087,6 +1087,17 @@ public sealed partial class WallpaperRenderingTests
     private static async Task<(string Wallpaper, string Tint)> ImportLargeWallpaperStylesAsync(
         CancellationToken token)
     {
+        using var png = CreateLargeWallpaperPng();
+        var theme = await new SafeThemeArchiveImporter().ImportWallpaperAsync(png, "Large test wallpaper", token);
+        var base64Length = Base64.GetMaxEncodedToUtf8Length(theme.WallpaperBytes.Length);
+        Assert.True(base64Length > LargeWallpaperBase64Characters,
+            $"The large wallpaper encoded to {base64Length} base64 characters.");
+        return (Render(writer => WallpaperStyle.WriteCss(theme, writer, token)),
+            RenderTint(WallpaperTransparency.Default));
+    }
+
+    internal static MemoryStream CreateLargeWallpaperPng()
+    {
         // Seeded noise resists compression, so the PNG keeps the data URL above three million characters.
         var pixels = new byte[LargeWallpaperWidth * LargeWallpaperHeight * 4];
         new Random(20240229).NextBytes(pixels);
@@ -1098,16 +1109,10 @@ public sealed partial class WallpaperRenderingTests
         image.Freeze();
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
-        using var png = new MemoryStream();
+        var png = new MemoryStream();
         encoder.Save(png);
         png.Position = 0;
-
-        var theme = await new SafeThemeArchiveImporter().ImportWallpaperAsync(png, "Large test wallpaper", token);
-        var base64Length = Base64.GetMaxEncodedToUtf8Length(theme.WallpaperBytes.Length);
-        Assert.True(base64Length > LargeWallpaperBase64Characters,
-            $"The large wallpaper encoded to {base64Length} base64 characters.");
-        return (Render(writer => WallpaperStyle.WriteCss(theme, writer, token)),
-            RenderTint(WallpaperTransparency.Default));
+        return png;
     }
 
     private static async Task<HeadlessProcessResult> RunHeadlessScreenshotAsync(string executable, string profile,
@@ -1137,7 +1142,7 @@ public sealed partial class WallpaperRenderingTests
     }
 
     private static async Task<HeadlessProcessResult> RunHeadlessChromiumWithResultAsync(string executable,
-        string profile, string fixture, string resultPath, CancellationToken token)
+        string profile, string fixture, string resultPath, CancellationToken token, bool benchmark = false)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -1146,6 +1151,12 @@ public sealed partial class WallpaperRenderingTests
             serverCancellation.Token);
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var startInfo = CreateHeadlessStartInfo(executable, profile);
+        if (benchmark)
+        {
+            startInfo.ArgumentList.Remove("--window-size=480,300");
+            startInfo.ArgumentList.Add("--window-size=1280,800");
+            startInfo.ArgumentList.Add("--enable-precise-memory-info");
+        }
         startInfo.ArgumentList.Add($"http://127.0.0.1:{port}{FixtureRoute}");
 
         using var process = new Process { StartInfo = startInfo };
@@ -1354,6 +1365,11 @@ public sealed partial class WallpaperRenderingTests
         Assert.True(process.ExitCode == 0,
             $"Headless Chromium screenshot failed.\n{process.StandardError}\n{process.StandardOutput}");
         Assert.True(File.Exists(screenshotPath), $"Headless Chromium did not write {screenshotPath}.");
+        if (Environment.GetEnvironmentVariable("DESKTOP_MANAGER_TEST_METRICS") is { Length: > 0 } results)
+        {
+            var snapshots = Directory.CreateDirectory(Path.Combine(results, "synthetic-screenshots"));
+            File.Copy(screenshotPath, Path.Combine(snapshots.FullName, $"wallpaper-{pixelState}.png"));
+        }
 
         using var stream = File.OpenRead(screenshotPath);
         var decoder = new PngBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);

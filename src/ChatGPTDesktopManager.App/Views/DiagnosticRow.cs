@@ -100,7 +100,7 @@ public sealed class DiagnosticRow
         _ => "DiagnosticRecord"
     };
 
-    private static string? AdviceKey(string feature, string name) => name switch
+    internal static string? AdviceKey(string feature, string name) => name switch
     {
         "read-failed" when feature == "policy" => "PolicyFailed",
         "disable-failed" or "restore-failed" when feature == "policy" => "PolicyOutcomeFailed",
@@ -153,6 +153,10 @@ public sealed class DiagnosticRow
         "connection-lost" => "ThemeConnectionLost",
         "transparency-save-failed" => "ThemeTransparencySaveFailed",
         "start-app-must-exit" => "ThemeAppMustExit",
+        "start-close-denied" => "ThemeCloseDenied",
+        "start-close-unverified" => "ThemeCloseUnverified",
+        "start-close-pending" => "ThemeClosePending",
+        "start-close-failed" => "ThemeCloseFailed",
         "start-app-unavailable" => "ThemeOfficialAppUnavailable",
         "start-activation-failed" => "ThemeActivationFailed",
         "start-access-denied" => "ThemeAccessDenied",
@@ -162,7 +166,7 @@ public sealed class DiagnosticRow
         "start-process-unverified" => "ThemeProcessUnverified",
         "start-profile-unsupported" or "start-renderer-unverified" => "ThemeUnavailable",
         "restore-record-blocked" => "ThemeRestoreRecordBlocked",
-        "restore-pending" => "ThemeRestorePending",
+        "restore-pending" or "start-restore-pending" => "ThemeRestorePending",
         "schedule-save-conflict" or "schedule-state-conflict" => "ScheduleConflict",
         "schedule-state-inactive" => "ScheduleInactive",
         "schedule-state-failed" => "ScheduleStatusFailed",
@@ -194,7 +198,8 @@ public sealed class DiagnosticRow
         "invalid-package" or "verification-unverified" or "verification-none" => "PackageInvalidPackage",
         "insufficient-space" => "PackageInsufficientSpace",
         "source-changed" => "PackageSourceChanged",
-        "registration-failed" or "registration-mismatch" => "PackageRegistrationFailed",
+        "registration-failed" => "PackageRegistrationFailed",
+        "registration-mismatch" => "DiagnosticRegistrationMismatch",
         "deployment-failed" => "PackageDeploymentFailed",
         "policy-blocked" => "PackagePolicyBlocked",
         "dependency-failed" => "PackageDependencyFailed",

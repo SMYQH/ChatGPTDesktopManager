@@ -103,6 +103,7 @@ jobs:
         id: native-tests
         shell: pwsh
         env:
+          DESKTOP_MANAGER_ISOLATED_NETWORK: '1'
           TEST_PLATFORM: ${{ matrix.architecture }}
           DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS: ${{ inputs.verify_wallpaper && format('{0}/artifacts/wallpaper-rendering', github.workspace) || '' }}
         run: |

@@ -32,6 +32,35 @@ public sealed class LocalizationTests
         }
     }
 
+    [Theory]
+    [InlineData("en-US", "without authentication", "Save your work")]
+    [InlineData("zh-Hans", "无需身份验证", "保存工作")]
+    public void Pending_debugger_warning_explains_risk_and_how_to_retry(string language, string risk, string save)
+    {
+        var strings = ReadStrings(language);
+        var warning = strings["ThemeRecoveryWarning"];
+        Assert.Contains(risk, strings["ThemeDebuggerRisk"], StringComparison.Ordinal);
+        Assert.DoesNotContain(strings["ThemeRestore.Content"], strings["ThemeDebuggerRisk"], StringComparison.Ordinal);
+        Assert.Contains(risk, warning, StringComparison.Ordinal);
+        Assert.Contains(save, warning, StringComparison.Ordinal);
+        Assert.Contains(strings["ThemeRestore.Content"], warning, StringComparison.Ordinal);
+        Assert.DoesNotContain(strings["ThemeCloseForEnable.Content"], warning, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("zh-Hans")]
+    public void Shared_recovery_guidance_identifies_the_action_outside_diagnostics(string language)
+    {
+        var strings = ReadStrings(language);
+        Assert.Contains(strings["Appearance"], strings["ThemeAppMustExit"], StringComparison.Ordinal);
+        Assert.Contains(strings["ThemeCloseForEnable.Content"], strings["ThemeAppMustExit"], StringComparison.Ordinal);
+        Assert.Contains(strings["ThemeRestore.Content"], strings["ThemeRestorePending"], StringComparison.Ordinal);
+        Assert.Contains(strings["ThemeRestore.Content"], strings["ThemeRestoreRecordBlocked"], StringComparison.Ordinal);
+        Assert.DoesNotContain(strings["ThemeCloseForEnable.Content"], strings["ThemeRestorePending"], StringComparison.Ordinal);
+        Assert.Contains("AppXDeploymentServer", strings["DiagnosticRegistrationMismatch"], StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Every_localized_view_element_has_a_resource_property()
     {

@@ -17,6 +17,11 @@
                         <Setter Target="PreviewFrame.Margin" Value="16,0,0,0" />
                     </VisualState.Setters>
                 </VisualState>
+                <VisualState x:Name="NarrowLibraryPreview">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="0" />
+                    </VisualState.StateTriggers>
+                </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
         <Border Style="{StaticResource SettingsCardStyle}">
@@ -30,19 +35,23 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <StackPanel Spacing="8">
+                    <StackPanel Spacing="10">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                             <SymbolIcon Symbol="Pictures" Style="{StaticResource CardIconStyle}" />
                             <TextBlock Grid.Column="1" x:Uid="ThemeLibraryLabel" Style="{StaticResource CardHeadingStyle}" />
                         </Grid>
                         <TextBlock x:Uid="ThemeLibraryDescription" Style="{StaticResource SecondaryTextStyle}" />
                         <controls:WrapPanel>
-                            <Button x:Name="ArchiveButton" x:Uid="ThemeImportArchive" Click="OnImportArchive" />
+                            <Button x:Name="ArchiveButton" x:Uid="ThemeImportArchive" Click="OnImportArchive"
+                                    ContentTemplate="{StaticResource WrappingButtonLabel}" />
                             <Button x:Name="WallpaperButton" x:Uid="ThemeImportWallpaper" Click="OnImportWallpaper"
-                                    Style="{StaticResource AccentButtonStyle}" />
-                            <Button x:Name="RefreshLibraryButton" x:Uid="ThemeRefreshLibrary" Click="OnRefreshLibrary" />
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    ContentTemplate="{StaticResource WrappingButtonLabel}" />
+                            <Button x:Name="RefreshLibraryButton" x:Uid="ThemeRefreshLibrary" Click="OnRefreshLibrary"
+                                    ContentTemplate="{StaticResource WrappingButtonLabel}" />
                             <Button x:Name="CancelOperationButton" x:Uid="ThemeCancelOperation" Click="OnCancelOperation"
-                                    Visibility="Collapsed" />
+                                    Visibility="Collapsed"
+                                    ContentTemplate="{StaticResource WrappingButtonLabel}" />
                         </controls:WrapPanel>
                         <ListView x:Name="ThemeList" MaxHeight="260"
                                   ItemsSource="{x:Bind ViewModel.Themes, Mode=OneWay}"
@@ -60,29 +69,43 @@
                 <StackPanel x:Name="TransparencyPanel" Spacing="4" Visibility="Collapsed">
                     <controls:WrapPanel>
                         <TextBlock x:Uid="ThemeTransparencyLabel" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                        <TextBlock x:Name="TransparencyValue" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock x:Name="TransparencyValue" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                     </controls:WrapPanel>
                     <TextBlock x:Uid="ThemeTransparencyDescription" Style="{StaticResource SecondaryTextStyle}" />
                     <Slider x:Name="TransparencySlider" Minimum="0" Maximum="100" StepFrequency="1"
                             TickFrequency="10" TickPlacement="Outside" ValueChanged="OnTransparencyChanged" />
-                    <Button x:Name="TransparencyResetButton" x:Uid="ThemeTransparencyReset" Click="OnTransparencyReset" />
+                    <Button x:Name="TransparencyResetButton" x:Uid="ThemeTransparencyReset" Click="OnTransparencyReset"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
                 </StackPanel>
             </StackPanel>
         </Border>
         <Border Style="{StaticResource SettingsCardStyle}">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="10">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                     <SymbolIcon Symbol="View" Style="{StaticResource CardIconStyle}" />
                     <TextBlock Grid.Column="1" x:Uid="ThemeSessionTitle" Style="{StaticResource CardHeadingStyle}" />
                 </Grid>
                 <TextBlock x:Name="SessionHint" x:Uid="ThemeSessionHint" Style="{StaticResource SecondaryTextStyle}" />
-                <TextBlock x:Name="SessionStatus" TextWrapping="Wrap"
-                           AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
+                <Grid ColumnDefinitions="Auto,*">
+                    <ProgressRing x:Name="SessionProgress" IsActive="False" Visibility="Collapsed"
+                                  Width="18" Height="18" Margin="0,0,8,0" AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock x:Name="SessionStatus" Grid.Column="1" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
+                </Grid>
                 <controls:WrapPanel>
-                    <Button x:Name="StartButton" x:Uid="ThemeStart" Click="OnStartSession" />
-                    <Button x:Name="ApplyButton" x:Uid="ThemeApply" Click="OnApply" Style="{StaticResource AccentButtonStyle}" />
-                    <Button x:Name="PauseButton" x:Uid="ThemePause" Click="OnPause" />
-                    <Button x:Name="ResumeButton" x:Uid="ThemeResume" Click="OnResume" />
+                    <Button x:Name="CloseForEnableButton" x:Uid="ThemeCloseForEnable" Click="OnCloseForEnable"
+                            Visibility="Collapsed" AutomationProperties.AutomationId="CloseForEnableButton"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
+                    <Button x:Name="StartButton" x:Uid="ThemeStart" Click="OnStartSession"
+                            Style="{StaticResource AccentButtonStyle}"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
+                    <Button x:Name="ApplyButton" x:Uid="ThemeApply" Click="OnApply" Style="{StaticResource AccentButtonStyle}"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
+                    <Button x:Name="PauseButton" x:Uid="ThemePause" Click="OnPause"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
+                    <Button x:Name="ResumeButton" x:Uid="ThemeResume" Click="OnResume"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
                 </controls:WrapPanel>
             </StackPanel>
         </Border>

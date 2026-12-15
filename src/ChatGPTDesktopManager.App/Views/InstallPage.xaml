@@ -19,6 +19,11 @@
                         <Setter Target="MaintenanceActions.HorizontalAlignment" Value="Right" />
                     </VisualState.Setters>
                 </VisualState>
+                <VisualState x:Name="NarrowMaintenance">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="0" />
+                    </VisualState.StateTriggers>
+                </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
         <StackPanel Spacing="10">
@@ -60,7 +65,8 @@
                     <TextBlock x:Name="OperationStatus" AutomationProperties.AutomationId="PackageStatus"
                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" IsTextSelectionEnabled="True" />
                     <HyperlinkButton x:Name="DiagnosticLink" x:Uid="PackageDiagnosticsLink" Padding="0,4"
-                                     Visibility="Collapsed" AutomationProperties.AutomationId="PackageDiagnosticsLink" />
+                                     Visibility="Collapsed" AutomationProperties.AutomationId="PackageDiagnosticsLink"
+                                     ContentTemplate="{StaticResource WrappingButtonLabel}" />
                 </StackPanel>
             </Grid>
             <StackPanel x:Name="EnvironmentDetails" Spacing="2" Visibility="Collapsed">

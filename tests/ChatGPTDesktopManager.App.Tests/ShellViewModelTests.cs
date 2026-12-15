@@ -1,5 +1,6 @@
 using ChatGPTDesktopManager.App.Navigation;
 using ChatGPTDesktopManager.App.ViewModels;
+using ChatGPTDesktopManager.Core.Appearance;
 
 namespace ChatGPTDesktopManager.App.Tests;
 
@@ -19,6 +20,25 @@ public sealed class ShellViewModelTests
 
         Assert.Equal(ShellSection.Appearance, viewModel.CurrentSection);
         Assert.Equal([ShellSection.Appearance], navigation.Visits);
+    }
+
+    [Fact]
+    public void Exit_warning_tracks_verified_exit_and_drops_stale_quit_guidance()
+    {
+        var shell = new ShellViewModel(new RecordingNavigation());
+        var pending = CdpPortStatus.ClosureUnconfirmed;
+        var failure = shell.GetThemeWarning(pending, "ThemeRestorePending", "ThemeForceExitFailed");
+        Assert.Equal(("ThemeForceExitFailed", "ThemeRecoveryWarning"), failure);
+        Assert.Equal(failure, shell.GetThemeWarning(pending, "ThemeConnectionLost"));
+
+        var locked = shell.GetThemeWarning(pending, "ThemeRestoreRecordBlocked", "ThemeMustRestoreBeforeExit");
+        Assert.Equal(("ThemeRestoreRecordBlocked", "ThemeDebuggerRisk"), locked);
+        Assert.Equal(locked, shell.GetThemeWarning(pending, "ThemeRestoreRecordBlocked"));
+        Assert.Equal(("ThemeSessionTitle.Text", "ThemeRecoveryWarning"), shell.GetThemeWarning(pending, "ThemeRestorePending"));
+
+        shell.GetThemeWarning(pending, null, "ThemeMustRestoreBeforeExit");
+        shell.GetThemeWarning(CdpPortStatus.Closed, "ThemeRestored");
+        Assert.Equal(("ThemeSessionTitle.Text", "ThemePortWarning.Text"), shell.GetThemeWarning(CdpPortStatus.Open, "ThemeApplied"));
     }
 
     private sealed class RecordingNavigation : IAppNavigationService

@@ -23,6 +23,32 @@ public sealed class ThemeApplicationService
 
     public ThemeApplicationState State { get; private set; }
     public CdpPortStatus PortStatus { get; private set; }
+    public bool RecordCleanupFailed { get; private set; }
+
+    public async Task<ChatGptCloseResult> CloseForEnableAsync(Func<Task<ChatGptCloseResult>> close)
+    {
+        await _operation.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (PortStatus != CdpPortStatus.Closed)
+                return ChatGptCloseResult.Unverified;
+
+            // A recovery record may appear during confirmation or while the last process exits.
+            if (_renderer.PortStatus == CdpPortStatus.Closed)
+            {
+                var result = await close().ConfigureAwait(false);
+                if (_renderer.PortStatus == CdpPortStatus.Closed)
+                    return result;
+            }
+
+            MarkConnectionLost();
+            return ChatGptCloseResult.Unverified;
+        }
+        finally
+        {
+            _operation.Release();
+        }
+    }
 
     public async Task<CdpCapability> StartAsync(bool consent, CancellationToken cancellationToken,
         bool useWallpaperProfile = false)
@@ -317,7 +343,7 @@ public sealed class ThemeApplicationService
         await _operation.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (PortStatus == CdpPortStatus.Closed || _renderer.PortStatus == CdpPortStatus.Open)
+            if (PortStatus == CdpPortStatus.Closed || RecordCleanupFailed || _renderer.PortStatus == CdpPortStatus.Open)
                 return;
 
             MarkConnectionLost();
@@ -343,6 +369,39 @@ public sealed class ThemeApplicationService
         _appliedTransparency = 0;
     }
 
+    public async Task<RendererRestoreResult> PrepareForExitAsync(Func<Task<RendererRestoreResult>> prepare)
+    {
+        await _operation.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var result = await prepare().ConfigureAwait(false);
+            // A blocked exit leaves live styles intact. Verified exit disposes the connection
+            // without a disconnect event, even when the recovery file cannot be removed.
+            if (result.AppearanceRestored)
+                AcceptRestoreResult(result);
+            else
+            {
+                RecordCleanupFailed = false;
+                if (_renderer.PortStatus == CdpPortStatus.ClosureUnconfirmed && PortStatus != CdpPortStatus.ClosureUnconfirmed)
+                    MarkConnectionLost();
+            }
+            return result;
+        }
+        finally
+        {
+            _operation.Release();
+        }
+    }
+
+    private void AcceptRestoreResult(RendererRestoreResult result)
+    {
+        PortStatus = result.PortStatus;
+        RecordCleanupFailed = result.RecordCleanupFailed;
+        // An unconfirmed restore may have cleared one sheet. Roll back any subsequent failed Apply to empty sheets.
+        ClearTrackedThemes();
+        State = result.AppearanceRestored ? ThemeApplicationState.NoTheme : ThemeApplicationState.Failed;
+    }
+
     public async Task<RendererRestoreResult> RestoreOfficialAsync(CancellationToken cancellationToken)
     {
         await _operation.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -351,10 +410,7 @@ public sealed class ThemeApplicationService
         {
             State = ThemeApplicationState.Restoring;
             var result = await _renderer.RestoreAsync(cancellationToken).ConfigureAwait(false);
-            PortStatus = result.PortStatus;
-            // An unconfirmed restore may have cleared one sheet. Roll back any subsequent failed Apply to empty sheets.
-            ClearTrackedThemes();
-            State = result.AppearanceRestored ? ThemeApplicationState.NoTheme : ThemeApplicationState.Failed;
+            AcceptRestoreResult(result);
             return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

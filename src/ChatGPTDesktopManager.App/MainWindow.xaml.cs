@@ -108,6 +108,7 @@ public sealed partial class MainWindow : Window
 
         AppWindow.Hide();
         _hiddenInTray = true;
+        _shell.SetPreviewSuspended(true);
         return true;
     }
 
@@ -117,6 +118,7 @@ public sealed partial class MainWindow : Window
         {
             AppWindow.Show();
             _hiddenInTray = false;
+            _shell.SetPreviewSuspended(false);
         }
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
             presenter.Restore();

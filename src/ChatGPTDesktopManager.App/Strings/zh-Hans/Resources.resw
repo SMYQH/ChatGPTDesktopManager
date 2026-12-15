@@ -11,7 +11,7 @@
   <data name="Settings" xml:space="preserve"><value>设置</value></data>
   <data name="Diagnostics" xml:space="preserve"><value>诊断</value></data>
   <data name="PackageHeading.Text" xml:space="preserve"><value>ChatGPT 桌面应用</value></data>
-  <data name="DiagnosticsDescription.Text" xml:space="preserve"><value>复制全部已记录的活动、应用版本、Windows 版本和系统架构。报告不含对话、账号信息、文件路径或网址。</value></data>
+  <data name="DiagnosticsDescription.Text" xml:space="preserve"><value>报告包含已记录的活动、应用版本、Windows 版本和系统架构，不含对话、账号信息、文件路径或网址。</value></data>
   <data name="DiagnosticsCopyButton.Content" xml:space="preserve"><value>复制完整报告</value></data>
   <data name="DiagnosticCopied" xml:space="preserve"><value>已将完整报告复制到剪贴板。</value></data>
   <data name="DiagnosticEmpty" xml:space="preserve"><value>暂无活动记录。</value></data>
@@ -137,8 +137,8 @@
   <data name="PolicyDescription.Text" xml:space="preserve"><value>更改需要管理员批准。关闭此开关可恢复管理器保存的原策略。其他工具仍可更新 ChatGPT。请及时安装安全更新。</value></data>
   <data name="PolicyRefresh.Content" xml:space="preserve"><value>读取本机策略</value></data>
   <data name="PolicyToggle.Header" xml:space="preserve"><value>关闭应用内更新</value></data>
-  <data name="PolicyToggle.OnContent" xml:space="preserve"><value>本机策略已阻止更新</value></data>
-  <data name="PolicyToggle.OffContent" xml:space="preserve"><value>本机未阻止更新</value></data>
+  <data name="PolicyToggle.OnContent" xml:space="preserve"><value>本机策略已阻止</value></data>
+  <data name="PolicyToggle.OffContent" xml:space="preserve"><value>本机策略未阻止</value></data>
   <data name="PolicyUnknown" xml:space="preserve"><value>读取策略以查看本机设置。</value></data>
   <data name="PolicyUnmanaged" xml:space="preserve"><value>本机策略未关闭应用内更新。</value></data>
   <data name="PolicyPendingRestart" xml:space="preserve"><value>请保存工作，完全退出 ChatGPT 后重新打开。</value></data>
@@ -177,23 +177,35 @@
   <data name="ThemeForceExitTitle" xml:space="preserve"><value>强制关闭 ChatGPT 并退出管理器？</value></data>
   <data name="ThemeForceExitMessage" xml:space="preserve"><value>请先保存工作。当前 Windows 会话中的所有 ChatGPT 窗口将立即关闭，未保存的内容可能丢失。</value></data>
   <data name="ThemeForceExitFailed" xml:space="preserve"><value>无法确认 ChatGPT 已完全退出。请手动退出 ChatGPT 后重试。</value></data>
-  <data name="ThemePortWarning.Text" xml:space="preserve"><value>调试端口开放时，其他本机进程无需身份验证即可连接。关闭窗口后，管理器将在系统托盘中继续运行，保留壁纸。</value></data>
+  <data name="ThemePortWarning.Text" xml:space="preserve"><value>本机调试端口开放时，其他本机进程无需身份验证即可连接。关闭窗口后，管理器会留在托盘中，主题继续生效。</value></data>
+  <data name="ThemeDebuggerRisk" xml:space="preserve"><value>本机调试端口开放时，其他本机进程无需身份验证即可连接。</value></data>
+  <data name="ThemeRecoveryWarning" xml:space="preserve"><value>调试端口可能仍处于开放状态，其他本机进程无需身份验证即可连接。请保存工作，从托盘菜单退出 ChatGPT，选择“恢复官方外观”后再重试。</value></data>
   <data name="ThemeRestoreTitle" xml:space="preserve"><value>恢复官方外观？</value></data>
-  <data name="ThemeRestoreMessage" xml:space="preserve"><value>恢复会移除主题且不会重启 ChatGPT。ChatGPT 运行时调试端口仍开放；要关闭端口，请保存工作并完全退出 ChatGPT 后再选择恢复。</value></data>
+  <data name="ThemeRestoreMessage" xml:space="preserve"><value>恢复会移除主题，不会重启 ChatGPT。完全退出 ChatGPT 前，调试端口仍会开放。请保存工作，从托盘退出 ChatGPT，再选择“恢复”确认端口已关闭。</value></data>
   <data name="ThemeMustRestoreBeforeExit" xml:space="preserve"><value>请先完全退出 ChatGPT，再退出管理器。</value></data>
   <data name="ThemeStarted" xml:space="preserve"><value>已启用应用内主题。请选择本地主题并应用。</value></data>
-  <data name="ThemeAppMustExit" xml:space="preserve"><value>请保存工作并完全退出 ChatGPT，包括托盘图标。然后重试或恢复官方外观。</value></data>
+  <data name="ThemeCloseForEnable.Content" xml:space="preserve"><value>强制关闭 ChatGPT</value></data>
+  <data name="ThemeCloseForEnableTitle" xml:space="preserve"><value>强制关闭 ChatGPT 并启用主题？</value></data>
+  <data name="ThemeCloseForEnableMessage" xml:space="preserve"><value>请先保存工作。强制关闭 ChatGPT 可能中断任务，未保存的内容可能丢失。管理器将保持运行，确认 ChatGPT 完全退出后，使用当前配置重新打开它并开启本机调试端口。如已选择主题，将自动应用。</value></data>
+  <data name="ThemeCloseForEnableConfirm" xml:space="preserve"><value>强制关闭并启用</value></data>
+  <data name="ThemeClosingForEnable" xml:space="preserve"><value>正在关闭 ChatGPT 并检查后台进程…</value></data>
+  <data name="ThemeStarting" xml:space="preserve"><value>正在启动 ChatGPT 并连接本机调试端口…</value></data>
+  <data name="ThemeCloseDenied" xml:space="preserve"><value>Windows 拒绝了访问。请从 ChatGPT 托盘菜单退出，再启用主题。</value></data>
+  <data name="ThemeCloseUnverified" xml:space="preserve"><value>无法验证所有 ChatGPT 进程。请手动退出 ChatGPT 后重试。若仍有问题，请检查是否安装了官方版本。</value></data>
+  <data name="ThemeClosePending" xml:space="preserve"><value>ChatGPT 仍在后台运行。请稍后重试，或从 ChatGPT 托盘菜单退出。</value></data>
+  <data name="ThemeCloseFailed" xml:space="preserve"><value>无法确认 ChatGPT 已退出。请手动退出，或重试强制关闭。</value></data>
+  <data name="ThemeAppMustExit" xml:space="preserve"><value>请先保存工作，从托盘菜单退出 ChatGPT 后重试。也可在“外观”中选择“强制关闭 ChatGPT”，自动继续启用主题。</value></data>
   <data name="ThemeOfficialAppUnavailable" xml:space="preserve"><value>请安装官方 ChatGPT 桌面应用，再启用应用内主题。</value></data>
-  <data name="ThemeActivationFailed" xml:space="preserve"><value>管理器无法启动 ChatGPT 以启用应用内主题。</value></data>
-  <data name="ThemeProcessUnverified" xml:space="preserve"><value>管理器无法验证本次会话启动的 ChatGPT 进程。</value></data>
+  <data name="ThemeActivationFailed" xml:space="preserve"><value>无法启动 ChatGPT。请确认能正常打开 ChatGPT，再从托盘退出并重试。</value></data>
+  <data name="ThemeProcessUnverified" xml:space="preserve"><value>无法验证 ChatGPT 进程。请完全退出 ChatGPT，确认已安装官方应用后重试。</value></data>
   <data name="ThemeListenerUnverified" xml:space="preserve"><value>ChatGPT 未打开可验证的调试端口。请完全退出 ChatGPT 后重试。</value></data>
   <data name="ThemeWallpaperProfileStarted" xml:space="preserve"><value>壁纸配置已启动。若有提示，请先登录，然后应用主题。</value></data>
   <data name="ThemeWallpaperProfileUnavailable" xml:space="preserve"><value>ChatGPT 未在壁纸配置下打开可验证的调试端口。请恢复官方外观以返回平常使用的配置。</value></data>
-  <data name="ThemeUnavailable" xml:space="preserve"><value>无法在当前用户配置下验证兼容的 ChatGPT 渲染器。</value></data>
+  <data name="ThemeUnavailable" xml:space="preserve"><value>无法使用当前配置连接到兼容的 ChatGPT 窗口。请完全退出 ChatGPT，检查更新后重试。</value></data>
   <data name="ThemeDreamSkinActive" xml:space="preserve"><value>Dream Skin 仍在运行。请保存工作，在 Dream Skin 中恢复官方外观，退出后重试。</value></data>
   <data name="ThemeDreamSkinStateUnverified" xml:space="preserve"><value>无法核验 Dream Skin 保存的会话。请确认已通过 Dream Skin 恢复官方外观并退出，然后重试。</value></data>
-  <data name="ThemeAccessDenied" xml:space="preserve"><value>Windows 拒绝访问用于准备或验证主题会话的资源。</value></data>
-  <data name="ThemeDebugLaunchDenied" xml:space="preserve"><value>Windows 拒绝以调试模式启动已注册的 ChatGPT 程序包。</value></data>
+  <data name="ThemeAccessDenied" xml:space="preserve"><value>Windows 拒绝了访问。请确认两个应用使用同一 Windows 账户运行，然后重试。</value></data>
+  <data name="ThemeDebugLaunchDenied" xml:space="preserve"><value>Windows 阻止了本机调试。请检查 ChatGPT 更新后重试。</value></data>
   <data name="ThemeApplied" xml:space="preserve"><value>已将主题应用到连接的 ChatGPT 窗口。</value></data>
   <data name="ThemePaused" xml:space="preserve"><value>主题已暂停。调试端口仍然开放。</value></data>
   <data name="ThemeChangeFailed" xml:space="preserve"><value>ChatGPT 未确认更改。如果会话已结束，请恢复官方外观。</value></data>
@@ -207,12 +219,12 @@
   <data name="ThemeTransparencyReset.Content" xml:space="preserve"><value>恢复默认</value></data>
   <data name="ThemeTransparencySaveFailed" xml:space="preserve"><value>无法保存透明度。请检查管理器数据目录的写入权限，再重新调整滑块。</value></data>
   <data name="ThemeTransparencySavedNotApplied" xml:space="preserve"><value>壁纸透明度已保存。ChatGPT 未能确认更改。请选择此壁纸并点击“应用所选主题”重试。</value></data>
-  <data name="ThemeRestored" xml:space="preserve"><value>已恢复官方外观，调试会话已关闭。ChatGPT 不会自动重启，请自行打开。</value></data>
-  <data name="ThemeRestoredConnected" xml:space="preserve"><value>已恢复官方外观。ChatGPT 仍处于连接状态，可以再次应用主题。</value></data>
+  <data name="ThemeRestored" xml:space="preserve"><value>已恢复官方外观，调试端口已关闭。ChatGPT 不会自动重启，请自行打开。</value></data>
+  <data name="ThemeRestoredConnected" xml:space="preserve"><value>已恢复官方外观，调试端口仍开放。你可以应用其他主题，或完全退出 ChatGPT 以关闭端口。</value></data>
   <data name="ThemeRestoreRetry" xml:space="preserve"><value>未能恢复官方外观。ChatGPT 仍处于连接状态。请保持 ChatGPT 运行，再次选择“恢复官方外观”重试。</value></data>
 
-  <data name="ThemeRestorePending" xml:space="preserve"><value>调试端口仍开放。请保存工作并完全退出 ChatGPT（包括托盘图标），再选择“恢复官方外观”。管理器不会自动重启 ChatGPT。</value></data>
-  <data name="ThemeRestoreRecordBlocked" xml:space="preserve"><value>ChatGPT 已退出。管理器无法清除恢复记录。请检查管理器数据文件夹的访问权限后重试。</value></data>
+  <data name="ThemeRestorePending" xml:space="preserve"><value>调试端口可能仍处于开放状态。请保存工作，从托盘菜单退出 ChatGPT，再选择“恢复官方外观”。管理器不会自动重启 ChatGPT。</value></data>
+  <data name="ThemeRestoreRecordBlocked" xml:space="preserve"><value>ChatGPT 已退出。管理器无法清除恢复记录。请检查管理器数据文件夹的访问权限，再选择“恢复官方外观”。</value></data>
   <data name="ThemeRestoreConfirm" xml:space="preserve"><value>恢复</value></data>
   <data name="ThemeCancel" xml:space="preserve"><value>取消</value></data>
   <data name="ThemeCancelOperation.Content" xml:space="preserve"><value>取消</value></data>
@@ -232,7 +244,7 @@
   <data name="SettingsManager.Text" xml:space="preserve"><value>管理器更新</value></data>
   <data name="SettingsInstalledVersion" xml:space="preserve"><value>已安装版本 {0}</value></data>
   <data name="SettingsManagerCheck.Content" xml:space="preserve"><value>检查管理器更新</value></data>
-  <data name="SettingsManagerUnavailable" xml:space="preserve"><value>在 GitHub 最新发布中未找到适用的 Setup.exe。</value></data>
+  <data name="SettingsManagerUnavailable" xml:space="preserve"><value>GitHub 最新版本中没有适用的 Setup.exe。请稍后再检查更新。</value></data>
   <data name="SettingsManagerCurrent" xml:space="preserve"><value>管理器已是最新版本。</value></data>
   <data name="SettingsManagerAvailable" xml:space="preserve"><value>管理器 {0} 已发布（{1:N1} MiB）。可从 GitHub 下载并验证 Setup.exe。</value></data>
   <data name="SettingsManagerDigest.Header" xml:space="preserve"><value>来自 GitHub 的 SHA-256</value></data>
@@ -275,8 +287,8 @@
   <data name="PackagePolicyBlocked" xml:space="preserve"><value>Windows 策略阻止了安装。请联系管理员检查应用安装限制。</value></data>
   <data name="PackageDependencyFailed" xml:space="preserve"><value>Windows 检测到程序包冲突或缺少依赖项。请检查 Windows 更新后重试。</value></data>
   <data name="PackageServiceDisabled" xml:space="preserve"><value>所需的 Windows 服务已禁用。请联系管理员检查 AppXSvc 和 ClipSVC。</value></data>
-  <data name="PackageRegistrationFailed" xml:space="preserve"><value>Windows 无法注册程序包。请检查 AppXDeploymentServer 事件日志。</value></data>
-  <data name="PackageDeploymentFailed" xml:space="preserve"><value>Windows 无法安装程序包。请检查 AppXDeploymentServer 事件日志。</value></data>
+  <data name="PackageRegistrationFailed" xml:space="preserve"><value>Windows 无法注册 ChatGPT。请在“诊断”中查看错误代码，或在事件查看器的 AppXDeploymentServer 日志中查看详情。</value></data>
+  <data name="PackageDeploymentFailed" xml:space="preserve"><value>Windows 无法安装 ChatGPT。请在“诊断”中查看错误代码，或在事件查看器的 AppXDeploymentServer 日志中查看详情。</value></data>
   <data name="PackageUntrustedCertificate" xml:space="preserve"><value>Windows 不信任程序包证书。请检查系统时间和根证书。</value></data>
   <data name="PackageLocal.Content" xml:space="preserve"><value>安装本地 MSIX…</value></data>
   <data name="PackageOpen.Content" xml:space="preserve"><value>打开 ChatGPT</value></data>
@@ -292,7 +304,7 @@
   <data name="SettingsLanguageTitle.Text" xml:space="preserve"><value>管理器语言</value></data>
   <data name="SettingsLanguageSystem.Content" xml:space="preserve"><value>跟随系统</value></data>
   <data name="SettingsLanguageRestart" xml:space="preserve"><value>重启管理器后语言设置生效。</value></data>
-  <data name="SettingsLanguageFailed" xml:space="preserve"><value>无法保存语言设置，已保留原来的选择。</value></data>
+  <data name="SettingsLanguageFailed" xml:space="preserve"><value>无法保存语言设置，已保留原来的选择。请检查管理器数据文件夹的写入权限。</value></data>
   <data name="PackageAppXDisabled" xml:space="preserve"><value>AppX 部署服务 (AppXSvc) 已禁用。</value></data>
   <data name="PackageLicensingDisabled" xml:space="preserve"><value>客户端许可证服务 (ClipSVC) 已禁用。</value></data>
   <data name="PackagePolicyWarning" xml:space="preserve"><value>设备策略限制安装受信任的应用。请联系管理员。</value></data>
@@ -336,7 +348,7 @@
   <data name="SettingsManagerAccessDenied" xml:space="preserve"><value>Windows 拒绝访问安装程序。请检查管理器数据目录的访问权限。</value></data>
   <data name="SettingsManagerProgress" xml:space="preserve"><value>已下载 {0}% · 共 {1:N1} MiB</value></data>
   <data name="SettingsManagerVerifying" xml:space="preserve"><value>下载完成。正在验证 Setup.exe…</value></data>
-  <data name="ThemeSessionHint.Text" xml:space="preserve"><value>请先保存工作并完全退出 ChatGPT。启用主题将使用当前配置启动 ChatGPT 并打开本机调试端口。其他本机进程无需身份验证即可连接。</value></data>
+  <data name="ThemeSessionHint.Text" xml:space="preserve"><value>请先保存工作。启用主题将使用当前配置打开 ChatGPT，并开启本机调试端口。其他本机进程无需身份验证即可连接。</value></data>
   <data name="ThemeOpenFailed" xml:space="preserve"><value>无法打开所选文件。请检查读取权限，并关闭正在使用该文件的应用。</value></data>
   <data name="ThemeWallpaperInvalid" xml:space="preserve"><value>请选择单帧 PNG 或 JPEG 图片。文件不能超过 10 MiB，每边最多 16,384 像素，总像素不超过 5,000 万。</value></data>
   <data name="ThemeArchiveInvalid" xml:space="preserve"><value>请检查主题 ZIP 文件。大小不能超过 32 MiB，根目录须包含 manifest.json。请使用支持的 CSS，且只附带已声明的壁纸。</value></data>
@@ -355,6 +367,7 @@
   <data name="DiagnosticInstalling" xml:space="preserve"><value>开始安装</value></data>
   <data name="DiagnosticDeployed" xml:space="preserve"><value>安装完成</value></data>
   <data name="DiagnosticNativeAdvice" xml:space="preserve"><value>可按下方错误代码和时间在 Windows 事件查看器中查找部署错误。</value></data>
+  <data name="DiagnosticRegistrationMismatch" xml:space="preserve"><value>Windows 未注册预期的 ChatGPT 版本。请按下方时间在事件查看器中查看 AppXDeploymentServer 日志。</value></data>
   <data name="PackageDiagnosticsLink.Content" xml:space="preserve"><value>查看诊断</value></data>
   <data name="PackageLocalDenied" xml:space="preserve"><value>Windows 拒绝访问该文件。请选择本地磁盘中有读取权限的 MSIX 文件。</value></data>
   <data name="PackagePickerFailed" xml:space="preserve"><value>无法打开所选文件。请尝试将本地 .msix 文件拖到此卡片上。</value></data>

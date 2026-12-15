@@ -275,7 +275,8 @@ public sealed class LocalDiagnosticLog : IDiagnosticLog
             "community" => name is "catalog-started" or "catalog-completed" or "catalog-failed" or "catalog-cancelled" or "catalog-entry-count"
                 or "import-started" or "import-completed" or "import-failed" or "import-cancelled",
             "appearance" => name is "start-completed" or "start-failed" or "start-cancelled"
-                or "start-app-must-exit" or "start-access-denied" or "start-consent-required"
+                or "start-app-must-exit" or "start-restore-pending" or "start-access-denied" or "start-consent-required"
+                or "start-close-denied" or "start-close-unverified" or "start-close-pending" or "start-close-failed"
                 or "start-dream-skin-active" or "start-dream-skin-unverified"
                 or "start-app-unavailable" or "start-activation-failed" or "start-debug-launch-denied"
                 or "start-process-unverified" or "start-listener-unverified"

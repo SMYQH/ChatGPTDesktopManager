@@ -37,8 +37,10 @@ internal static class VerifiedDebugListener
         return false;
     }
 
-    private static bool VerifyRows(IntPtr buffer, uint capacity, bool ipv4, int port, int expectedProcessId)
+    internal static bool VerifyRows(IntPtr buffer, uint capacity, bool ipv4, int port, int expectedProcessId)
     {
+        if (buffer == IntPtr.Zero || capacity < sizeof(int))
+            return false;
         var rowLength = ipv4 ? 24 : 56;
         var count = Marshal.ReadInt32(buffer);
         if (count < 0 || count > (capacity - sizeof(int)) / rowLength)

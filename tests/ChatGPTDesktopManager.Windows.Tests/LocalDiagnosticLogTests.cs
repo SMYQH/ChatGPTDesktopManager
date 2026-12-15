@@ -381,6 +381,8 @@ public sealed class LocalDiagnosticLogTests
             var timestamp = DateTimeOffset.UtcNow;
             string[] events =
             [
+                "start-close-denied", "start-close-unverified", "start-close-pending", "start-close-failed",
+                "start-restore-pending",
                 "transparency-started", "transparency-completed", "transparency-failed", "transparency-cancelled",
                 "transparency-acknowledged", "transparency-verified", "transparency-surface-lost",
                 "transparency-background-missing", "transparency-background-covered", "transparency-image-unavailable",

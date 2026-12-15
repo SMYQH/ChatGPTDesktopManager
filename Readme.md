@@ -36,6 +36,7 @@ ChatGPT 窗口关闭后，Codex 沙盒服务仍可能占用旧版程序包。手
 
 - 导入并预览 ZIP 主题或 PNG、JPEG 壁纸。
 - 保存工作并完全退出 ChatGPT。点击“启用应用内主题”后，管理器将直接使用当前配置启动 ChatGPT 并应用所选主题。启用主题会打开本机调试端口，其他本机进程无需身份验证即可连接。
+- 如果 ChatGPT 仍在运行，可从托盘退出后重试，或在“外观”页选择“强制关闭 ChatGPT”。请先保存工作，强制关闭可能导致未保存的内容丢失。确认退出后，管理器会自动使用当前配置重新打开 ChatGPT 并应用所选主题，管理器保持运行。
 - 如果 Dream Skin 正在运行，请先在其中恢复官方外观并退出。
 - 使用主题时，关闭管理器窗口可保留壁纸。点击系统托盘中的管理器图标可重新打开窗口，右键菜单可暂停或继续显示主题。
 - 要完全退出管理器，请先退出 ChatGPT（包括托盘进程），再从管理器托盘菜单选择“退出”。也可先保存工作，点击警告栏中的“强制关闭 ChatGPT 并退出”并确认。强制关闭可能导致未保存的内容丢失。
@@ -122,6 +123,12 @@ ChatGPT 窗口关闭后，Codex 沙盒服务仍可能占用旧版程序包。手
 [Windows 发布工作流](https://github.com/SMYQH/ChatGPTDesktopManager/actions/workflows/release.yml)
 
 两种下载均包含 .NET 和 Windows App SDK 运行时，最低支持 Windows 内部版本 19044。详见 [发布与验收指南](docs/RELEASING.md)。
+
+## 本地测试
+
+在 Windows 的 PowerShell 7.4 或更高版本中运行 `./scripts/Test.ps1`。默认使用无头模式，不打开或操作正在使用的 ChatGPT 和管理器窗口。选择 `-Mode Headed` 时，请绑定同一后台虚拟桌面上的专用测试窗口。`-Mode All` 依次运行两组测试。缺少测试环境时，报告会列出未执行项。
+
+[测试命令与窗口绑定](docs/TESTING.md) · [功能覆盖清单](docs/COVERAGE.md) · [性能测量](docs/PERFORMANCE.md)
 
 ## 从源码构建
 

@@ -17,6 +17,11 @@
                         <Setter Target="BrowseCacheFolder.Margin" Value="0" />
                     </VisualState.Setters>
                 </VisualState>
+                <VisualState x:Name="NarrowCacheFolder">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="0" />
+                    </VisualState.StateTriggers>
+                </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
         <Border Style="{StaticResource SettingsCardStyle}">
@@ -38,7 +43,8 @@
                              AutomationProperties.AutomationId="CacheDirectoryInput"
                              Text="{x:Bind ViewModel.CacheDirectory, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <Button x:Name="BrowseCacheFolder" x:Uid="SettingsBrowseCache" Grid.Row="1"
-                            Margin="0,8,0,0" VerticalAlignment="Bottom" Click="OnBrowse" />
+                            Margin="0,8,0,0" VerticalAlignment="Bottom" Click="OnBrowse"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
                 </Grid>
                 <CheckBox x:Name="ResumeDownloads" IsChecked="{x:Bind ViewModel.Resume, Mode=TwoWay}"
                           AutomationProperties.AutomationId="ResumeDownloads">
@@ -49,24 +55,29 @@
                 </CheckBox>
                 <controls:WrapPanel>
                     <Button x:Uid="SettingsSave" x:Name="SaveButton" Click="OnSave" IsEnabled="False"
-                            Style="{StaticResource AccentButtonStyle}" />
-                    <Button x:Uid="SettingsUndo" x:Name="UndoButton" Click="OnUndo" Visibility="Collapsed" />
-                    <Button x:Uid="SettingsOpenCache" x:Name="OpenCacheButton" Click="OnOpenCache" />
+                            Style="{StaticResource AccentButtonStyle}"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
+                    <Button x:Uid="SettingsUndo" x:Name="UndoButton" Click="OnUndo" Visibility="Collapsed"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
+                    <Button x:Uid="SettingsOpenCache" x:Name="OpenCacheButton" Click="OnOpenCache"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
                 </controls:WrapPanel>
                 <TextBlock x:Name="CacheStatus" TextWrapping="Wrap" Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite" />
                 <Button x:Uid="RetryLoad" x:Name="RetryDownloads" Click="OnRetryDownloads" Visibility="Collapsed"
-                        AutomationProperties.AutomationId="RetryDownloads" />
+                        AutomationProperties.AutomationId="RetryDownloads"
+                        ContentTemplate="{StaticResource WrappingButtonLabel}" />
             </StackPanel>
         </Border>
         <Border Style="{StaticResource SettingsCardStyle}">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="10">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                     <SymbolIcon Symbol="Globe" Style="{StaticResource CardIconStyle}" />
                     <TextBlock Grid.Column="1" x:Name="LanguageHeading" x:Uid="SettingsLanguageTitle"
                                Style="{StaticResource CardHeadingStyle}" />
                 </Grid>
-                <ComboBox x:Name="LanguageChoice" MinWidth="180" AutomationProperties.LabeledBy="{x:Bind LanguageHeading}"
+                <ComboBox x:Name="LanguageChoice" HorizontalAlignment="Stretch" MaxWidth="320"
+                          AutomationProperties.LabeledBy="{x:Bind LanguageHeading}"
                           AutomationProperties.AutomationId="LanguageChoice">
                     <ComboBoxItem x:Uid="SettingsLanguageSystem" />
                     <ComboBoxItem Content="English" />
@@ -77,21 +88,23 @@
             </StackPanel>
         </Border>
         <Border Style="{StaticResource SettingsCardStyle}">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="10">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                     <SymbolIcon Symbol="Sync" Style="{StaticResource CardIconStyle}" />
                     <TextBlock Grid.Column="1" x:Uid="SettingsManager" Style="{StaticResource CardHeadingStyle}" />
                 </Grid>
                 <TextBlock Text="{x:Bind ViewModel.InstalledVersionText}" Style="{StaticResource SecondaryTextStyle}" />
                 <Button x:Uid="SettingsManagerCheck" x:Name="CheckButton" Click="OnCheck"
-                        AutomationProperties.AutomationId="CheckButton" />
+                        AutomationProperties.AutomationId="CheckButton"
+                        ContentTemplate="{StaticResource WrappingButtonLabel}" />
                 <TextBlock x:Name="ManagerStatus" TextWrapping="Wrap" Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ManagerStatus" />
                 <ProgressBar x:Name="ManagerProgress" Visibility="Collapsed" Maximum="100"
                              Value="{x:Bind ViewModel.Percent, Mode=OneWay}" AutomationProperties.LabeledBy="{x:Bind ManagerStatus}" />
                 <TextBlock x:Name="ManagerPercent" Visibility="Collapsed" Style="{StaticResource SecondaryTextStyle}" />
                 <Button x:Name="ManagerAction" Visibility="Collapsed" Click="OnManagerAction"
-                        Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="ManagerAction" />
+                        Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="ManagerAction"
+                        ContentTemplate="{StaticResource WrappingButtonLabel}" />
                 <TextBox x:Uid="SettingsManagerDigest" x:Name="ManagerDigest" IsReadOnly="True" TextWrapping="Wrap"
                          Text="{x:Bind ViewModel.ManagerPackageSha256, Mode=OneWay}" Visibility="Collapsed" />
             </StackPanel>

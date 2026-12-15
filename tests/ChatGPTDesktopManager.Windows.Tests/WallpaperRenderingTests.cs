@@ -118,11 +118,14 @@ public sealed partial class WallpaperRenderingTests
         var token = timeout.Token;
         var screenshots = Directory.CreateDirectory(Environment.GetEnvironmentVariable(ScreenshotSetting)!);
 
+        var desktop = Environment.GetEnvironmentVariable("DESKTOP_MANAGER_PRIVATE_VISUAL") is { Length: > 0 }
+            ? new ManagerVisualTests.PrivateDesktop() : null;
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
             try
             {
+                desktop?.Enter();
                 using var view = new WebView2();
                 var window = new Window
                 {
@@ -136,6 +139,8 @@ public sealed partial class WallpaperRenderingTests
                     ShowActivated = false,
                     ShowInTaskbar = false
                 };
+                if (desktop is not null)
+                    desktop.VerifyWindow(new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle());
                 window.Loaded += async (_, _) =>
                 {
                     try
@@ -163,7 +168,15 @@ public sealed partial class WallpaperRenderingTests
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        await finished.Task.WaitAsync(token);
+        try
+        {
+            await finished.Task.WaitAsync(token);
+        }
+        finally
+        {
+            if (desktop is not null)
+                thread.Join(TimeSpan.FromSeconds(5));
+        }
     }
 
     private static async Task<(string Wallpaper, string Tint)> ImportWallpaperStylesAsync(CancellationToken token)
@@ -250,6 +263,7 @@ public sealed partial class WallpaperRenderingTests
             await WriteStyleSheetAsync(browser, wallpaperSheet, styles.Wallpaper, token);
             await WriteStyleSheetAsync(browser, tintSheet, styles.Tint, token);
             Assert.Equal("verified", await ReadWallpaperStatusAsync());
+            await CheckButtonStatesAsync(browser, token);
             var chrome = await browser.ExecuteScriptAsync("""
                 (() => {
                     const bar = getComputedStyle(document.querySelector('.h-toolbar-sm'));
@@ -297,6 +311,63 @@ public sealed partial class WallpaperRenderingTests
             if (initialized)
                 await browserExited.Task.WaitAsync(TimeSpan.FromSeconds(8));
             profile.Delete(recursive: true);
+        }
+    }
+
+    private static async Task CheckButtonStatesAsync(CoreWebView2 browser, CancellationToken token)
+    {
+        // Force only the private fixture's CSS state. No input is dispatched to Windows.
+        await browser.ExecuteScriptAsync("""
+            (() => {
+                const wrap = document.createElement("div");
+                wrap.id = "interactive-test";
+                wrap.innerHTML = `
+                  <style>
+                    #interactive-test button { background: white; color: black; }
+                    #interactive-test button:hover { background: rgb(75,85,95); }
+                    #interactive-test button:active { background: rgb(38,48,58); }
+                    #interactive-test button:focus-visible { background: rgb(100,101,102); outline: solid 2px; }
+                  </style>
+                  <button id="fixture-pill" data-composer-attachment-pill>File</button>
+                  <div data-composer-leading-controls><button id="fixture-tool" class="bg-surface">Tool</button></div>
+                  <div data-transcript-spacing><div class="bg-surface-elevated-secondary/50">
+                    <div class="group/turn-diff-header"></div>
+                    <button id="fixture-changes" class="bg-surface/70">Changes</button>
+                  </div></div>`;
+                document.querySelector("main:not([hidden])").append(wrap);
+            })()
+            """).WaitAsync(token);
+        try
+        {
+            using var tree = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("DOM.getDocument", "{}").WaitAsync(token));
+            var root = tree.RootElement.GetProperty("root").GetProperty("nodeId").GetInt32();
+            foreach (var selector in new[] { "#fixture-pill", "#fixture-tool", "#fixture-changes" })
+            {
+                using var result = JsonDocument.Parse(await browser.CallDevToolsProtocolMethodAsync("DOM.querySelector",
+                    JsonSerializer.Serialize(new { nodeId = root, selector })).WaitAsync(token));
+                var nodeId = result.RootElement.GetProperty("nodeId").GetInt32();
+                Assert.True(nodeId > 0);
+                async Task<string?> PaintAsync(params string[] forcedPseudoClasses)
+                {
+                    await browser.CallDevToolsProtocolMethodAsync("CSS.forcePseudoState",
+                        JsonSerializer.Serialize(new { nodeId, forcedPseudoClasses })).WaitAsync(token);
+                    return JsonSerializer.Deserialize<string>(await browser.ExecuteScriptAsync(
+                        $"getComputedStyle(document.querySelector('{selector}')).backgroundColor").WaitAsync(token));
+                }
+                var idle = await PaintAsync();
+                if (selector == "#fixture-changes")
+                    Assert.Equal("rgba(0, 0, 0, 0)", idle);
+                else
+                    Assert.Contains("/ 0.72)", idle, StringComparison.Ordinal);
+                Assert.Equal("rgb(75, 85, 95)", await PaintAsync("hover"));
+                Assert.Equal("rgb(38, 48, 58)", await PaintAsync("hover", "active"));
+                Assert.Equal("rgb(100, 101, 102)", await PaintAsync("focus", "focus-visible"));
+                Assert.Equal(idle, await PaintAsync());
+            }
+        }
+        finally
+        {
+            await browser.ExecuteScriptAsync("document.getElementById('interactive-test')?.remove()").WaitAsync(token);
         }
     }
 

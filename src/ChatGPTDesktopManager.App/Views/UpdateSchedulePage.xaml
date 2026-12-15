@@ -15,6 +15,11 @@
                         <Setter Target="Save.(Grid.Column)" Value="1" />
                     </VisualState.Setters>
                 </VisualState>
+                <VisualState x:Name="NarrowSchedule">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="0" />
+                    </VisualState.StateTriggers>
+                </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
         <Border Style="{StaticResource SettingsCardStyle}">
@@ -34,7 +39,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <ComboBox x:Name="Mode" AutomationProperties.AutomationId="ScheduleMode" Grid.ColumnSpan="2"
-                              HorizontalAlignment="Stretch" MinWidth="200">
+                              HorizontalAlignment="Stretch">
                         <ComboBox.Resources>
                             <ResourceDictionary>
                                 <ResourceDictionary.ThemeDictionaries>
@@ -55,12 +60,14 @@
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <Button x:Uid="ScheduleSave" x:Name="Save" Grid.Row="1" Click="OnSave" />
+                    <Button x:Uid="ScheduleSave" x:Name="Save" Grid.Row="1" Click="OnSave"
+                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
                 </Grid>
                 <TextBlock x:Name="Status" TextWrapping="Wrap" Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite" />
                 <Button x:Uid="RetryLoad" x:Name="RetrySchedule" Click="OnRetrySchedule" Visibility="Collapsed"
-                        AutomationProperties.AutomationId="RetrySchedule" />
+                        AutomationProperties.AutomationId="RetrySchedule"
+                        ContentTemplate="{StaticResource WrappingButtonLabel}" />
             </StackPanel>
         </Border>
     </Grid>
