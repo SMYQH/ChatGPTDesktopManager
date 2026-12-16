@@ -18,7 +18,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     private readonly ShellViewModel _viewModel;
     private readonly Microsoft.UI.WindowId _windowId;
     private static string AppDataDirectory => UpdateSettings.DataDirectory;
-    private readonly WindowsChatGptRendererSession _renderer = new(AppDataDirectory, AppActivityLog.Log);
+    private readonly IChatGptSessionLifetime _renderer;
     private ThemeApplicationService? _themeSession;
     private ThemeApplicationService ThemeSession => _themeSession ??= new ThemeApplicationService(_renderer);
     private readonly Dictionary<ShellSection, UIElement> _pages = new();
@@ -30,7 +30,11 @@ public sealed partial class ShellPage : Page, IAppNavigationService
     public bool ExitingThemeSession { get; private set; }
 
     public ShellPage(Microsoft.UI.WindowId windowId, Action closeWindow)
+        : this(windowId, closeWindow, new WindowsChatGptRendererSession(AppDataDirectory, AppActivityLog.Log)) { }
+
+    internal ShellPage(Microsoft.UI.WindowId windowId, Action closeWindow, IChatGptSessionLifetime renderer)
     {
+        _renderer = renderer;
         _closeWindow = closeWindow;
         _viewModel = new ShellViewModel(this);
         _windowId = windowId;
@@ -86,6 +90,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
             Title = Strings.Get("ThemeForceExitTitle"),
             Content = new TextBlock { Text = Strings.Get("ThemeForceExitMessage"), TextWrapping = TextWrapping.Wrap },
             PrimaryButtonText = Strings.Get("ThemeForceExit.Content"),
@@ -263,6 +268,7 @@ public sealed partial class ShellPage : Page, IAppNavigationService
                 var dialog = new ContentDialog
                 {
                     XamlRoot = XamlRoot,
+                    RequestedTheme = ActualTheme,
                     Title = Strings.Get("PackageCloseTitle"),
                     Content = new TextBlock { Text = Strings.Get("PackageCloseMessage"), TextWrapping = TextWrapping.Wrap },
                     PrimaryButtonText = Strings.Get("PackageCloseConfirm"),
@@ -318,22 +324,10 @@ public sealed partial class ShellPage : Page, IAppNavigationService
             var importer = new SafeThemeArchiveImporter();
             var store = new LocalThemeStore(directory, importer);
             var library = new ThemeLibrary(importer, store);
+            var preferences = new LocalWallpaperTransparencyStore(UpdateSettings.DataDirectory);
             var model = new AppearanceViewModel(library, ThemeSession, AppActivityLog.Log,
-                new LocalWallpaperTransparencyStore(UpdateSettings.DataDirectory), _renderer.CloseForEnableAsync);
-            ThemeSession.ConnectionLost += (_, _) => DispatcherQueue.TryEnqueue(model.ReportConnectionLost);
-            model.PropertyChanged += (_, args) =>
-            {
-                if (args.PropertyName == nameof(AppearanceViewModel.IsBusy))
-                {
-                    DispatcherQueue.TryEnqueue(() => RestoreThemeButton.IsEnabled = ForceExitButton.IsEnabled = !model.IsBusy);
-                    return;
-                }
-                if (args.PropertyName != nameof(AppearanceViewModel.PortStatus))
-                    return;
-
-                // The renderer reports completion from a worker thread. Keep every WinUI update on this page's thread.
-                QueueThemeRiskUpdate();
-            };
+                preferences, _renderer.CloseForEnableAsync, preferences);
+            ObserveSession(model);
             var source = CommunityThemeSource.Approved?.CreateService(importer, store);
             var community = source is null ? null : new CommunityThemesViewModel(source, model, AppActivityLog.Log);
             return new AppearancePage(model, new ThemeFilePicker(_windowId), store, community);
@@ -353,6 +347,24 @@ public sealed partial class ShellPage : Page, IAppNavigationService
         }
 
         throw new ArgumentOutOfRangeException(nameof(section));
+    }
+
+    private void ObserveSession(AppearanceViewModel model)
+    {
+        ThemeSession.ConnectionLost += (_, _) => DispatcherQueue.TryEnqueue(model.ReportConnectionLost);
+        model.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(AppearanceViewModel.IsBusy))
+            {
+                DispatcherQueue.TryEnqueue(() => RestoreThemeButton.IsEnabled = ForceExitButton.IsEnabled = !model.IsBusy);
+                return;
+            }
+            if (args.PropertyName != nameof(AppearanceViewModel.PortStatus))
+                return;
+
+            // The renderer reports completion from a worker thread. Keep every WinUI update on this page's thread.
+            QueueThemeRiskUpdate();
+        };
     }
 
     private static Symbol GetSymbol(ShellSection section) => section switch

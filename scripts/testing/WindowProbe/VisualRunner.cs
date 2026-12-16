@@ -18,13 +18,15 @@ internal static class VisualRunner
         var name = "ManagerVisual-" + Guid.NewGuid().ToString("N");
         var executable = dotnet;
         var command = new StringBuilder();
-        if (fixture == "webview" && Path.GetFileName(assembly) == "ChatGPTDesktopManager.Windows.Tests.dll")
+        if (fixture is "webview" or "installed-webview" && Path.GetFileName(assembly) == "ChatGPTDesktopManager.Windows.Tests.dll")
         {
             command.Append($"\"{dotnet}\" vstest \"{assembly}\" --Tests:Imported_wallpaper_appears_through_the_page_surface_and_can_be_removed ")
-                .Append($"\"--ResultsDirectory:{folder}\" \"--Logger:trx;LogFileName=webview.trx\"");
+                .Append($"\"--ResultsDirectory:{folder}\" \"--Logger:trx;LogFileName={fixture}.trx\"");
             Environment.SetEnvironmentVariable("DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS", output);
+            Environment.SetEnvironmentVariable("DESKTOP_MANAGER_INSTALLED_STYLES", fixture == "installed-webview" ? "1" : null);
         }
-        else if (fixture is "en-US" or "zh-Hans" && Path.GetFileName(assembly) == "ChatGPTDesktopManager.App.dll"
+        else if (fixture is "en-US" or "zh-Hans" or "installed-en-US" or "installed-zh-Hans"
+            && Path.GetFileName(assembly) == "ChatGPTDesktopManager.App.dll"
             && File.Exists(Path.Combine(folder, "private-visual-host.marker")))
         {
             // The WinUI apphost carries the unpackaged runtime activation manifest.
@@ -75,7 +77,7 @@ internal static class VisualRunner
     }
 
     internal static int ClassifyExit(string fixture, int code) =>
-        code == 0 ? 0 : code == 2 && fixture != "webview" ? 2 : 1;
+        code == 0 ? 0 : code == 2 && fixture is not ("webview" or "installed-webview") ? 2 : 1;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct StartupInfo

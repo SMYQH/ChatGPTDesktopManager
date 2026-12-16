@@ -1,3 +1,5 @@
+. "$PSScriptRoot/InteractionEvidence.ps1"
+
 function Read-TestMetric([string] $Directory, [string] $Name) {
     $file = Join-Path $Directory ($Name + '.json')
     if ([IO.File]::Exists($file)) { [IO.File]::ReadAllText($file) | ConvertFrom-Json -AsHashtable -NoEnumerate }
@@ -139,6 +141,18 @@ function Test-HeadlessMetric([string] $Name, $Metric) {
     if ($Name -eq 'wallpaper') { return Test-WallpaperWorkload $Metric }
     if ($Metric -isnot [Collections.IDictionary] -or $Metric['scope'] -isnot [string] -or
         [string]::IsNullOrWhiteSpace($Metric.scope)) { return $false }
+    if ($Name -eq 'theme-clicks') { return Test-ThemeClickMatrix $Metric }
+    if ($Name -eq 'palette-workload') {
+        if (!(Test-WallpaperWorkload $Metric) -or $Metric['palette'] -isnot [string] -or
+            $Metric.palette -cne 'tidepool') { return $false }
+        foreach ($path in $WallpaperTimingPaths.Values) {
+            if ($null -eq (Get-WallpaperValue $Metric.data $path)) { return $false }
+        }
+        foreach ($key in 'sliderDecodes','navigationWrites','remainingSheets','remainingRows') {
+            if (!(Test-MeasurementValue $Metric.data[$key]) -or $Metric.data[$key] -ne 0) { return $false }
+        }
+        return $Metric.data['restored'] -is [bool] -and $Metric.data.restored
+    }
     if ($Name -eq 'wallpaper-controls') {
         foreach ($key in 'structure','protectedSurfaces','glass','idleControls','controlStates') {
             if ($Metric[$key] -isnot [array] -or !$Metric[$key].Length) { return $false }
@@ -190,6 +204,16 @@ function Format-HeadlessMetric([string] $Name, $Metric) {
         "Apply $(Format-WallpaperValue $w 'applyMs' ' ms'). Verify $(Format-WallpaperValue $w 'recheckMs' ' ms'). " +
             "Resume $(Format-WallpaperValue $w 'resumeMs' ' ms'). Mean tint $(Format-WallpaperValue $w 'slider.meanMs' ' ms')."
         "Slider image decodes $($w.sliderDecodes). Navigation writes $($w.navigationWrites). [Raw benchmark](wallpaper.json)."
+    } elseif ($Name -eq 'palette-workload') {
+        ''
+        $w = $Metric.data
+        "[Tidepool and large wallpaper](palette-workload.json) on $($w.elements) synthetic elements. " +
+            "Apply $($w.applyMs) ms. Verify $($w.recheckMs) ms. Mean tint $($w.slider.meanMs) ms. " +
+            "Applied scroll p95 $($w.states.applied.scroll.frame.p95Ms) ms. " +
+            "Slider decodes $($w.sliderDecodes). Navigation writes $($w.navigationWrites)."
+    } elseif ($Name -eq 'theme-clicks') {
+        "[Synthetic browser interactions](theme-clicks.json) covered $($Metric.ids.Count) buttons in $($Metric.cases.Count) cases, " +
+            "$($Metric.ids.Count * $Metric.cases.Count) DOM activations with hit testing and focus."
     } elseif ($Name -eq 'wallpaper-controls') {
         ''
         "[Synthetic wallpaper cases](wallpaper-controls.json) cover $($Metric.structure.Count) structural and $($Metric.protectedSurfaces.Count) protected surfaces."
@@ -205,7 +229,7 @@ function Write-TestReport($Context, [string] $Mode, [object[]] $Phases, [DateTim
     $markdown = @{}
     foreach ($phase in $Phases | Where-Object Mode -eq 'Headless') {
         $complete = (Get-TestExitCode $phase.Summary) -eq 0
-        foreach ($name in 'wallpaper','wallpaper-controls','manager-workload') {
+        foreach ($name in 'wallpaper','wallpaper-controls','manager-workload','theme-clicks','palette-workload') {
             if (![IO.File]::Exists((Join-Path $Context.Output "$name.json"))) {
                 # Failed or skipped tests may legitimately have no measurements.
                 if ($complete) {
@@ -217,9 +241,13 @@ function Write-TestReport($Context, [string] $Mode, [object[]] $Phases, [DateTim
                 $metric = Read-TestMetric $Context.Output $name
                 if (!(Test-HeadlessMetric $name $metric)) { throw 'Incomplete measurement.' }
                 # The benchmark re-reads the executable version after exercising the browser.
-                if ($name -eq 'wallpaper' -and $Context['BrowserVersion'] -cne $metric.browser) {
+                if ($name -in 'wallpaper','palette-workload' -and $Context['BrowserVersion'] -cne $metric.browser) {
                     $phase.Tests += New-TestFinding "$name.json" 'Failed' 'The browser version changed or could not be verified. Repeat the run.'
                     continue
+                }
+                if ($name -eq 'palette-workload' -and $metrics['wallpaper'] -and
+                    !(Test-MatchingWallpaperWorkload $metrics.wallpaper $metric)) {
+                    throw 'Unmatched palette workload.'
                 }
                 $markdown[$name] = @(Format-HeadlessMetric $name $metric)
                 if ($name -eq 'wallpaper' -and !$Context['Baseline']) {
@@ -240,7 +268,8 @@ function Write-TestReport($Context, [string] $Mode, [object[]] $Phases, [DateTim
     $cases = @($Phases | ForEach-Object { $_.Tests })
     $summary = Get-TestSummary $cases
     $code = Get-TestExitCode $summary
-    $screenshots = @(foreach ($folder in 'synthetic-screenshots','isolated-webview','isolated-en-US','isolated-zh-Hans') {
+    $screenshots = @(foreach ($folder in 'synthetic-screenshots','isolated-webview','isolated-en-US','isolated-zh-Hans',
+        'isolated-installed-webview','isolated-installed-en-US','isolated-installed-zh-Hans') {
         $shots = Join-Path $Context.Output $folder
         if (Test-Path -LiteralPath $shots) {
             Get-ChildItem -LiteralPath $shots -Filter '*.png' -File | Sort-Object Name |
@@ -269,7 +298,9 @@ function Write-TestReport($Context, [string] $Mode, [object[]] $Phases, [DateTim
         Environment = $device; Revision = $Context.Revision; Summary = $summary; ExitCode = $code
         Phases = $Phases; NotCovered = $notCovered; Screenshots = $screenshots; Inventory = 'controls.json'
         ControlCoverage = $coverage; SyntheticSurfaces = $metrics['wallpaper-controls']
-        Performance = @{ Wallpaper = $metrics['wallpaper']; ManagerWorkload = $metrics['manager-workload']
+        ThemeClicks = $metrics['theme-clicks']
+        Performance = @{ Wallpaper = $metrics['wallpaper']; Palette = $metrics['palette-workload']
+            ManagerWorkload = $metrics['manager-workload']
             BoundProcesses = @($cases | Where-Object { $_.Outcome -eq 'Passed' -and $_.Name -in $WindowChecks } |
                 Where-Object { $_.Name -match 'samples|scroll' } | ForEach-Object { $_.Data }) }
     }
@@ -298,6 +329,7 @@ function Write-TestReport($Context, [string] $Mode, [object[]] $Phases, [DateTim
             if ($test.Outcome -ne 'Passed') { "- **$($test.Outcome)** $($test.Name). $($test.Reason)" }
         }
         $markdown['wallpaper']
+        $markdown['palette-workload']
         $markdown['manager-workload']
         ''
         '## Control coverage'
@@ -305,9 +337,26 @@ function Write-TestReport($Context, [string] $Mode, [object[]] $Phases, [DateTim
         "Manager inventory $($coverage.Inventory). Private fixture observed $($coverage.Fixture), laid out $($coverage.LaidOut) and exercised $($coverage.Exercised)."
         "Bound manager observed $($coverage.Bound). Unobserved in both $($coverage.Unobserved). Presence alone cannot verify an interaction."
         $markdown['wallpaper-controls']
+        $markdown['theme-clicks']
         foreach ($test in $cases) {
             if ($test.Outcome -eq 'Passed' -and $test.Name -like 'Private WinUI*') {
-                "- [Private WinUI measurements $($test.Data.Language)](isolated-$($test.Data.Language)/layout.json). Simulated ChatGPT session."
+                $language = $test.Data.Language
+                "- [WinUI $language layouts](isolated-$language/layout.json) and [interactions](isolated-$language/theme-clicks.json). " +
+                    "$($test.Data.ActionCount) checks across light and dark. All $($test.Data.ButtonCount) XAML buttons and links invoked. " +
+                    "$($test.Data.PaintCount) label pixel checks. $($test.Data.TrayCount) tray callbacks. External actions simulated."
+            }
+            if ($test.Outcome -eq 'Passed' -and $test.Name -like 'Private WebView2*') {
+                "- [WebView2 inputs](isolated-webview/theme-input.json). $($test.Data.Activations) pointer and Space activations in synthetic content. Full paint check after every click. $($test.Data.LabelChecks) rendered label checks."
+            }
+            if ($test.Outcome -eq 'Passed' -and $test.Name -like 'Installed ChatGPT package *') {
+                $language = $test.Data.Language
+                "- [Store registration $language](isolated-installed-$language/installed.json). Version $($test.Data.Version) displayed in private WinUI."
+            }
+            if ($test.Outcome -eq 'Passed' -and $test.Name -like 'Running ChatGPT preflight *') {
+                "- Running ChatGPT $($test.Data.Language). The manager blocked enable. The fixture dismissed the close prompt. No app activation, termination or debugger."
+            }
+            if ($test.Outcome -eq 'Passed' -and $test.Name -eq 'Installed ChatGPT styles in private WebView2') {
+                "- [Installed ChatGPT $($test.Data.Version)](isolated-installed-webview/theme-input.json). $($test.Data.StartupCases) light and dark checks preserved the official startup page with scripts blocked. Separately, $($test.Data.Activations) pointer and Space activations on synthetic pages with installed CSS in private WebView2. Full paint check after every click. $($test.Data.LabelChecks) rendered label checks."
             }
             if ($test.Outcome -eq 'Passed' -and $test.Name -in $WindowChecks) {
                 "- $($test.Name). See report.json for redacted observations."

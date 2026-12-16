@@ -275,6 +275,41 @@ public sealed class ThemeApplicationServiceTests
     }
 
     [Fact]
+    public async Task PaletteChangesVerifyTheCurrentRouteAndRollbackWithoutConfusingFileIds()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new Renderer();
+        var service = new ThemeApplicationService(renderer);
+        await service.StartAsync(true, token);
+        var original = new ValidatedTheme(new(1, "iris", "iris", "", "assets/image.png"), new byte[] { 4, 5 });
+        var palette = original.WithPalette(ThemePalette.Iris);
+        Assert.True(original.WallpaperBytes.Equals(palette.WallpaperBytes));
+
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(original, 25, token));
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(palette, 25, token));
+        Assert.Equal(2, renderer.Writes);
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(palette, 42, token));
+        Assert.Equal(2, renderer.Writes);
+        Assert.Same(ThemePalette.Iris, Assert.Single(renderer.PaletteVerifications));
+        renderer.NotRenderedNextWrite = true;
+        Assert.Equal(ThemeChangeResult.WallpaperNotRendered,
+            await service.ApplyAsync(original.WithPalette(ThemePalette.Ember), 50, token));
+        Assert.Same(palette, renderer.Theme);
+        Assert.Equal(42, renderer.Transparency);
+        Assert.Equal(ThemeApplicationState.Applied, service.State);
+
+        var colors = ValidatedTheme.FromPalette(ThemePalette.Iris);
+        Assert.Equal(ThemeChangeResult.Completed, await service.ApplyAsync(colors, 50, token));
+        Assert.Same(colors, renderer.Theme);
+        Assert.Equal(ThemeChangeResult.Failed, await service.SetTransparencyAsync(21, token));
+        Assert.Equal(ThemeChangeResult.Completed, await service.PauseAsync(token));
+        Assert.Null(renderer.Theme);
+        Assert.Equal(ThemeChangeResult.Completed, await service.ResumeAsync(50, token));
+        Assert.Same(colors, renderer.Theme);
+        Assert.Equal(1, renderer.Starts);
+    }
+
+    [Fact]
     public async Task ReapplyingTheSameThemeSkipsTheRendererTransfer()
     {
         var token = TestContext.Current.CancellationToken;
@@ -724,6 +759,7 @@ public sealed class ThemeApplicationServiceTests
         public bool HasWallpaperSurface { get; set; } = true;
         public bool VerifyWallpaperResult { get; init; } = true;
         public List<int> WallpaperVerifications { get; } = [];
+        public List<ThemePalette?> PaletteVerifications { get; } = [];
         public TaskCompletionSource? WaitAfterActivation { get; init; }
         public TaskCompletionSource? WaitAfterNextWrite { get; set; }
         public TaskCompletionSource? WaitAfterNextTint { get; set; }
@@ -808,9 +844,10 @@ public sealed class ThemeApplicationServiceTests
             return ThemeChangeResult.Completed;
         }
 
-        public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token)
+        public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token, ThemePalette? palette = null)
         {
             WallpaperVerifications.Add(transparency);
+            PaletteVerifications.Add(palette);
             return Task.FromResult(VerifyWallpaperResult);
         }
 

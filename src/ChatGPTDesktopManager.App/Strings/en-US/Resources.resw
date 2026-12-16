@@ -153,13 +153,25 @@
   <data name="PolicyOutcomeInvalidBackup" xml:space="preserve"><value>The saved policy backup is invalid. The local policy and its backup are unchanged.</value></data>
   <data name="PolicyOutcomeFailed" xml:space="preserve"><value>Couldn’t change the policy. Read the local policy again and check administrator permissions before retrying.</value></data>
   <data name="ThemeOriginal" xml:space="preserve"><value>Original appearance</value></data>
-  <data name="ThemeLibraryLabel.Text" xml:space="preserve"><value>Local themes</value></data>
-  <data name="ThemeLibraryDescription.Text" xml:space="preserve"><value>Import a ZIP theme or a PNG or JPEG wallpaper.</value></data>
+  <data name="PaletteHeading.Text" xml:space="preserve"><value>Color palette</value></data>
+  <data name="PaletteHint.Text" xml:space="preserve"><value>Colors follow ChatGPT’s light or dark mode. A wallpaper is optional.</value></data>
+  <data name="PaletteNative.Content" xml:space="preserve"><value>Original</value></data>
+  <data name="PaletteTidepool.Text" xml:space="preserve"><value>Tidepool</value></data>
+  <data name="PaletteIris.Text" xml:space="preserve"><value>Iris</value></data>
+  <data name="PaletteEmber.Text" xml:space="preserve"><value>Ember</value></data>
+  <data name="PaletteDraft.Text" xml:space="preserve"><value>Preview only. Apply the selection to update ChatGPT.</value></data>
+  <data name="PaletteDraftPaused" xml:space="preserve"><value>Resume theme brings back your previous theme. To switch, choose Apply selected theme.</value></data>
+  <data name="PaletteRestoreHint" xml:space="preserve"><value>To remove the current theme, choose Restore official appearance above.</value></data>
+  <data name="ThemeClearSelection.Content" xml:space="preserve"><value>Deselect file</value></data>
+  <data name="ThemePaletteSaveFailed" xml:space="preserve"><value>Colors applied. Couldn’t remember this palette. Check access to the manager’s data folder and apply again.</value></data>
+  <data name="ThemePaletteReadFailed" xml:space="preserve"><value>Couldn’t load the saved colors. Check access to the manager’s data folder and refresh the library.</value></data>
+  <data name="ThemeLibraryLabel.Text" xml:space="preserve"><value>Local files</value></data>
+  <data name="ThemeLibraryDescription.Text" xml:space="preserve"><value>Choose a ZIP theme or a PNG or JPEG image.</value></data>
   <data name="ThemeImportArchive.Content" xml:space="preserve"><value>Import theme</value></data>
   <data name="ThemeImportWallpaper.Content" xml:space="preserve"><value>Import wallpaper</value></data>
   <data name="ThemePreviewLabel" xml:space="preserve"><value>Wallpaper preview</value></data>
   <data name="ThemePreviewDescription" xml:space="preserve"><value>A preview of the selected wallpaper.</value></data>
-  <data name="ThemeEmpty" xml:space="preserve"><value>No themes yet. Choose Import wallpaper or Import theme to get started.</value></data>
+  <data name="ThemeEmpty" xml:space="preserve"><value>No local files. Try a palette above.</value></data>
   <data name="ThemeImported" xml:space="preserve"><value>Saved to your local library.</value></data>
   <data name="ThemeInvalid" xml:space="preserve"><value>Couldn’t import the file. Check that it’s readable and the theme library has space for it.</value></data>
   <data name="ThemeReadFailed" xml:space="preserve"><value>Couldn’t read the local theme. Check that its ZIP still exists and select Refresh library.</value></data>
@@ -183,7 +195,7 @@
   <data name="ThemeRestoreTitle" xml:space="preserve"><value>Restore the official appearance?</value></data>
   <data name="ThemeRestoreMessage" xml:space="preserve"><value>Restoring removes the theme without restarting ChatGPT. The debugger stays open until ChatGPT exits. Save your work, quit ChatGPT from the tray, then select Restore to confirm closure.</value></data>
   <data name="ThemeMustRestoreBeforeExit" xml:space="preserve"><value>Quit ChatGPT completely before exiting the manager.</value></data>
-  <data name="ThemeStarted" xml:space="preserve"><value>In-app themes are ready. Select a local theme and apply it.</value></data>
+  <data name="ThemeStarted" xml:space="preserve"><value>Connected. Choose a palette or local file, then apply it.</value></data>
   <data name="ThemeCloseForEnable.Content" xml:space="preserve"><value>Force close ChatGPT</value></data>
   <data name="ThemeCloseForEnableTitle" xml:space="preserve"><value>Close ChatGPT and enable themes?</value></data>
   <data name="ThemeCloseForEnableMessage" xml:space="preserve"><value>Save your work first. Force closing ChatGPT may interrupt tasks and discard unsaved changes. The manager will stay open, restart ChatGPT with your current profile, enable the local debugger and apply any selected theme.</value></data>
@@ -209,10 +221,10 @@
   <data name="ThemeApplied" xml:space="preserve"><value>Theme applied to the connected ChatGPT window.</value></data>
   <data name="ThemePaused" xml:space="preserve"><value>Theme paused. The debugger is still open.</value></data>
   <data name="ThemeChangeFailed" xml:space="preserve"><value>ChatGPT did not confirm the change. Restore the official appearance if the session ended.</value></data>
-  <data name="ThemeWallpaperNotRendered" xml:space="preserve"><value>ChatGPT accepted the stylesheet but did not show the wallpaper. Confirm the current page is a conversation view, then try again.</value></data>
-  <data name="ThemeWallpaperSurfaceUnavailable" xml:space="preserve"><value>Wallpaper is unavailable on this screen. Bring the ChatGPT window to the front and open a conversation in ChatGPT or Codex, then try again.</value></data>
+  <data name="ThemeWallpaperNotRendered" xml:space="preserve"><value>Couldn’t verify the theme. Check for a covering panel or a Windows contrast theme, then try again.</value></data>
+  <data name="ThemeWallpaperSurfaceUnavailable" xml:space="preserve"><value>This view doesn’t support themes. Open a conversation in ChatGPT or Codex and try again.</value></data>
   <data name="ThemeTransparencyLabel.Text" xml:space="preserve"><value>Wallpaper transparency</value></data>
-  <data name="ThemeTransparencyDescription.Text" xml:space="preserve"><value>Higher values show more wallpaper. Saved per theme.</value></data>
+  <data name="ThemeTransparencyDescription.Text" xml:space="preserve"><value>Higher values reveal more. Saved per wallpaper.</value></data>
   <data name="ThemeTransparencyValue" xml:space="preserve"><value>{0}%</value></data>
   <data name="ThemeTransparencyDefault" xml:space="preserve"><value>{0}% · Default</value></data>
   <data name="ThemeTransparencyLoading" xml:space="preserve"><value>Loading transparency…</value></data>
@@ -348,7 +360,7 @@
   <data name="SettingsManagerAccessDenied" xml:space="preserve"><value>Windows blocked access to the installer. Check permissions for the manager’s data folder.</value></data>
   <data name="SettingsManagerProgress" xml:space="preserve"><value>{0}% of {1:N1} MiB downloaded</value></data>
   <data name="SettingsManagerVerifying" xml:space="preserve"><value>Download complete. Verifying Setup.exe…</value></data>
-  <data name="ThemeSessionHint.Text" xml:space="preserve"><value>Save your work first. Enabling themes opens ChatGPT with your current profile and starts a local debugger. Other processes on this PC can connect without authentication.</value></data>
+  <data name="ThemeSessionHint.Text" xml:space="preserve"><value>Save your work first. Enabling themes opens ChatGPT with your current profile and applies your selection. Other processes on this PC can connect to the local debugger without authentication.</value></data>
   <data name="ThemeOpenFailed" xml:space="preserve"><value>Couldn’t open the selected file. Check read permissions and close any app using it.</value></data>
   <data name="ThemeWallpaperInvalid" xml:space="preserve"><value>Choose a single-frame PNG or JPEG up to 10 MiB, 16,384 pixels per side, and 50 megapixels total.</value></data>
   <data name="ThemeArchiveInvalid" xml:space="preserve"><value>Check the theme ZIP. Use a file up to 32 MiB with manifest.json at the root, supported CSS, and only the declared wallpaper.</value></data>

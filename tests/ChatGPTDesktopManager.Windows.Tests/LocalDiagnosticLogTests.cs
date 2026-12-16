@@ -388,6 +388,7 @@ public sealed class LocalDiagnosticLogTests
                 "transparency-background-missing", "transparency-background-covered", "transparency-image-unavailable",
                 "transparency-timeout", "transparency-rejected", "transparency-save-failed", "transparency-read-failed",
                 "wallpaper-preview-invalid", "wallpaper-preview-access-denied", "wallpaper-preview-failed",
+                "palette-verified", "palette-read-failed", "apply-preference-save-failed", "resume-wallpaper-not-rendered",
                 "restore-failed"
             ];
             foreach (var eventName in events)

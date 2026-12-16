@@ -8,10 +8,15 @@ namespace ChatGPTDesktopManager.App.ViewModels;
 
 public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationService? session = null,
     IDiagnosticLog? diagnostics = null, IWallpaperTransparencyStore? transparencyStore = null,
-    Func<Task<ChatGptCloseResult>>? closeForEnable = null) : ObservableObject
+    Func<Task<ChatGptCloseResult>>? closeForEnable = null, IThemePaletteStore? paletteStore = null) : ObservableObject
 {
     private IReadOnlyList<ThemeManifest> _themes = [];
     private ThemeManifest? _selected;
+    private ThemePalette? _selectedPalette;
+    private ThemePalette? _sessionPalette;
+    private ThemePalette? _savedPalette;
+    private bool _savedPaletteKnown;
+    private bool _paletteInitialized;
     private string? _libraryStatusKey = "ThemeEmpty";
     private string? _sessionStatusKey =
         session?.RecordCleanupFailed == true ? "ThemeRestoreRecordBlocked" :
@@ -50,6 +55,36 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             SetProperty(ref _selected, value);
             OnPropertyChanged(nameof(CanAdjustTransparency));
             _ = LoadTransparencyAsync(value?.Wallpaper is null ? null : value.Id, load);
+        }
+    }
+
+    /// <summary>Changes the local preview. Only Enable and Apply commit a new palette.</summary>
+    public ThemePalette? SelectedPalette
+    {
+        get => _selectedPalette;
+        set
+        {
+            _paletteInitialized = true;
+            SetProperty(ref _selectedPalette, value);
+        }
+    }
+
+    public bool HasSelection => Selected is not null || SelectedPalette is not null;
+    public bool HasDraft => DraftStatusKey is not null;
+
+    public string? DraftStatusKey
+    {
+        get
+        {
+            if (PortStatus != CdpPortStatus.Open)
+                return null;
+            var paused = SessionState == ThemeApplicationState.Paused;
+            var hasTheme = paused || SessionState == ThemeApplicationState.Applied;
+            if (!HasSelection)
+                return hasTheme ? "PaletteRestoreHint" : null;
+            if (hasTheme && SelectedPalette == _sessionPalette && Selected?.Id == (paused ? _pausedThemeId : _appliedThemeId))
+                return null;
+            return paused ? "PaletteDraftPaused" : "PaletteDraft.Text";
         }
     }
 
@@ -153,6 +188,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         try
         {
             ThemeManifest? selected = null;
+            ThemePalette? palette = null;
             var connected = false;
             _closingForEnable = closeFirst;
             await RunSessionAsync("start", async (active, token) =>
@@ -161,6 +197,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
                 await SettleTransparencyAsync();
                 token.ThrowIfCancellationRequested();
                 selected = Selected;
+                palette = SelectedPalette;
                 if (closeFirst)
                 {
                     SessionStatusKey = "ThemeClosingForEnable";
@@ -185,7 +222,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
                 var capability = await active.StartAsync(consent, token, useWallpaperProfile);
                 connected = capability == CdpCapability.Started;
                 return StartStatus(capability, useWallpaperProfile);
-            }, applySelection: () => connected && selected is not null && Selected == selected);
+            }, applySelection: () => connected && HasSelection && Selected == selected && SelectedPalette == palette);
         }
         finally
         {
@@ -224,14 +261,18 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
     private async Task<(string StatusKey, string Outcome)> ApplySelectedAsync(ThemeApplicationService active,
         CancellationToken token)
     {
-        if (Selected is not { } selected)
+        var selected = Selected;
+        var palette = SelectedPalette;
+        if (selected is null && palette is null)
             return ("ThemeChangeFailed", "failed");
 
         var transparency = Transparency;
         ValidatedTheme theme;
         try
         {
-            theme = await library.LoadAsync(selected.Id, token);
+            theme = selected is null
+                ? ValidatedTheme.FromPalette(palette!)
+                : (await library.LoadAsync(selected.Id, token)).WithPalette(palette);
         }
         catch (Exception error) when (IsFileError(error))
         {
@@ -239,12 +280,35 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
             return ("ThemeReadFailed", "theme-unreadable");
         }
 
+        bool Disconnected() => active.PortStatus == CdpPortStatus.ClosureUnconfirmed &&
+            active.State == ThemeApplicationState.Failed;
+
         var result = await active.ApplyAsync(theme, transparency, token);
-        if (active.PortStatus == CdpPortStatus.ClosureUnconfirmed && active.State == ThemeApplicationState.Failed)
-            return ("ThemeConnectionLost", "failed");
-        if (result == ThemeChangeResult.Completed)
-            TrackApplied(selected.Id, transparency);
-        return ApplyStatus(result);
+        var status = ApplyStatus(result);
+        if (result == ThemeChangeResult.Completed && !Disconnected())
+        {
+            TrackApplied(selected?.Id, transparency);
+            _sessionPalette = palette;
+            _paletteInitialized = true;
+            if (paletteStore is not null && (!_savedPaletteKnown || _savedPalette != palette))
+            {
+                // A verified apply has already committed. Saving the preference cannot cancel that change.
+                _operation = null;
+                OnPropertyChanged(nameof(CanCancel));
+                try
+                {
+                    await paletteStore.WritePaletteAsync(palette, CancellationToken.None);
+                    _savedPalette = palette;
+                    _savedPaletteKnown = true;
+                }
+                catch (Exception error) when (IsFileError(error))
+                {
+                    status = ("ThemePaletteSaveFailed", "preference-save-failed");
+                }
+            }
+        }
+        // A disconnect can arrive while the preference write is in progress.
+        return Disconnected() ? ("ThemeConnectionLost", "failed") : status;
     }
 
     public async Task PauseAsync()
@@ -537,6 +601,7 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
 
     private void ClearTrackedThemes()
     {
+        _sessionPalette = null;
         _appliedThemeId = null;
         _pausedThemeId = null;
         _resumeTransparency = WallpaperTransparency.Default;
@@ -687,10 +752,27 @@ public sealed class AppearanceViewModel(ThemeLibrary library, ThemeApplicationSe
         RunLibraryOperationAsync(async token =>
         {
             var elapsed = Stopwatch.StartNew();
+            var paletteReadFailed = false;
+            if (!_paletteInitialized && paletteStore is not null)
+            {
+                try
+                {
+                    _savedPalette = await paletteStore.ReadPaletteAsync(token);
+                    token.ThrowIfCancellationRequested();
+                    _savedPaletteKnown = true;
+                    if (!_paletteInitialized)
+                        SelectedPalette = _savedPalette;
+                }
+                catch (Exception error) when (IsFileError(error))
+                {
+                    paletteReadFailed = true;
+                    await diagnostics.RecordAsync("appearance", "palette-read-failed");
+                }
+            }
             try
             {
                 await LoadThemesAsync(Selected?.Id, token);
-                LibraryStatusKey = Themes.Count == 0 ? "ThemeEmpty" : null;
+                LibraryStatusKey = paletteReadFailed ? "ThemePaletteReadFailed" : Themes.Count == 0 ? "ThemeEmpty" : null;
                 await diagnostics.RecordAsync("appearance", "library-read",
                     new(DiagnosticUnit.Count, Themes.Count));
             }

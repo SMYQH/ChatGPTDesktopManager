@@ -1,9 +1,15 @@
 <Project>
   <!-- Imported explicitly by the isolated visual test build only. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ChatGPTDesktopManager.Windows'">
+    <InternalsVisibleTo Include="ChatGPTDesktopManager.App" />
+  </ItemGroup>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'ChatGPTDesktopManager.App'">
     <Compile Remove="Program.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)PrivateDesktop.cs" Link="PrivateDesktop.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)InstalledPackage.cs" Link="InstalledPackage.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)VisualHost.cs" Link="VisualHost.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ControlActions.cs" Link="ControlActions.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)*Scenarios.cs" />
   </ItemGroup>
   <Target Name="MarkVisualTestHost" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'ChatGPTDesktopManager.App'">
     <WriteLinesToFile File="$(TargetDir)private-visual-host.marker" Lines="$(TargetFileName)" Overwrite="true" />

@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.WebSockets;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using ChatGPTDesktopManager.Core.Appearance;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
 
@@ -199,9 +200,10 @@ internal sealed class LoopbackCdpConnection : IDisposable
         await SendAsync("CSS.enable", null, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<bool> SetStyleAsync(Action<Utf8JsonWriter>? writeStyle, int wallpaperBytes, CancellationToken cancellationToken)
+    public async Task<bool> SetStyleAsync(Action<Utf8JsonWriter>? writeStyle, int wallpaperBytes, CancellationToken cancellationToken,
+        bool requireSurface = false)
     {
-        if (wallpaperBytes > 0 && !await WaitForMainSurfaceAsync(cancellationToken).ConfigureAwait(false))
+        if ((wallpaperBytes > 0 || requireSurface) && !await WaitForMainSurfaceAsync(cancellationToken).ConfigureAwait(false))
             return false;
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -211,7 +213,7 @@ internal sealed class LoopbackCdpConnection : IDisposable
 
         var styleSheet = await EnsureStyleSheetAsync(Volatile.Read(ref _styleSheet), cancellationToken).ConfigureAwait(false);
         Volatile.Write(ref _styleSheet, styleSheet);
-        await SendRequestAsync(id => WriteStyleRequest(id, styleSheet, writeStyle, wallpaperBytes), cancellationToken)
+        await SendRequestAsync(id => WriteStyleRequest(id, styleSheet, writeStyle, wallpaperBytes, requireSurface), cancellationToken)
             .ConfigureAwait(false);
         return true;
     }
@@ -248,11 +250,11 @@ internal sealed class LoopbackCdpConnection : IDisposable
     }
 
     internal static ReadOnlyMemory<byte> WriteStyleRequest(int id, string styleSheetId,
-        Action<Utf8JsonWriter>? writeStyle, int wallpaperBytes)
+        Action<Utf8JsonWriter>? writeStyle, int wallpaperBytes, bool requireSurface = false)
     {
         // Reserve room for the structural rules and up to 8 KiB of user CSS after JSON escaping.
-        var buffer = wallpaperBytes > 0
-            ? new ArrayBufferWriter<byte>(checked(Base64.GetMaxEncodedToUtf8Length(wallpaperBytes) + 48 * 1024))
+        var buffer = wallpaperBytes > 0 || requireSurface
+            ? new ArrayBufferWriter<byte>(checked(Base64.GetMaxEncodedToUtf8Length(wallpaperBytes) + 52 * 1024))
             : new ArrayBufferWriter<byte>();
         // The debugger reads this as UTF-8 JSON over WebSocket. Base64 characters can go on the wire unchanged.
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
@@ -299,8 +301,9 @@ internal sealed class LoopbackCdpConnection : IDisposable
         TimeSpan.FromMilliseconds(Math.Min(2 * pollInterval.TotalMilliseconds,
             MaximumSurfacePollInterval.TotalMilliseconds));
 
-    internal Task<WallpaperRenderStatus> VerifyWallpaperAsync(int transparency, CancellationToken cancellationToken) =>
-        VerifyWallpaperPaintAsync(WallpaperStyle.VerifyExpression(transparency), retryCovered: true, cancellationToken);
+    internal Task<WallpaperRenderStatus> VerifyWallpaperAsync(int? transparency, CancellationToken cancellationToken,
+        ThemePalette? palette = null) =>
+        VerifyWallpaperPaintAsync(WallpaperStyle.VerifyExpression(transparency, palette), retryCovered: true, cancellationToken);
 
     /// <summary>Confirms the current tint without decoding the wallpaper or probing structural layers again.</summary>
     internal Task<WallpaperRenderStatus> VerifyTintAsync(int transparency, CancellationToken cancellationToken) =>

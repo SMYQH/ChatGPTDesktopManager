@@ -28,6 +28,22 @@ The [synthetic workload](../PERFORMANCE.md) found significant costs from matchin
 
 The shell may remain mounted while no active page matches the wallpaper rule. The root image rule sets a stable flag that a CSS container style query uses to clear the shell and docked sidebar. When the active page disappears, the original shell paint returns. A cached or hidden frame cannot make its route wrapper transparent while another page is active. The paint check tests the root selectors against the root and its direct children, including siblings of the active route. Repeating the active-page selector on each shell ancestor slowed history insertion and panel changes in the long conversation fixture.
 
+## Adaptive palettes
+
+The manager provides three fixed palettes with light and dark sRGB values. The preview and renderer share those values. The active shell selects a palette through CSS, with gradient stops for a standalone palette or a single tint over a wallpaper. Colors adapt without animation, polling, page scripts or extra stylesheets. A palette-only apply checks the current document, structural paint, gradient, surface and accent, then skips image decoding. Full wallpaper verification additionally checks the selected palette and tint color before and after decode. A different palette invalidates reuse of a previously applied wallpaper style. The running application's native feedback and forced colors take priority.
+
+Versions 26.1212.2500.0 and 26.1212.4238.0 have a sticky page header whose generated `::before` paints the surface. The rule and probe are scoped to that shell header and exclude overlays. The installed CSS and startup document checks run in a private WebView2. The startup document has no active shell, so the probe must leave the loader unchanged. Live visibility and input still require a dedicated signed-in session.
+
+The version 1 `wallpaper-transparency.json` file accepts an optional manager-owned `palette` key alongside the per-file `themes` map. The installed and portable stores remain separate. Unknown IDs are ignored. Only a confirmed application updates this preference. The authenticated session, recovery marker and the theme ZIP schema are independent of this preference.
+
+The root declares the active backdrop as `image` or `gradient` only on a supported route. The structural rules can use either value. The body tint requires `image`. This keeps a leftover tint from covering the official page during Restore or a gradient during a theme switch. It also avoids repeating the shell selector on every slider change. The manager still clears both sheets, verifies the requested transparency and offers recovery if a clear fails.
+
+The design references [Codex Dynamic Skin](https://github.com/CCDawn/Codex-Dynamic-Skin) and [Codex Dream Skin](https://github.com/Fei-Away/Codex-Dream-Skin). Palette values, UI, rendering rules and tests are local to this project.
+
+Built-in palettes replace a ZIP's body foreground and backing as a pair. Without a ZIP, native inherited text colors remain in effect. Gradient verification checks the two computed radial layers, their stops and their glow color. A new opaque wrapper covering most of the main surface fails verification without a general rule stripping backgrounds from unrelated cards or dialogs. A renderer disconnect during a preference write takes priority over the save result in the recovery guidance.
+
+## References
+
 - [Electron command-line switches](https://www.electronjs.org/docs/latest/api/command-line-switches)
 - [Chrome default-profile debugging restrictions](https://developer.chrome.com/blog/remote-debugging-port)
 - [Chromium DevTools Protocol CSS domain](https://chromedevtools.github.io/devtools-protocol/tot/CSS)

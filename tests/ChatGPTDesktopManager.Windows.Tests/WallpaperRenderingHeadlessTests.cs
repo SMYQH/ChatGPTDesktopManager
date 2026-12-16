@@ -1085,14 +1085,14 @@ public sealed partial class WallpaperRenderingTests
         WallpaperTransparency.SurfacePercent(transparency).ToString(CultureInfo.InvariantCulture);
 
     private static async Task<(string Wallpaper, string Tint)> ImportLargeWallpaperStylesAsync(
-        CancellationToken token)
+        CancellationToken token, ThemePalette? palette = null)
     {
         using var png = CreateLargeWallpaperPng();
         var theme = await new SafeThemeArchiveImporter().ImportWallpaperAsync(png, "Large test wallpaper", token);
         var base64Length = Base64.GetMaxEncodedToUtf8Length(theme.WallpaperBytes.Length);
         Assert.True(base64Length > LargeWallpaperBase64Characters,
             $"The large wallpaper encoded to {base64Length} base64 characters.");
-        return (Render(writer => WallpaperStyle.WriteCss(theme, writer, token)),
+        return (Render(writer => WallpaperStyle.WriteCss(theme.WithPalette(palette), writer, token)),
             RenderTint(WallpaperTransparency.Default));
     }
 

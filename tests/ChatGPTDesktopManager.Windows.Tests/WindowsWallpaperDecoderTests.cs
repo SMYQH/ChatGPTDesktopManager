@@ -14,6 +14,10 @@ public sealed class WindowsWallpaperDecoderTests
     [InlineData(2048, 64, 600, 180, 5, 180, true)]
     [InlineData(1920, 1080, 600, 180, 320, 180, false)]
     [InlineData(1920, 1080, 1200, 360, 640, 360, false)]
+    [InlineData(1920, 1080, 278, 156, 277, 156, false)]
+    [InlineData(1920, 1080, 556, 312, 554, 312, false)]
+    [InlineData(1080, 1920, 278, 156, 87, 156, false)]
+    [InlineData(1920, 1080, 556, 312, 175, 312, true)]
     public async Task Fits_preview_pixels_without_upscaling(
         int width, int height, int boundWidth, int boundHeight, int previewWidth, int previewHeight, bool rotatedJpeg)
     {

@@ -182,10 +182,19 @@ function Invoke-VisualChecks($Context) {
     $build = Invoke-TestTool $Context (@('build','src/ChatGPTDesktopManager.App/ChatGPTDesktopManager.App.csproj',
         '--artifacts-path', $isolated, "-p:CustomAfterMicrosoftCommonTargets=$targets") + $common)
     $manager = Join-Path $isolated "bin/ChatGPTDesktopManager.App/release_win-$($Context.Platform.ToLowerInvariant())/ChatGPTDesktopManager.App.dll"
-    foreach ($fixture in 'webview','en-US','zh-Hans') {
+    $checks = @(
+        if ($Context['IsolatedVisual']) { 'webview','en-US','zh-Hans' }
+        if ($Context['InstalledChatGpt']) { 'installed-en-US','installed-zh-Hans','installed-webview' }
+    )
+    $versions = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($fixture in $checks) {
         $timer = [Diagnostics.Stopwatch]::StartNew()
-        $isWeb = $fixture -eq 'webview'
-        $case = if ($isWeb) { 'Private WebView2 wallpaper' } else { "Private WinUI controls and layout $fixture" }
+        $isWeb = $fixture -in 'webview','installed-webview'
+        $installed = $fixture.StartsWith('installed-')
+        $case = if ($isWeb -and $installed) { 'Installed ChatGPT styles in private WebView2' }
+            elseif ($installed) { "Installed ChatGPT preflight $($fixture.Substring(10))" }
+            elseif ($isWeb) { 'Private WebView2 wallpaper' }
+            else { "Private WinUI controls and layout $fixture" }
         try {
             $out = [IO.Directory]::CreateDirectory((Join-Path $Context.Output "isolated-$fixture")).FullName
             if (!$isWeb -and $build.Code) {
@@ -199,7 +208,7 @@ function Invoke-VisualChecks($Context) {
             $tool = Invoke-TestTool $Context @($helper, '--visual', $fixture, $file, $out, $Context.VisualIdleSeconds) '' (165 + $Context.VisualIdleSeconds)
             $elapsed = $timer.Elapsed.TotalMilliseconds
             $reason = Join-Path $out 'error.txt'
-            $trx = Join-Path ([IO.Path]::GetDirectoryName($test)) 'webview.trx'
+            $trx = Join-Path ([IO.Path]::GetDirectoryName($test)) "$fixture.trx"
             if ($tool.Code -eq 3) {
                 New-TestFinding $case 'Failed' 'Private visual test timed out.' $elapsed
             } elseif ($tool.Code -eq 2) {
@@ -210,15 +219,55 @@ function Invoke-VisualChecks($Context) {
                     New-TestFinding $case 'Failed' 'Unexpected WebView2 test selection.' $elapsed
                 } elseif ($tool.Code -and $results[0].Outcome -ne 'Failed') {
                     New-TestFinding $case 'Failed' 'WebView2 test host failed.' $elapsed
-                } else { $results }
+                } elseif ($results[0].Outcome -eq 'Passed') {
+                    $inputMetric = Read-TestMetric $out 'theme-input'
+                    if (!(Test-WebViewInput $inputMetric) -or
+                        !(Test-VisualCaptures $out (Get-VisualCaptures WebView)) -or
+                        ($installed -and !(Test-InstalledStyles $inputMetric['installed'])) -or
+                        (!$installed -and $null -ne $inputMetric['installed'])) {
+                        New-TestFinding $case 'Failed' 'Incomplete WebView2 button, paint or screenshot coverage.' $elapsed
+                    } else {
+                        if ($installed) { $null = $versions.Add($inputMetric.installed.version) }
+                        New-TestFinding $case 'Passed' '' $elapsed @{
+                            Test = $results[0].Name; Runs = $inputMetric.runs.Count
+                            Activations = $inputMetric.runs.Count * $inputMetric.runs[0].buttons.Count
+                            LabelChecks = ($inputMetric.runs | ForEach-Object { $_.labels.Count } | Measure-Object -Sum).Sum
+                            Version = if ($installed) { $inputMetric.installed.version } else { $null }
+                            StartupCases = if ($installed) { $inputMetric.installed.startupCases.Count } else { 0 }
+                        }
+                    }
+                } else { New-TestFinding $case $results[0].Outcome $results[0].Reason $elapsed }
             } elseif ($tool.Code -or $isWeb) {
                 $details = if ([IO.File]::Exists($reason)) { [IO.File]::ReadAllText($reason) } else { 'Private fixture did not complete.' }
                 New-TestFinding $case 'Failed' $details $elapsed
+            } elseif ($installed) {
+                $registration = Read-TestMetric $out 'installed'
+                $findings = @(Get-InstalledFindings $registration ($fixture.Substring(10)) $elapsed)
+                if ($findings[0].Outcome -eq 'Passed' -and !(Test-VisualCaptures $out 'installed-package')) {
+                    $findings[0] = New-TestFinding $findings[0].Name 'Failed' 'Missing package screenshot.' $elapsed
+                }
+                if ($findings.Count -gt 1 -and $findings[1].Outcome -eq 'Passed' -and
+                    !(Test-VisualCaptures $out 'installed-preflight')) {
+                    $findings[1] = New-TestFinding $findings[1].Name 'Failed' 'Missing preflight screenshot.' $elapsed
+                }
+                if ($findings[0].Outcome -eq 'Passed') { $null = $versions.Add($registration.Version) }
+                $findings
             } else {
                 $layout = Read-TestMetric $out 'layout'
                 if (!(Test-VisualLayout $layout $fixture)) {
                     New-TestFinding $case 'Failed' 'Missing WinUI controls, warning layouts or page measurements.' $elapsed
                 } else {
+                    $actions = Read-TestMetric $out 'theme-clicks'
+                    if (!(Test-ControlActions $actions $Context.Controls $fixture) -or
+                        !(Test-VisualCaptures $out (Get-VisualCaptures Manager)) -or
+                        !(Test-FixtureInventory $layout $actions $Context.Controls)) {
+                        New-TestFinding $case 'Failed' 'Incomplete WinUI inventory, hit tests, label pixels, click outcomes or screenshots.' $elapsed
+                        continue
+                    }
+                    $layout.ActionCount = $actions.Actions.Count
+                    $layout.PaintCount = @($actions.Actions | Where-Object LumaRange).Count
+                    $layout.TrayCount = $actions.TrayCommands.Count
+                    $layout.ButtonCount = @($Context.Controls | Where-Object Kind -in 'Button','HyperlinkButton').Count
                     Add-FixtureObservations $Context $layout
                     New-TestFinding $case 'Passed' '' $elapsed $layout
                 }
@@ -227,5 +276,8 @@ function Invoke-VisualChecks($Context) {
             $reason = 'Private fixture execution or result parsing failed. ' + $_.Exception.GetType().Name
             New-TestFinding $case 'Failed' $reason $timer.Elapsed.TotalMilliseconds
         }
+    }
+    if ($versions.Count -gt 1) {
+        New-TestFinding 'Installed ChatGPT version stability' 'Failed' 'The registered version changed across fixtures.'
     }
 }

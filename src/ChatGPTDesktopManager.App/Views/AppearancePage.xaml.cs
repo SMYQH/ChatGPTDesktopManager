@@ -17,7 +17,7 @@ namespace ChatGPTDesktopManager.App.Views;
 
 public sealed partial class AppearancePage : Page
 {
-    private readonly ThemeFilePicker _picker;
+    private readonly IThemeFilePicker _picker;
     private readonly LocalThemeStore _store;
     private readonly CommunityThemesPage? _community;
     private CancellationTokenSource? _preview;
@@ -28,15 +28,19 @@ public sealed partial class AppearancePage : Page
     private bool _loadedOnce;
     private bool _dialogOpen;
     private readonly DispatcherTimer _transparencyTimer;
+    private readonly string _defaultTransparencyFormat = Strings.Get("ThemeTransparencyDefault");
+    private readonly string _customTransparencyFormat = Strings.Get("ThemeTransparencyValue");
     private bool _updatingSlider;
 
-    public AppearancePage(AppearanceViewModel viewModel, ThemeFilePicker picker, LocalThemeStore store,
+    public AppearancePage(AppearanceViewModel viewModel, IThemeFilePicker picker, LocalThemeStore store,
         CommunityThemesViewModel? community = null)
     {
         ViewModel = viewModel;
         _picker = picker;
         _store = store;
         InitializeComponent();
+        InitializePalettes();
+        LiveRegion.WatchText(DraftHint);
         LiveRegion.WatchText(LibraryStatus);
         LiveRegion.WatchText(SessionStatus);
         if (community is not null)
@@ -65,6 +69,8 @@ public sealed partial class AppearancePage : Page
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        // The shell can change theme while this cached page is outside the visual tree.
+        RefreshPaletteColors();
         _previewRoot = XamlRoot;
         if (_previewRoot is { } root)
             root.Changed += OnPreviewRootChanged;
@@ -107,13 +113,14 @@ public sealed partial class AppearancePage : Page
 
     private async void OnPreviewRootChanged(XamlRoot sender, XamlRootChangedEventArgs e)
     {
-        if (sender.RasterizationScale != _previewScale && ViewModel.Selected is not null)
+        if (sender.RasterizationScale != _previewScale && ViewModel.Selected?.Wallpaper is not null)
             await ShowPreviewAsync(keepCurrentImage: true);
     }
 
     private async void OnImportArchive(object sender, RoutedEventArgs e) => await ImportAsync(wallpaper: false);
 
     private async void OnImportWallpaper(object sender, RoutedEventArgs e) => await ImportAsync(wallpaper: true);
+    private void OnClearSelection(object sender, RoutedEventArgs e) => ViewModel.Selected = null;
     private async void OnRefreshLibrary(object sender, RoutedEventArgs e) => await ViewModel.RefreshAsync(CancellationToken.None);
 
     private async Task ImportAsync(bool wallpaper)
@@ -164,6 +171,8 @@ public sealed partial class AppearancePage : Page
             return;
         }
 
+        if (e.PropertyName == nameof(AppearanceViewModel.SelectedPalette))
+            UpdatePalette();
         RefreshStatus();
         if (e.PropertyName == nameof(AppearanceViewModel.Selected))
         {
@@ -173,6 +182,9 @@ public sealed partial class AppearancePage : Page
                 await ShowPreviewAsync();
         }
     }
+
+    private (uint Width, uint Height) PreviewPixelBounds(double scale) =>
+        ((uint)Math.Ceiling(PreviewSurface.Width * scale), (uint)Math.Ceiling(PreviewSurface.Height * scale));
 
     private async Task ShowPreviewAsync(bool keepCurrentImage = false)
     {
@@ -187,8 +199,7 @@ public sealed partial class AppearancePage : Page
 
         // Reuse one preview across wide and narrow window layouts.
         _previewScale = root.RasterizationScale;
-        var pixelBounds = ((uint)Math.Ceiling(WallpaperPreview.MaxWidth * _previewScale),
-            (uint)Math.Ceiling(WallpaperPreview.MaxHeight * _previewScale));
+        var pixelBounds = PreviewPixelBounds(_previewScale);
         using var request = new CancellationTokenSource();
         _preview = request;
         SoftwareBitmapSource? image = null;
@@ -297,7 +308,7 @@ public sealed partial class AppearancePage : Page
     }
 
     private void UpdateTransparencyLabel() => TransparencyValue.Text = string.Format(CultureInfo.CurrentCulture,
-        Strings.Get(ViewModel.FollowsDefault ? "ThemeTransparencyDefault" : "ThemeTransparencyValue"),
+        ViewModel.FollowsDefault ? _defaultTransparencyFormat : _customTransparencyFormat,
         ViewModel.Transparency);
 
     public async Task ConfirmRestoreAsync(XamlRoot? owner)
@@ -319,6 +330,7 @@ public sealed partial class AppearancePage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = ActualTheme,
             Title = Strings.Get(title),
             Content = new TextBlock { Text = content, TextWrapping = TextWrapping.Wrap },
             PrimaryButtonText = Strings.Get(primary),
@@ -339,15 +351,28 @@ public sealed partial class AppearancePage : Page
     private void SetPreview(SoftwareBitmapSource? image)
     {
         var previous = WallpaperPreview.Source as SoftwareBitmapSource;
+        if (previous is null && image is null)
+        {
+            // Palette-only previews still need to hide in the tray and return on resume.
+            var visible = PreviewFrame.Visibility == Visibility.Visible;
+            if (visible != (!_previewSuspended && ViewModel.SelectedPalette is not null))
+                UpdatePreviewSurface();
+            return;
+        }
         WallpaperPreview.Source = image;
         previous?.Dispose();
-        PreviewFrame.Visibility = image is null ? Visibility.Collapsed : Visibility.Visible;
+        WallpaperPreview.Visibility = image is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdatePreviewSurface();
     }
 
     private void RefreshStatus()
     {
-        ShowStatus(LibraryStatus, ViewModel.LibraryStatusKey);
-        ShowStatus(SessionStatus, ViewModel.SessionStatusKey);
+        var library = ViewModel.LibraryStatusKey;
+        ShowStatus(LibraryStatus, library == "ThemeEmpty" && ViewModel.SelectedPalette is not null ? null : library);
+        var draft = ViewModel.IsBusy ? null : ViewModel.DraftStatusKey;
+        var status = ViewModel.SessionStatusKey;
+        ShowStatus(DraftHint, draft);
+        ShowStatus(SessionStatus, draft is not null && status is "ThemeApplied" or "ThemeStarted" ? null : status);
         var open = ViewModel.PortStatus == CdpPortStatus.Open;
         var risk = ViewModel.PortStatus != CdpPortStatus.Closed;
         var available = !ViewModel.IsBusy;
@@ -359,12 +384,13 @@ public sealed partial class AppearancePage : Page
         SessionProgress.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
         CloseForEnableButton.Visibility = ViewModel.CanForceCloseForEnable ? Visibility.Visible : Visibility.Collapsed;
         ThemeList.Visibility = ViewModel.Themes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearSelectionButton.Visibility = ViewModel.Selected is null ? Visibility.Collapsed : Visibility.Visible;
         StartButton.Visibility = risk ? Visibility.Collapsed : Visibility.Visible;
         ApplyButton.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.Visibility = canPause ? Visibility.Visible : Visibility.Collapsed;
         ResumeButton.Visibility = canResume ? Visibility.Visible : Visibility.Collapsed;
         StartButton.IsEnabled = available && !risk;
-        ApplyButton.IsEnabled = available && open && ViewModel.Selected is not null;
+        ApplyButton.IsEnabled = available && open && ViewModel.HasSelection;
         PauseButton.IsEnabled = available && canPause;
         ResumeButton.IsEnabled = available && canResume;
         CancelOperationButton.Visibility = ViewModel.CanCancel ? Visibility.Visible : Visibility.Collapsed;
@@ -377,6 +403,7 @@ public sealed partial class AppearancePage : Page
         var adjustable = ViewModel.CanAdjustTransparency;
         var loading = ViewModel.IsTransparencyLoading;
         var available = !ViewModel.IsBusy && !loading;
+        WallpaperPreview.Opacity = ViewModel.Transparency / 100d;
         TransparencyPanel.Visibility = adjustable ? Visibility.Visible : Visibility.Collapsed;
         TransparencySlider.Visibility = loading ? Visibility.Collapsed : Visibility.Visible;
         TransparencySlider.IsEnabled = available && adjustable;
@@ -404,6 +431,7 @@ public sealed partial class AppearancePage : Page
         var available = !_pickerOpen && !ViewModel.IsBusy;
         ArchiveButton.IsEnabled = WallpaperButton.IsEnabled = available;
         RefreshLibraryButton.IsEnabled = ThemeList.IsEnabled = available;
+        ClearSelectionButton.IsEnabled = PaletteChooser.IsEnabled = available;
         _community?.SetAppearanceAvailable(available);
     }
 }

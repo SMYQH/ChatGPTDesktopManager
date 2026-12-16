@@ -34,6 +34,8 @@
   [data-composer-trailing-controls] button { background: rgb(12,100,180); color: white; }
   code, mark { background: rgb(112,90,135); }
   .sticky::after { content:""; background-image:linear-gradient(Canvas,transparent); }
+  .shell-fixture[data-sticky] { position:sticky; top:0; z-index:30; }
+  .shell-fixture[data-sticky]::before { content:""; pointer-events:none; position:absolute; inset:0; z-index:-1; background:var(--color-surface); }
   [class~="electron:bg-surface"] { background-color: Canvas; }
   [hidden] { display:none !important; }
 </style>
@@ -47,6 +49,7 @@
     </aside>
     <main data-app-shell-main-surface>
       <header data-app-shell-main-titlebar>Header</header>
+      <section data-sticky class="shell-fixture"><button>Filter</button></section>
       <div data-app-shell-fade aria-hidden="true"></div>
       <div class="messaging-root messaging-embedded">
         <div class="thread-pane">
@@ -83,6 +86,7 @@
             </div>
           </div>
           <div role="dialog" class="settings-dialog-content h-full electron:bg-surface">
+            <header data-sticky class="shell-fixture">Modal heading</header>
             <div data-settings-panel><div class="h-full electron:bg-surface">Modal panel</div></div>
           </div>
           <div role="alert" class="bg-surface">Settings could not be saved</div>
@@ -138,6 +142,7 @@
     };
     const snapshot=()=>JSON.stringify([...structure,...protectedSurfaces,...glass].map(paint).concat([
         ...background("#root"),
+        color("main > [data-sticky]","::before"),color("[role=dialog] [data-sticky]","::before"),
         color(".app-shell-left-panel","::after"),color("[data-summary-panel-variant] header","::before"),
         getComputedStyle(select(".composer-wrap")).borderBottomColor,
         getComputedStyle(select(".ComposerSurface-test")).backdropFilter,
@@ -184,6 +189,9 @@
       if(theme==="system") document.documentElement.removeAttribute("data-theme");
       else document.documentElement.dataset.theme=theme;
       const before=snapshot();
+      const bodyBefore=JSON.stringify(background("body"));
+      const stickyBacking = color("main > [data-sticky]","::before");
+      expect(stickyBacking!==transparent,"missing original sticky backing");
       const protectedPaint=protectedSurfaces.map(paint);
       const dialogFade=getComputedStyle(select("[role=alertdialog] .sticky"),"::after").backgroundImage;
       const nativeButtons=idleControls.map(s=>{
@@ -201,6 +209,8 @@
         expect(getComputedStyle(select(".ComposerSurface-test")).backdropFilter==="none","composer blur");
         expect(color(".app-shell-left-panel","::after")===transparent,"docked sidebar extension");
         expect(color("[data-summary-panel-variant] header","::before")===transparent,"panel pseudo");
+        expect(color("main > [data-sticky]","::before")===transparent,"sticky page header still opaque "+theme);
+        expect(color("[role=dialog] [data-sticky]","::before")===stickyBacking,"modal header lost native backing");
         expect(getComputedStyle(select(".composer-wrap")).borderBottomColor===transparent,"bottom bar");
         expect(getComputedStyle(select(".sticky"),"::after").backgroundImage.includes("0.88"),"sticky header fade");
         const changed=protectedSurfaces.filter((s,i)=>JSON.stringify(paint(s))!==JSON.stringify(protectedPaint[i]));
@@ -217,6 +227,22 @@
       tint.textContent="";
       expect(checkTint(0)!=="verified","stale 100% tint");
       tint.textContent=tints[1];
+      // The image sheet clears first during Restore. A delayed or rejected tint clear must not cover the page.
+      sheet.textContent="";
+      expect(JSON.stringify(background("body"))===bodyBefore,"orphan tint changed the native background "+theme);
+      sheet.textContent=styles;
+      expect(await verify(70)==="verified","tint failed to resume with image "+theme);
+      const header=select("main > [data-sticky]");
+      header.dataset.appShellActivePage="false";
+      expect(color("main > [data-sticky]","::before")===stickyBacking,"inactive sticky page header changed");
+      delete header.dataset.appShellActivePage;
+      header.className="padded shell-fixture";
+      const obstructionStyle=document.createElement("style");
+      document.head.append(obstructionStyle);
+      obstructionStyle.textContent="#root main section[data-sticky]::before { background:linear-gradient(Canvas,Canvas) !important; }";
+      expect(await verify(70)==="background-covered","sticky header gradient escaped full probe");
+      obstructionStyle.remove();
+      expect(color("main > [data-sticky]","::before")===transparent && await verify(70)==="verified","sticky header recovery");
       const main=select("main"), frame=select("[data-app-shell-frame]");
       // A slider update on the first visible route should not enumerate the entire transcript.
       const all=document.querySelectorAll.bind(document);

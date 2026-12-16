@@ -3,7 +3,12 @@ using Microsoft.Windows.Storage.Pickers;
 
 namespace ChatGPTDesktopManager.App.Services;
 
-public sealed class ThemeFilePicker(WindowId windowId)
+public interface IThemeFilePicker
+{
+    Task<(Stream Content, string Name)?> OpenAsync(bool wallpaper);
+}
+
+public sealed class ThemeFilePicker(WindowId windowId) : IThemeFilePicker
 {
     public async Task<(Stream Content, string Name)?> OpenAsync(bool wallpaper)
     {

@@ -125,28 +125,30 @@ public sealed partial class MainWindow : Window
         Activate();
     }
 
-    private IReadOnlyList<TrayCommand> TrayCommands()
+    private IReadOnlyList<TrayCommand> TrayCommands() => CreateTrayCommands(_shell, ShowWindow);
+
+    internal static IReadOnlyList<TrayCommand> CreateTrayCommands(ShellPage shell, Action showWindow)
     {
-        var model = _shell.AppearanceModel;
-        var idle = !_shell.ExitingThemeSession && model?.IsBusy != true;
+        var model = shell.AppearanceModel;
+        var idle = !shell.ExitingThemeSession && model?.IsBusy != true;
         var available = idle && model?.PortStatus == CdpPortStatus.Open;
         return
         [
-            new(Strings.Get("TrayOpen"), true, () => DispatcherQueue.TryEnqueue(ShowWindow)),
+            new(Strings.Get("TrayOpen"), true, () => shell.DispatcherQueue.TryEnqueue(() => showWindow())),
             new(Strings.Get("ThemePause.Content"), available && model?.SessionState == ThemeApplicationState.Applied,
-                () => DispatcherQueue.TryEnqueue(async () => await model!.PauseAsync())),
+                () => shell.DispatcherQueue.TryEnqueue(async () => await model!.PauseAsync())),
             new(Strings.Get("ThemeResume.Content"), available && model?.SessionState == ThemeApplicationState.Paused,
-                () => DispatcherQueue.TryEnqueue(async () => await model!.ResumeAsync())),
-            new(Strings.Get("ThemeRestore.Content"), idle, () => DispatcherQueue.TryEnqueue(async () =>
+                () => shell.DispatcherQueue.TryEnqueue(async () => await model!.ResumeAsync())),
+            new(Strings.Get("ThemeRestore.Content"), idle, () => shell.DispatcherQueue.TryEnqueue(async () =>
             {
-                ShowWindow();
-                await _shell.RestoreAppearanceAsync();
+                showWindow();
+                await shell.RestoreAppearanceAsync();
             })),
-            new(Strings.Get("TrayExit"), idle, () => DispatcherQueue.TryEnqueue(async () =>
+            new(Strings.Get("TrayExit"), idle, () => shell.DispatcherQueue.TryEnqueue(async () =>
             {
-                await _shell.ExitThemeSessionAsync(forceClose: false);
-                if (_shell.ThemeRisk)
-                    ShowWindow();
+                await shell.ExitThemeSessionAsync(forceClose: false);
+                if (shell.ThemeRisk)
+                    showWindow();
             }))
         ];
     }

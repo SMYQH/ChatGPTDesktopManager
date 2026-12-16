@@ -250,7 +250,8 @@ try {
 
     # Use only synthetic files and a fake tool. No UI host or window provider runs here.
     $visual = @{ Root = $fixture.FullName; Build = $fixture.FullName; Scratch = $fixture.FullName
-        Output = $fixture.FullName; Controls = @(Get-ControlInventory $root); Platform = 'x64'; VisualIdleSeconds = 1 }
+        Output = $fixture.FullName; Controls = @(Get-ControlInventory $root); Platform = 'x64'; VisualIdleSeconds = 1
+        IsolatedVisual = $true; InstalledChatGpt = $false }
     $warnings = @(foreach ($theme in 'Light','Dark') {
         foreach ($width in 420,1160) {
             foreach ($status in 'Open','ClosureUnconfirmed') {
@@ -266,10 +267,14 @@ try {
         }
     })
     $syntheticLayout = @{ Language = 'zh-Hans'; Checks = $warnings; Pages = $pages
-        Controls = @(@{ Id = 'StartButton'; LaidOut = $true }); Exercised = @('StartButton') }
+        Controls = @(foreach ($item in $visual.Controls) {
+            if ($item.Id -notin 'ReinstallPackage','UninstallPackage') {
+                @{ Id = $item.Id; Kind = $item.Kind; LaidOut = $true; Stage = 'Fixture' }
+            }
+        }); Exercised = @('StartButton') }
     $syntheticLayout.Controls += @(foreach ($page in $pages | Where-Object Section -eq 'Install') {
         foreach ($id in 'ReinstallPackage','UninstallPackage') {
-            @{ Id = $id; Stage = "Install-$($page.Theme)-$($page.Width)"; LaidOut = $true }
+            @{ Id = $id; Kind = 'Button'; Stage = "Install-$($page.Theme)-$($page.Width)"; LaidOut = $true }
         }
     })
     $syntheticLayout.Controls[-1].LaidOut = $false
@@ -280,12 +285,199 @@ try {
     $partialLayout.Checks = @($warnings | Where-Object Status -eq 'Open')
     Assert-Contract 'A layout without the recovery warning cannot pass' (
         !(Test-VisualLayout $partialLayout 'zh-Hans'))
+    $sequence = 0
+    $syntheticActions = @{ Language = 'zh-Hans'; Actions = @(foreach ($entry in Get-ActionPatterns $visual.Controls) {
+        foreach ($theme in 'Light','Dark') {
+            $sequence++
+            @{ Sequence = $sequence; Theme = $theme; Id = $entry.Id; Pattern = $entry.Pattern; Outcome = 'Verified'
+                Clicks = 1; LumaRange = 120; HitTest = $true; X = 20; Y = 20; Width = 42; Height = 32; ElapsedMs = 0 }
+        }
+    }) }
+    $syntheticActions.TrayCommands = @(foreach ($theme in 'Light','Dark') {
+        foreach ($key in 'TrayOpen','ThemePause.Content','ThemeResume.Content','ThemeRestore.Content','TrayExit') {
+            "$theme/$key"
+        }
+    })
+    $syntheticLayout.Exercised = @($syntheticActions.Actions.Id | Where-Object { $_ -cin $visual.Controls.Id } | Sort-Object -Unique)
+    Assert-Contract 'Exercised controls match the actual action identifiers' (
+        Test-FixtureInventory $syntheticLayout $syntheticActions $visual.Controls)
+    $partialLayout = $syntheticLayout.Clone()
+    $partialLayout.Exercised = $syntheticLayout.Exercised + @('ManagerDigest')
+    Assert-Contract 'An observation cannot count as an activation' (
+        !(Test-FixtureInventory $partialLayout $syntheticActions $visual.Controls))
+    $partialLayout = $syntheticLayout.Clone()
+    $partialLayout.Controls = @($syntheticLayout.Controls | Where-Object Id -ne 'Feedback')
+    $partialLayout.Controls += @{ Id = 'Feedback'; Kind = 'Grid'; LaidOut = $true }
+    Assert-Contract 'An identically named layout cannot stand in for a message control' (
+        !(Test-FixtureInventory $partialLayout $syntheticActions $visual.Controls))
+    Assert-Contract 'Every XAML button and both dialog responses need two themed action records' (
+        (Test-ControlActions $syntheticActions $visual.Controls 'zh-Hans') -and
+        !(Test-ControlActions $syntheticActions $visual.Controls 'en-US'))
+    foreach ($invalid in 'missing','duplicate','hit','clicks','disabled','missing-outcome','sequence','unexpected',
+        'flat-label','no-paint','tray') {
+        $bad = $syntheticActions.Clone()
+        $bad.Actions = @($syntheticActions.Actions | ForEach-Object { $_.Clone() })
+        $button = $bad.Actions | Where-Object Pattern -eq 'Invoke' | Select-Object -First 1
+        switch ($invalid) {
+            'missing' { $bad.Actions = $bad.Actions[0..($bad.Actions.Count-2)] }
+            'duplicate' { $button.Theme = 'Dark' }
+            'hit' { $button.HitTest = $false }
+            'clicks' { $button.Clicks = 2 }
+            'flat-label' { $button.LumaRange = 5 }
+            'no-paint' { $button.Remove('LumaRange') }
+            'tray' { $bad.TrayCommands = $bad.TrayCommands[0..8] }
+            'disabled' { $button.Width = 0 }
+            'missing-outcome' { $button.Remove('Outcome') }
+            'sequence' { $button.Sequence = 0 }
+            'unexpected' { $button.Id = 'UnexpectedControl' }
+        }
+        Assert-Contract "WinUI actions reject $invalid evidence" (!(Test-ControlActions $bad $visual.Controls 'zh-Hans'))
+    }
+    $buttons = @(Get-ThemeButtonIds)
+    $themeCases = @{ scope = 'fixture'; ids = $buttons; plan = $buttons; cases = @(
+        foreach ($mode in 'light','dark','system') {
+            foreach ($palette in 'native','tidepool','iris','ember') {
+                foreach ($value in $null,0,30,60,100) {
+                    if ($null -eq $value -and $palette -eq 'native') { continue }
+                    @{ mode = $mode; palette = $palette; transparency = $value; clicks = $buttons.Length }
+                }
+            }
+        }
+    ) }
+    $inputs = @{ scope = 'fixture'; forcedColors = $true
+        feedback = @(foreach ($mode in 'light','dark') {
+            foreach ($palette in 'tidepool','iris','ember') {
+                foreach ($id in 'send','history','general') { @{ mode = $mode; palette = $palette; id = $id } }
+            }
+        })
+        captures = @(foreach ($mode in 'light','dark') {
+            foreach ($route in 'file','changes','settings','manage') { "$mode-$route" }
+        })
+        runs = @(
+        foreach ($case in $themeCases.cases | Where-Object { $_.mode -ne 'system' -and $_.transparency -in $null,30 }) {
+            foreach ($width in 620,1080) {
+                foreach ($method in 'Space','pointer') {
+                    $sample = if ($width -eq 620) {
+                        ($method -eq 'Space' -and $case.palette -eq 'ember' -and $null -eq $case.transparency) -or
+                        ($method -eq 'pointer' -and $case.palette -eq 'iris' -and $null -ne $case.transparency)
+                    } else {
+                        ($method -eq 'Space' -and $case.palette -eq 'native') -or
+                        ($method -eq 'pointer' -and $case.palette -eq 'tidepool' -and $null -eq $case.transparency)
+                    }
+                    @{ mode = $case.mode; palette = $case.palette; input = $method; viewport = $width
+                        labels = @(if ($sample) { foreach ($button in $buttons) { @{ id = $button; range = 112 } } })
+                        buttons = $buttons; paintChecks = $buttons.Length; wallpaper = $null -ne $case.transparency }
+                }
+            }
+        }
+    ) }
+    Assert-Contract 'All synthetic buttons run in each declared browser input case' (
+        (Test-ThemeClickMatrix $themeCases) -and (Test-WebViewInput $inputs))
+    $invalidFeedback = $inputs.Clone()
+    $invalidFeedback.feedback = $inputs.feedback.Clone()
+    $invalidFeedback.feedback[0] = $inputs.feedback[1]
+    Assert-Contract 'Every theme must retain native focus, hover and active feedback' (!(Test-WebViewInput $invalidFeedback))
+    $invalidFeedback = $inputs.Clone()
+    $invalidFeedback.captures = @($inputs.captures | Where-Object { $_ -ne 'dark-changes' })
+    Assert-Contract 'Light and dark route captures are required' (!(Test-WebViewInput $invalidFeedback))
+    $inputs.runs[0].paintChecks--
+    Assert-Contract 'Each WebView2 click requires a production paint check' (!(Test-WebViewInput $inputs))
+    $inputs.runs[0].paintChecks++
+    $sampled = @($inputs.runs | Where-Object { $_.labels.Length })
+    Assert-Contract 'All labels are sampled in four palettes in both modes' ($sampled.Count -eq 8)
+    $labels = $sampled[0].labels
+    $sampled[0].labels = @()
+    Assert-Contract 'Missing rendered labels cannot pass on click counts alone' (!(Test-WebViewInput $inputs))
+    $sampled[0].labels = $labels
+    $labels[0].range = 0
+    Assert-Contract 'A flat opaque cover fails the rendered button check' (!(Test-WebViewInput $inputs))
+    $labels[0].range = 112
+    $labels[0].id = $buttons[1]
+    Assert-Contract 'Duplicate rendered labels cannot hide a missing control' (!(Test-WebViewInput $inputs))
+    $labels[0].id = $buttons[0]
+    Assert-Contract 'Complete rendered label evidence recovers' (Test-WebViewInput $inputs)
+    $inputs.runs[0].buttons = $buttons.Clone()
+    $inputs.runs[0].buttons[0] = $buttons[1]
+    Assert-Contract 'Repeated input cannot replace a missing WebView2 button' (!(Test-WebViewInput $inputs))
+    $inputs.runs[0].buttons = $buttons
+    $inputs.runs[0].viewport = $inputs.runs[2].viewport
+    Assert-Contract 'Both WebView2 viewport ranges are required' (!(Test-WebViewInput $inputs))
+    $themeCases.cases[0].clicks = 0
+    Assert-Contract 'Missing DOM activations fail even with a full list' (!(Test-ThemeClickMatrix $themeCases))
+    $themeCases.cases[0].clicks = $buttons.Length
+    $themeCases.cases[0].transparency = 30
+    Assert-Contract 'Duplicate tint cases cannot replace another case' (!(Test-ThemeClickMatrix $themeCases))
+    $themeCases.cases[0].transparency = 0
+    $installed = @{ Language = 'en-US'; Family = 'OpenAI.Codex_2p2nqsd0c76g0'; Version = '26.1.2.3'
+        Store = $true; Registered = $true; VersionDisplayed = $true; ProcessCheck = 'BlockedAndDismissed'
+        Actions = @(foreach ($i in 0..3) {
+            @{ Id = @('TidepoolPalette','StartButton','CloseForEnableButton','ThemeCloseForEnableTitle.CloseButton')[$i]
+                Outcome = @('PreviewTidepool','RunningChatGPT','Open-ThemeCloseForEnableTitle','Dismiss')[$i]
+                Sequence = $i + 1; Theme = 'Light'; HitTest = $true; Clicks = 1; LumaRange = 132
+                Pattern = if ($i -eq 0) { 'SelectionItem' } else { 'Invoke' } }
+        }) }
+    Assert-Contract 'Verified registration and safe prompt dismissal are separate checks' (
+        (@(Get-InstalledFindings $installed 'en-US' 0).Outcome -join ',') -eq 'Passed,Passed')
+    $installed.Actions[-1].Outcome = 'Confirm'
+    Assert-Contract 'A preflight never confirms an exit' (
+        (@(Get-InstalledFindings $installed 'en-US' 0).Outcome -join ',') -eq 'Passed,Failed')
+    $installed.ProcessCheck = 'NoVerifiedProcess'
+    $installed.Actions = @()
+    Assert-Contract 'Registration alone cannot prove a running ChatGPT' (
+        (@(Get-InstalledFindings $installed 'en-US' 0).Outcome -join ',') -eq 'Passed,NotRun')
+    foreach ($key in 'Store','VersionDisplayed','Family','Version','Language') {
+        $bad = $installed.Clone()
+        $bad[$key] = if ($key -eq 'Version') { '1.2.3.70000' } else { 'true' }
+        Assert-Contract "Reject invalid installed package evidence for $key" (
+            (@(Get-InstalledFindings $bad 'en-US' 0).Outcome -join ',') -eq 'Failed')
+    }
+    $installed.Registered = $false
+    Assert-Contract 'An absent package never becomes a simulated pass' (
+        (@(Get-InstalledFindings $installed 'en-US' 0).Outcome -join ',') -eq 'NotRun,NotRun')
+    $startup = @(foreach ($mode in 'light','dark') {
+        foreach ($palette in 'native','tidepool','iris','ember') {
+            "$mode/$palette/image"
+            if ($palette -ne 'native') { "$mode/$palette/gradient" }
+        }
+    })
+    $styles = @{ family = $installed.Family; version = $installed.Version; verifiedPaint = $true
+        baseHash = 'A' * 64; headerHash = 'B' * 64; startupHash = 'C' * 64; startupCases = $startup }
+    Assert-Contract 'Installed styles require distinct verified sources' (Test-InstalledStyles $styles)
+    $bad = $styles.Clone()
+    $bad.Remove('startupHash')
+    Assert-Contract 'The startup document hash is required' (!(Test-InstalledStyles $bad))
+    $bad.startupHash = $styles.baseHash
+    Assert-Contract 'CSS cannot stand in for the startup document' (!(Test-InstalledStyles $bad))
+    $bad = $styles.Clone()
+    $bad.startupCases = $startup[0..12]
+    Assert-Contract 'Missing startup paint checks fail' (!(Test-InstalledStyles $bad))
+    $bad.startupCases += $startup[0]
+    Assert-Contract 'Repeated startup paint checks fail' (!(Test-InstalledStyles $bad))
+    $styles.headerHash = $styles.baseHash
+    Assert-Contract 'A repeated source cannot replace the installed header' (!(Test-InstalledStyles $styles))
+    $styles.headerHash = 'B' * 64
+    $styles.verifiedPaint = 'true'
+    Assert-Contract 'Unverified installed colors cannot pass' (!(Test-InstalledStyles $styles))
+
+    $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII=')
+    $captures = @(Get-VisualCaptures WebView)
+    Assert-Contract 'Every WebView2 screenshot is required' (
+        $captures.Count -eq 21 -and !(Test-VisualCaptures $fixture.FullName $captures))
+    foreach ($capture in $captures) { [IO.File]::WriteAllBytes((Join-Path $fixture.FullName "$capture.png"), $png) }
+    Assert-Contract 'PNG signatures and trailers are present' (Test-VisualCaptures $fixture.FullName $captures)
+    [IO.File]::WriteAllBytes((Join-Path $fixture.FullName 'ember-light-settings.png'), $png[0..60])
+    Assert-Contract 'Truncated route screenshots fail' (!(Test-VisualCaptures $fixture.FullName $captures))
+
     $privateResults = @(& {
         function Invoke-TestTool($Context, $Arguments) {
             if ($Arguments[0] -eq 'build') { return @{ Code = 0 } }
             if ($Arguments[2] -eq 'webview') { return @{ Code = 2 } }
             $json = if ($Arguments[2] -eq 'en-US') { '{"Language":' } else { $syntheticLayout | ConvertTo-Json -Depth 5 }
             Write-NewTestFile (Join-Path $Arguments[4] 'layout.json') $json
+            Write-NewTestFile (Join-Path $Arguments[4] 'theme-clicks.json') ($syntheticActions | ConvertTo-Json -Depth 5)
+            foreach ($name in Get-VisualCaptures Manager) {
+                [IO.File]::WriteAllBytes((Join-Path $Arguments[4] "$name.png"), $png)
+            }
             @{ Code = 0 }
         }
         Invoke-VisualChecks $visual
@@ -388,6 +580,21 @@ try {
         $comparison.Count -eq 1 -and $comparison[0].Outcome -eq 'Skipped')
 
     # Default runs have no comparison baseline. Verify the measurements in the report itself.
+    $paletteRecord = Read-TestMetric $updated.Output 'wallpaper'
+    $paletteRecord.palette = 'tidepool'
+    foreach ($key in 'sliderDecodes','navigationWrites','remainingSheets','remainingRows') { $paletteRecord.data[$key] = 0 }
+    $paletteRecord.data.restored = $true
+    Assert-Contract 'Palette workload requires the navigation and restoration checks' (
+        (Test-HeadlessMetric 'palette-workload' $paletteRecord))
+    $paletteRecord.data.sliderDecodes = 1
+    Assert-Contract 'Palette slider decoding fails the evidence gate' (!(Test-HeadlessMetric 'palette-workload' $paletteRecord))
+    $paletteRecord.data.sliderDecodes = 0
+    function Write-ThemeMeasurements([string] $directory, [string] $browser) {
+        Write-NewTestFile (Join-Path $directory 'theme-clicks.json') ($themeCases | ConvertTo-Json -Depth 6)
+        $record = $paletteRecord.Clone()
+        $record.browser = $browser
+        Write-NewTestFile (Join-Path $directory 'palette-workload.json') ($record | ConvertTo-Json -Depth 8)
+    }
     $managerRecord = @{ scope = 'fixture'; before = @{ cpuMs = 1 }; after = @{ cpuMs = 3 }
         importMs = 1; saveMs = 2; previewMs = @(0,2); validatedLoadMs = @(3)
         request = @{ length = 300; capacity = 400; buildMs = @(1); allocatedBytes = @(500); tintLength = 80 } } |
@@ -431,6 +638,7 @@ try {
         Write-NewTestFile (Join-Path $standalone.Output 'wallpaper.json') ($wallpaper | ConvertTo-Json -Depth 8)
         Write-NewTestFile (Join-Path $standalone.Output 'wallpaper-controls.json') ($surfaces | ConvertTo-Json -Depth 4)
         Write-NewTestFile (Join-Path $standalone.Output 'manager-workload.json') ($workload | ConvertTo-Json -Depth 4)
+        Write-ThemeMeasurements $standalone.Output $standalone.BrowserVersion
         $phase = [pscustomobject]@{ Mode = 'Headless'; Summary = Get-TestSummary @($pass); Seconds = 1; Tests = @($pass) }
         $code = & {
             function Invoke-TestTool { @{ Text = 'test SDK' } }
@@ -449,8 +657,9 @@ try {
             continue
         }
         $failures = [int]($case -ne 'valid')
+        if ($case -in 'missing-version','unobserved-version') { $failures++ }
         Assert-Contract "Standalone report validates $case evidence and keeps independent measurements" (
-            $code -eq $failures -and $report.Summary.Failed -eq $failures -and $report.Summary.Passed -eq 1 -and
+            $code -eq [int]($failures -gt 0) -and $report.Summary.Failed -eq $failures -and $report.Summary.Passed -eq 1 -and
             (!!$report.Performance.Wallpaper) -eq ($case -eq 'valid' -or $case -match '^(controls|manager)-') -and
             (!!$report.SyntheticSurfaces) -eq ($case -notlike 'controls-*') -and
             (!!$report.Performance.ManagerWorkload) -eq ($case -notlike 'manager-*'))
@@ -518,6 +727,7 @@ try {
     Write-NewTestFile (Join-Path $broken.Output 'wallpaper.json') '{"data":'
     Write-NewTestFile (Join-Path $broken.Output 'wallpaper-controls.json') '{}'
     Write-NewTestFile (Join-Path $broken.Output 'manager-workload.json') $managerRecord
+    Write-ThemeMeasurements $broken.Output $broken.BrowserVersion
     $phase = [pscustomobject]@{ Mode = 'Headless'; Summary = Get-TestSummary @($pass); Seconds = 1; Tests = @($pass) }
     $code = & {
         function Invoke-TestTool { @{ Text = 'test SDK' } }
@@ -546,8 +756,8 @@ try {
         }
         $report = Read-TestMetric $missingMetrics.Output 'report'
         if ($available) {
-            Assert-Contract 'A successful suite must produce its three measurements' (
-                $code -eq 1 -and $report.Summary.Failed -eq 3 -and $report.Summary.Passed -eq 1)
+            Assert-Contract 'A successful suite must produce its five measurements' (
+                $code -eq 1 -and $report.Summary.Failed -eq 5 -and $report.Summary.Passed -eq 1)
         } else {
             Assert-Contract 'Missing browser measurements do not turn skips into failures' (
                 $code -eq 2 -and $report.Summary.Skipped -eq 1 -and !$report.Summary.Failed)

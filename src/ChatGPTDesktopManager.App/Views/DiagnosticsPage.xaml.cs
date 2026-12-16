@@ -65,6 +65,7 @@ public sealed partial class DiagnosticsPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = owner,
+            RequestedTheme = ActualTheme,
             Title = Strings.Get("DiagnosticClearTitle"),
             Content = new TextBlock { Text = Strings.Get("DiagnosticClearMessage"), TextWrapping = TextWrapping.Wrap },
             PrimaryButtonText = Strings.Get("DiagnosticClearConfirm"),

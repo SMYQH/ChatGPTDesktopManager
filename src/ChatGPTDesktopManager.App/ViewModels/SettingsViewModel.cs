@@ -11,7 +11,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace ChatGPTDesktopManager.App.ViewModels;
 
 public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerInstaller installer,
-    IDiagnosticLog? diagnostics = null, LocalDownloadSettings? settings = null) : ObservableObject
+    IDiagnosticLog? diagnostics = null, LocalDownloadSettings? settings = null, Action<string>? openFolder = null) : ObservableObject
 {
     private readonly LocalDownloadSettings _settings = settings ?? UpdateSettings.Store;
     private DownloadPreferences? _saved;
@@ -97,8 +97,13 @@ public sealed class SettingsViewModel(ManagerUpdateCoordinator manager, ManagerI
         var saved = await _settings.ReadAsync(CancellationToken.None).ConfigureAwait(false);
         var folder = LocalDownloadSettings.ValidateLocalDirectory(saved.Downloads.CacheDirectory);
         Directory.CreateDirectory(folder);
-        using var process = Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+        (openFolder ?? ShowFolder)(folder);
     }), _ => ("SettingsOpenCacheFailed", "failed"));
+
+    private static void ShowFolder(string folder)
+    {
+        using var process = Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+    }
 
     public Task LoadAsync() => RunAsync("settings", "cache-load", async () =>
     {

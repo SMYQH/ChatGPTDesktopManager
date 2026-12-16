@@ -42,10 +42,12 @@ internal sealed partial class VisualHost : App
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args is not ["en-US" or "zh-Hans", _, _] || !int.TryParse(args[2], out _idleSeconds)
+        if (args is not ["en-US" or "zh-Hans" or "installed-en-US" or "installed-zh-Hans", _, _]
+            || !int.TryParse(args[2], out _idleSeconds)
             || _idleSeconds is < 1 or > 3600 || ManagerDeployment.InstalledExecutable is not null)
             return 1;
-        _language = args[0];
+        _installed = args[0].StartsWith("installed-", StringComparison.Ordinal);
+        _language = _installed ? args[0]["installed-".Length..] : args[0];
         _output = args[1];
         try { Desktop.Enter(); }
         catch (InvalidOperationException) { return 2; }
@@ -71,7 +73,9 @@ internal sealed partial class VisualHost : App
     private static void RecordError(Exception error)
     {
         var reason = error is InvalidDataException ? error.Message : error.GetType().Name;
-        File.WriteAllText(Path.Combine(_output, "error.txt"), $"{reason} 0x{error.HResult:X8}");
+        var frames = new StackTrace(error, false).GetFrames().Take(10)
+            .Select(frame => frame.GetMethod()).Select(method => $"{method?.DeclaringType?.Name}.{method?.Name}");
+        File.WriteAllText(Path.Combine(_output, "error.txt"), $"{reason} 0x{error.HResult:X8} {string.Join(" ", frames)}");
     }
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
@@ -83,7 +87,14 @@ internal sealed partial class VisualHost : App
             var observations = new List<object>();
             _fixture = new Window();
             Desktop.VerifyWindow(WinRT.Interop.WindowNative.GetWindowHandle(_fixture));
-            var shell = new ShellPage(_fixture.AppWindow.Id, () => throw new InvalidDataException("Unexpected exit."));
+            if (_installed)
+            {
+                await CheckInstalledAsync(_fixture);
+                _code = 0;
+                return;
+            }
+            var shell = new ShellPage(_fixture.AppWindow.Id, () => throw new InvalidDataException("Unexpected exit."),
+                new ShellPage.BlockedRenderer());
             var appearance = shell.PrepareVisualFixture(out var renderer);
             // RenderTargetBitmap omits the window's system backdrop. Paint a neutral base behind the XAML
             // so transparent navigation pixels remain legible in both light and dark report viewers.
@@ -98,6 +109,7 @@ internal sealed partial class VisualHost : App
                 "The requested language did not load.");
             var ready = Elapsed.Elapsed.TotalMilliseconds;
             await appearance.CheckWallpaperAsync();
+            await appearance.CheckLibraryLayoutAsync(_fixture);
             await appearance.ShowBlockedEnableAsync();
             appearance.CheckBlockedEnable();
             Observe(shell, "Blocked", inventory, observations);
@@ -131,11 +143,9 @@ internal sealed partial class VisualHost : App
             shell.Select(ShellSection.Appearance);
             await UntilAsync(() => appearance.IsLoaded, "Appearance did not load again.");
             await appearance.CheckCatalogAsync(stage => Observe(shell, stage, inventory, observations));
+            var actions = await CheckActionsAsync(_fixture, surface, shell, inventory, observations);
             var suspension = await MeasureSuspensionAsync(shell, appearance, _fixture);
-            string[] exercised = ["StartButton", "CloseForEnableButton", "PauseButton", "ResumeButton",
-                "TransparencySlider", "TransparencyResetButton", "RefreshLibraryButton", "BodyScroll",
-                "LoadButton", "CancelButton", "CommunityList", "ResumeDownloads", "KeepPackage", "UndoButton",
-                "DiagnosticIssuesOnly", "RefreshDiagnostics"];
+            var exercised = actions.Select(action => action.Id).Where(inventory.Contains).Distinct().Order().ToArray();
             Require(exercised.All(id => inventory.Contains(id)), "An exercised control is missing from the inventory.");
             File.WriteAllText(Path.Combine(_output, "layout.json"),
                 JsonSerializer.Serialize(new { Language = _language, FixtureReadyMs = ready, Checks = records,
@@ -160,7 +170,7 @@ internal sealed partial class VisualHost : App
             var id = AutomationProperties.GetAutomationId(element);
             if (string.IsNullOrEmpty(id))
                 id = element.Name;
-            if (!inventory.Contains(id))
+            if (!inventory.Contains(id) || (id == "Feedback" && element is not InfoBar))
                 continue;
             // No user-facing text, field values, paths, or dynamically generated identifiers.
             var laidOut = element.IsLoaded && element.ActualWidth > 0 && element.ActualHeight > 0;
@@ -172,8 +182,9 @@ internal sealed partial class VisualHost : App
             if (laidOut && id == "WallpaperPreview" && fields.TryGetValue("ThemeList", out var list))
                 Require(shell.ActualWidth < 900 ? origin.Y >= list.Bottom + 7 : origin.X >= list.Right + 7,
                     $"{stage} wallpaper preview overlapped the library or used the wrong column.");
-            if (laidOut && element is Button button)
+            if (laidOut && element is Button or HyperlinkButton)
             {
+                var button = (Control)element;
                 var right = origin.X + element.ActualWidth;
                 var bottom = origin.Y + element.ActualHeight;
                 Require(origin.X >= -1 && right <= shell.ActualWidth + 1, $"{stage} clipped {id} horizontally.");
@@ -184,10 +195,23 @@ internal sealed partial class VisualHost : App
                     Require(button.IsTabStop && button.IsHitTestVisible && !string.IsNullOrWhiteSpace(peer?.GetName()) &&
                         peer.GetPattern(PatternInterface.Invoke) is IInvokeProvider, $"{stage} inaccessible button {id}.");
                 }
-                foreach (var other in buttons)
-                    Require(origin.X >= other.Right - 1 || right <= other.X + 1 ||
-                        origin.Y >= other.Bottom - 1 || bottom <= other.Y + 1, $"{stage} overlapping {other.Id} and {id}.");
-                buttons.Add((id, origin.X, origin.Y, right, bottom));
+                // Body controls can scroll behind the fixed warning. Compare only the painted rectangles.
+                var top = origin.Y;
+                for (var parent = VisualTreeHelper.GetParent(element); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+                {
+                    if (parent is not ScrollViewer viewport)
+                        continue;
+                    var y = viewport.TransformToVisual(shell).TransformPoint(new Point()).Y;
+                    top = Math.Max(top, y);
+                    bottom = Math.Min(bottom, y + viewport.ActualHeight);
+                }
+                if (bottom > top)
+                {
+                    foreach (var other in buttons)
+                        Require(origin.X >= other.Right - 1 || right <= other.X + 1 ||
+                            top >= other.Bottom - 1 || bottom <= other.Y + 1, $"{stage} overlapping {other.Id} and {id}.");
+                    buttons.Add((id, origin.X, top, right, bottom));
+                }
                 var (field, wideAt) = id switch
                 {
                     "Save" => ("ScheduleMode", 720),
@@ -200,7 +224,7 @@ internal sealed partial class VisualHost : App
             }
             observations.Add(new
             {
-                Stage = stage, Id = id, LaidOut = laidOut, Enabled = (element as Control)?.IsEnabled,
+                Stage = stage, Id = id, Kind = element.GetType().Name, LaidOut = laidOut, Enabled = (element as Control)?.IsEnabled,
                 HitTest = element.IsHitTestVisible, TabStop = element.IsTabStop,
                 Selected = (element as NavigationViewItem)?.IsSelected,
                 X = Math.Round(origin.X, 1), Y = Math.Round(origin.Y, 1),
@@ -322,6 +346,21 @@ internal sealed partial class VisualHost : App
             }
             Require(matching >= pixels.Length / 400 && contrasting >= pixels.Length / 4000,
                 "The private window snapshot is blank or has the wrong theme.");
+        }
+        else
+        {
+            // Cropped pages and dialogs do not include the shell's background. Composite their
+            // premultiplied pixels on the same neutral base for PNG viewers with a white canvas.
+            var baseColor = target is FrameworkElement { ActualTheme: ElementTheme.Dark } ? 32 : 243;
+            for (var index = 0; index < pixels.Length; index += 4)
+            {
+                if (pixels[index + 3] == 255)
+                    continue;
+                var contribution = (baseColor * (255 - pixels[index + 3]) + 127) / 255;
+                for (var channel = 0; channel < 3; channel++)
+                    pixels[index + channel] = (byte)Math.Min(255, pixels[index + channel] + contribution);
+                pixels[index + 3] = 255;
+            }
         }
         await using var file = new FileStream(Path.Combine(_output, name + ".png"), FileMode.CreateNew, FileAccess.Write);
         using var output = file.AsRandomAccessStream();
@@ -556,6 +595,7 @@ public sealed partial class UpdatesPage
 {
     internal void PrepareInstalledFixture(Microsoft.UI.WindowId windowId)
     {
+        PreparePortableCards();
         // Keep maintenance visible on machines without ChatGPT. No deployment command may run here.
         var packages = new InstallViewModel(_ => throw new InvalidDataException("Unexpected package check."),
             () => throw new InvalidDataException("Unexpected package operation."), new UninstallChatGpt(new NoDeployment()),
@@ -642,6 +682,7 @@ public sealed partial class ShellPage
 
     internal async Task<object[]> CheckPagesAsync(Window window, Action<string> observe)
     {
+        await PrepareDisplayPagesAsync();
         SetNotice(ThemeNotice, false);
         var timings = new List<object>();
         foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
@@ -649,6 +690,8 @@ public sealed partial class ShellPage
         foreach (var width in theme == ElementTheme.Light ? new[] { 420, 680, 1160 } : new[] { 1160, 680, 420 })
         {
             RequestedTheme = theme;
+            if (window.Content is Grid surface)
+                surface.Background = VisualHost.Backdrop(theme);
             var scale = XamlRoot.RasterizationScale;
             window.AppWindow.ResizeClient(new SizeInt32((int)(width * scale), (int)(720 * scale)));
             await Task.Delay(200);
@@ -663,6 +706,10 @@ public sealed partial class ShellPage
                     ReadyMs = clock.Elapsed.TotalMilliseconds });
                 await Task.Delay(200);
                 observe($"{section}-{theme}-{width}");
+                if (SectionContent.Content is AppearancePage colors)
+                    colors.CheckSwatches(theme);
+                if (width != 680)
+                    await VisualHost.SnapshotAsync(window.Content, $"{section}-{theme}-{width}", (byte)(theme == ElementTheme.Light ? 243 : 32));
                 if (section == ShellSection.Install)
                 {
                     var help = VisualHost.Children(this).OfType<FrameworkElement>().Single(item => item.Name == "MaintenanceText");
@@ -687,6 +734,7 @@ public sealed partial class ShellPage
     private sealed class PrivateCatalog : ICommunityThemeCatalog, ICommunityThemeTransport
     {
         internal static readonly Uri Origin = new("https://fixtures.invalid/");
+        private readonly byte[] _archive = FixtureFiles.Archive("example");
         private bool _first = true;
         public async Task<CommunityCatalog> GetAsync(CancellationToken cancellationToken)
         {
@@ -697,17 +745,42 @@ public sealed partial class ShellPage
             }
             return new CommunityCatalog(DateTimeOffset.UtcNow.AddHours(1), [
                 new CommunityThemeEntry("example", "ver_1", "Fixture", "test", new Uri(Origin, "ver_1.zip"),
-                    new string('0', 64), 32, true, ThemeManifest.CurrentSchema)
+                    Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(_archive)), _archive.Length,
+                    true, ThemeManifest.CurrentSchema)
             ]);
         }
 
-        public Task<int> ReadPackageAsync(Uri fixedPackageUri, Memory<byte> buffer, CancellationToken cancellationToken) =>
-            throw new InvalidDataException("Unexpected network request.");
+        public Task<int> ReadPackageAsync(Uri fixedPackageUri, Memory<byte> buffer, CancellationToken cancellationToken)
+        {
+            VisualHost.Require(fixedPackageUri == new Uri(Origin, "ver_1.zip"), "Unexpected catalog entry.");
+            _archive.CopyTo(buffer);
+            return Task.FromResult(_archive.Length);
+        }
     }
 
-    internal sealed class BlockedRenderer : IChatGptRendererSession
+    internal sealed class BlockedRenderer : IChatGptSessionLifetime
     {
+        public event EventHandler? RecoveryStateChanged;
         public event EventHandler? ConnectionLost { add { } remove { } }
+        public int ForcedExits { get; private set; }
+        public int NormalExits { get; private set; }
+        public int Starts { get; private set; }
+        public int Restores { get; private set; }
+        public bool HoldFirstStart { get; set; }
+        public Task<ChatGptCloseResult> CloseForEnableAsync() => CloseAsync();
+        public Task<RendererRestoreResult> PrepareForExitAsync(bool forceClose)
+        {
+            if (!forceClose)
+            {
+                NormalExits++;
+                return Task.FromResult(new RendererRestoreResult(false, PortStatus));
+            }
+            if (++ForcedExits == 1)
+                return Task.FromResult(new RendererRestoreResult(false, PortStatus));
+            PortStatus = CdpPortStatus.Closed;
+            RecoveryStateChanged?.Invoke(this, EventArgs.Empty);
+            return Task.FromResult(new RendererRestoreResult(true, PortStatus));
+        }
         private bool _closed;
         private TaskCompletionSource<ChatGptCloseResult>? _pending;
         public CdpPortStatus PortStatus { get; private set; }
@@ -723,11 +796,26 @@ public sealed partial class ShellPage
         public void CompleteClose(ChatGptCloseResult result) => _pending!.SetResult(result);
         public Task<RendererConnectionResult> StartAsync(CancellationToken token, bool useWallpaperProfile = false)
         {
+            Starts++;
             VisualHost.Require(!useWallpaperProfile, "Expected the current profile.");
+            if (HoldFirstStart)
+            {
+                HoldFirstStart = false;
+                return WaitForCancelAsync(token);
+            }
             if (_closed)
+            {
                 PortStatus = CdpPortStatus.Open;
+                RecoveryStateChanged?.Invoke(this, EventArgs.Empty);
+            }
             return Task.FromResult(new RendererConnectionResult(_closed ? CdpCapability.Started : CdpCapability.AppMustExit, PortStatus));
         }
+        private static async Task<RendererConnectionResult> WaitForCancelAsync(CancellationToken token)
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            throw new InvalidDataException("Missing cancellation.");
+        }
+        public ValidatedTheme? Applied { get; private set; }
         public int ThemeWrites { get; private set; }
         public int TintWrites { get; private set; }
         public string? LastTheme { get; private set; }
@@ -735,17 +823,23 @@ public sealed partial class ShellPage
         public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, int transparency, CancellationToken token)
         {
             ThemeWrites++;
+            Applied = theme;
             LastTheme = theme?.Manifest.Id;
             LastTransparency = transparency;
             return Task.FromResult(ThemeChangeResult.Completed);
         }
-        public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token) => Task.FromResult(true);
+        public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token, ThemePalette? palette = null) => Task.FromResult(true);
         public Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken token)
         {
             TintWrites++;
             LastTransparency = transparency;
             return Task.FromResult(ThemeChangeResult.Completed);
         }
-        public Task<RendererRestoreResult> RestoreAsync(CancellationToken token) => throw new NotSupportedException();
+        public Task<RendererRestoreResult> RestoreAsync(CancellationToken token)
+        {
+            Restores++;
+            Applied = null;
+            return Task.FromResult(new RendererRestoreResult(true, PortStatus));
+        }
     }
 }

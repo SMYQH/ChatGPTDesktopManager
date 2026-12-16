@@ -16,24 +16,57 @@ public sealed class ManagerWorkloadCollection;
 public sealed class ManagerWorkloadTests
 {
     [Fact]
-    public async Task Maximum_escaped_theme_css_does_not_force_a_second_wallpaper_buffer()
+    public void Palette_only_request_stays_below_large_object_size_including_temporary_buffers() =>
+        MeasurePaletteEncoding(TestContext.Current.CancellationToken);
+
+    private static object MeasurePaletteEncoding(CancellationToken token)
+    {
+        var theme = ValidatedTheme.FromPalette(ThemePalette.Tidepool);
+        ReadOnlyMemory<byte> Build() => LoopbackCdpConnection.WriteStyleRequest(7, "fixture",
+            writer => WallpaperStyle.WriteCss(theme, writer, token), 0, requireSurface: true);
+
+        _ = Build();
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        var request = Build();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.True(allocated < 85_000, $"Allocated {allocated} bytes to build {request.Length} bytes of CSS JSON.");
+        using var document = JsonDocument.Parse(request);
+        var css = document.RootElement.GetProperty("params").GetProperty("text").GetString();
+        Assert.Contains("--desktop-manager-palette: tidepool", css, StringComparison.Ordinal);
+        Assert.Contains("data-thread-scroll-footer", css, StringComparison.Ordinal);
+        Assert.DoesNotContain("data:image/", css, StringComparison.Ordinal);
+        return new { length = request.Length, allocatedBytes = allocated };
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task Maximum_escaped_theme_css_does_not_force_a_second_buffer(bool usePalette, bool useImage)
     {
         var token = TestContext.Current.CancellationToken;
-        using var noise = WallpaperRenderingTests.CreateLargeWallpaperPng();
+        using var noise = useImage ? WallpaperRenderingTests.CreateLargeWallpaperPng() : null;
         using var archive = new MemoryStream();
-        var manifest = new ThemeManifest(1, "large", "Fixture", new string('\n', 8192), "assets/image.png");
+        var manifest = new ThemeManifest(1, "large", "Fixture", new string('\n', 8192), useImage ? "assets/image.png" : null);
         using (var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true))
         {
             await using (var metadata = zip.CreateEntry("manifest.json").Open())
                 await JsonSerializer.SerializeAsync(metadata, manifest, ThemeManifestJson.Default.ThemeManifest, token);
-            await using var entry = zip.CreateEntry(manifest.Wallpaper!, CompressionLevel.NoCompression).Open();
-            await noise.CopyToAsync(entry, token);
+            if (noise is not null)
+            {
+                await using var entry = zip.CreateEntry(manifest.Wallpaper!, CompressionLevel.NoCompression).Open();
+                await noise.CopyToAsync(entry, token);
+            }
         }
         archive.Position = 0;
         var theme = await new SafeThemeArchiveImporter().ImportAsync(archive, token);
+        if (usePalette)
+            theme = theme.WithPalette(ThemePalette.Tidepool);
         var result = LoopbackCdpConnection.WriteStyleRequest(42, "fixture", writer =>
-            WallpaperStyle.WriteCss(theme, writer, token), theme.WallpaperBytes.Length);
+            WallpaperStyle.WriteCss(theme, writer, token), theme.WallpaperBytes.Length, requireSurface: usePalette);
         Assert.True(MemoryMarshal.TryGetArray(result, out var buffer));
+        if (!useImage)
+            Assert.True(buffer.Array!.Length < 85_000, $"Unexpected palette buffer size {buffer.Array.Length}.");
         Assert.InRange(buffer.Array!.Length, result.Length, result.Length + 64 * 1024);
         using var document = JsonDocument.Parse(result);
         Assert.StartsWith(manifest.Css, document.RootElement.GetProperty("params").GetProperty("text").GetString(), StringComparison.Ordinal);
@@ -93,7 +126,8 @@ public sealed class ManagerWorkloadTests
                 await JsonSerializer.SerializeAsync(file, new
                 {
                     scope = "Isolated testhost including runtime and codecs. No live manager, renderer, tray or GPU.",
-                    before, after, importMs, saveMs, previewMs = previews, validatedLoadMs = loads, request
+                    before, after, importMs, saveMs, previewMs = previews, validatedLoadMs = loads, request,
+                    paletteRequest = MeasurePaletteEncoding(token)
                 }, cancellationToken: token);
             }
         }

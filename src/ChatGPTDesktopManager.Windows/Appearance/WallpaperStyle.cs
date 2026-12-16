@@ -7,7 +7,7 @@ using ChatGPTDesktopManager.Core.Appearance;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
 
-internal static class WallpaperStyle
+internal static partial class WallpaperStyle
 {
     private const string ActivePage = """:not([data-app-shell-active-page="false"], [data-app-shell-active-page="false"] *, [hidden], [hidden] *)""";
     private const string ShellMain = "[data-app-shell-main-surface]";
@@ -19,7 +19,9 @@ internal static class WallpaperStyle
     internal const string MainSurface = ShellMain + ActivePage + ", " + ClassMain + ActivePage + ", " + LegacyMain + ActivePage;
     // The shell can outlive the active page during navigation and sign-out.
     private const string ActiveShell = "body:has(" + MainSurface + ")";
-    private const string ComposerSurface = SurfaceAncestor + """ :is([data-composer-layout], [data-composer-layout] [class*="ComposerSurface-"])""" + ActivePage;
+    private const string ComposerLayout = SurfaceAncestor + " [data-composer-layout]" + ActivePage;
+    private const string NestedComposer = """[class*="ComposerSurface-"]""" + ActivePage;
+    private const string ComposerSurface = ComposerLayout + ", " + SurfaceAncestor + " [data-composer-layout] " + NestedComposer;
     private const string Messaging = ".messaging-root.messaging-embedded:not([data-floating])";
     private const string ComposerWrap = SurfaceAncestor + " " + Messaging + " .composer-wrap:not([data-has-composer-surface])" + ActivePage;
     private const string TaskSummary = """:is([data-summary-panel-variant="summary"], [data-summary-panel-variant="panel"])""";
@@ -46,6 +48,9 @@ internal static class WallpaperStyle
         """;
     private const string StickyHeader = SurfaceAncestor +
         """ div.sticky.z-30.bg-surface[class~="after:from-surface"][class~="after:bg-linear-to-b"]""" + OutsideSettingsOverlay + ActivePage;
+    // The page header paints its backing on a generated layer. Dialog headers must keep theirs.
+    private const string StickyPageHeader = SurfaceAncestor +
+        """ [data-sticky]:is([class^="shell-"], [class*=" shell-"])""" + OutsideSettingsOverlay + ActivePage;
     private const string ApplicationMenuShell = """:root[data-codex-window-chrome="application-menu"] """ + ActiveShell;
     private const string ApplicationMenuBar = $$"""
         {{ApplicationMenuShell}} [data-app-shell-titlebar][data-app-shell-application-menu-bar="true"],
@@ -82,13 +87,13 @@ internal static class WallpaperStyle
             """[data-settings-panel] > div:is(.bg-surface, [class~="electron:bg-surface"])""" + SettingsSurface,
             """[data-settings-panel] div[role="tabpanel"].min-h-full.w-full.flex-col.bg-surface""" + OutsideSettingsOverlay,
             "[data-app-shell-fade]", ".app-shell-content-fade", """[aria-hidden="true"][class*="app-shell-content-fade"]""",
-            "[data-composer-layout]", """[data-composer-layout] [class*="ComposerSurface-"]""",
             "[data-composer-body]", "[data-composer-utility-rail]", """[data-composer-attachment-pill]:not(button, [role="button"])""",
             "[data-thread-scroll-footer]",
             """.thread-scroll-container .pointer-events-none.absolute.z-0:is(.from-surface, [class~="bg-surface"])""",
             TurnDiffCard, TaskSummary, TaskSummaryHeader,
             ReviewBacking, ReviewScroll, ReviewFile, ReviewFileHeader, ReviewDiffHost,
             "[data-app-shell-pane-frame]",
+            "[data-app-shell-pane-content-viewport]" + OutsideSettingsOverlay,
             ":is([data-app-shell-pane-frame], [data-app-shell-pane-content-viewport]) > div.bg-surface:not([role])",
             "[data-app-shell-pane-content-viewport] > .absolute.inset-y-0.w-full > :is(div,section).h-full.bg-surface:not([role], .absolute, .sticky, .fixed, [aria-modal])",
             """[role="main"] > :is(div, section, aside).bg-token-main-surface-primary:not([role])""",
@@ -96,7 +101,7 @@ internal static class WallpaperStyle
             """:is(.app-shell-main-content-top-fade, [class*="MainContentTopFade"], [data-app-shell-main-content-top-fade]):not(:has(*))""")
     ];
 
-    private static readonly string BackgroundLayers = string.Join(",\n", BackgroundSelectors.Append(FooterLayer));
+    private static readonly string BackgroundLayers = string.Join(",\n", BackgroundSelectors.Append(ComposerSurface).Append(FooterLayer));
 
     private static IEnumerable<string> Scope(string prefix, params string[] layers) =>
         layers.Select(layer => prefix + layer + ActivePage);
@@ -157,6 +162,17 @@ internal static class WallpaperStyle
                     if (!clear(getComputedStyle(parent)) && visible(parent) && visible(surface))
                         return false;
                 }
+                // A new page can cover the main surface from inside it. Inspect only direct wrappers,
+                // without clearing unknown controls, floating panels or cards in the transcript.
+                for (const page of surface.children) {
+                    if (clear(getComputedStyle(page)) || !page.matches(`{{SettingsSurface}}{{ActivePage}}`) ||
+                        page.hasAttribute("data-floating") || !visible(page)) continue;
+                    const area = surface.getBoundingClientRect();
+                    const box = page.getBoundingClientRect();
+                    const width = Math.min(area.right, box.right) - Math.max(area.left, box.left);
+                    const height = Math.min(area.bottom, box.bottom) - Math.max(area.top, box.top);
+                    if (width >= area.width * 0.75 && height >= area.height * 0.75) return false;
+                }
             }
             // The root rules can only match the root and its direct children. Avoid querying every
             // div in a long conversation for a possible route wrapper.
@@ -181,9 +197,19 @@ internal static class WallpaperStyle
                     (parseFloat(paint.borderBottomWidth) > 0 && paint.borderBottomColor !== "rgba(0, 0, 0, 0)"))
                     return false;
             }
-            for (const composer of layers(`{{ComposerSurface}}`)) {
-                if (getComputedStyle(composer).backdropFilter !== "none" && visible(composer))
-                    return false;
+            // Match generated class names only inside a composer, once for both paint and blur.
+            const composerCovered = composer => {
+                const paint = getComputedStyle(composer);
+                return (!clear(paint) || paint.backdropFilter !== "none") && visible(composer);
+            };
+            for (const layout of layers(`{{ComposerLayout}}`)) {
+                if (composerCovered(layout)) return false;
+                for (const child of layout.querySelectorAll(`{{NestedComposer}}`)) {
+                    if (composerCovered(child)) return false;
+                }
+            }
+            for (const header of layers(`{{StickyPageHeader}}`)) {
+                if (!clear(getComputedStyle(header, "::before")) && visible(header)) return false;
             }
             for (const wrap of layers(`{{ComposerWrap}}`)) {
                 const paint = getComputedStyle(wrap);
@@ -218,9 +244,10 @@ internal static class WallpaperStyle
         """;
 
     internal static readonly string VerifyFunction = $$"""
-        (async (expectedSurfacePercent) => {
+        (async (expectedSurfacePercent, palette) => {
             {{TintProbe}}
             {{StructuralProbe}}
+            {{PaletteProbe}}
             const verifyPage = expectedImage => {
                 // Reuse matching nodes only within this synchronous pass. Decoding can change the route.
                 const matches = new Map();
@@ -229,15 +256,20 @@ internal static class WallpaperStyle
                     return matches.get(selector);
                 };
                 if (![...layers('{{MainSurface}}')].some({{IsVisible}})) return "surface-missing";
-                const tint = verifyTint();
-                if (tint !== "verified") return tint;
+                if (palette ? !paletteVisible() :
+                    getComputedStyle(document.documentElement).getPropertyValue("--desktop-manager-palette").trim())
+                    return "background-covered";
+                if (expectedSurfacePercent !== null) {
+                    const tint = verifyTint();
+                    if (tint !== "verified") return tint;
+                }
                 if (expectedImage && getComputedStyle(document.documentElement).backgroundImage !== expectedImage)
                     return "background-missing";
                 return structureClear(layers) ? "verified" : "background-covered";
             };
             // Route transitions can cover the wallpaper on several consecutive probes. Check paint before reading the image.
             const initial = verifyPage();
-            if (initial !== "verified") return initial;
+            if (initial !== "verified" || expectedSurfacePercent === null) return initial;
             const art = getComputedStyle(document.documentElement).backgroundImage;
             if (!(art.startsWith('url("data:image/png;base64,') || art.startsWith('url("data:image/jpeg;base64,'))
                 || !art.endsWith('")'))
@@ -267,23 +299,23 @@ internal static class WallpaperStyle
         })
         """;
 
-    internal static string VerifyExpression(int transparency) =>
-        FormattableString.Invariant($"{VerifyFunction}({WallpaperTransparency.SurfacePercent(transparency)})");
+    internal static string VerifyExpression(int? transparency, ThemePalette? palette = null)
+    {
+        if (transparency is null && palette is null)
+            throw new ArgumentException("A theme needs a wallpaper or a palette.");
+        var surface = transparency is int value
+            ? WallpaperTransparency.SurfacePercent(value).ToString(CultureInfo.InvariantCulture) : "null";
+        var colors = palette is null ? "" : ", " + JsonSerializer.Serialize(PaletteExpectation(palette));
+        return $"{VerifyFunction}({surface}{colors})";
+    }
 
     internal static string TintExpression(int transparency) =>
         FormattableString.Invariant($"{TintFunction}({WallpaperTransparency.SurfacePercent(transparency)})");
 
     // Inherit one stable flag from the root. Repeating :has() on ancestors of shell layers
     // forces Chromium to recheck the transcript when history, settings or the sidebar changes.
-    private static readonly byte[] ImageRules = Encoding.UTF8.GetBytes($$"""
-            ") !important;
-                --desktop-manager-wallpaper-active: 1;
-                background-position: center !important;
-                background-repeat: no-repeat !important;
-                background-size: cover !important;
-                background-attachment: fixed !important;
-            }
-            @container style(--desktop-manager-wallpaper-active: 1) {
+    private static readonly byte[] SurfaceRules = Encoding.UTF8.GetBytes($$"""
+            @container style(--desktop-manager-backdrop) {
                 {{RootLayers}},
                 {{string.Join(",\n", ShellSelectors)}},
                 {{DockedSidebar}}::after {
@@ -326,20 +358,43 @@ internal static class WallpaperStyle
             {{ApplicationMenuShell}} :is(#application-menu-content[data-radix-menubar-content], [data-radix-menubar-sub-content]) {
                 background-color: rgb(from var(--color-codex-application-menu, Canvas) r g b / 80%) !important;
             }
+            {{StickyPageHeader}}::before,
             {{SurfaceAncestor}} {{TaskSummaryHeader}}{{ActivePage}}::before,
             {{FooterLayer}}::before,
             {{FooterLayer}}::after {
                 background: transparent !important;
             }
-            """);
+            """ + "}");
+
+    private static ReadOnlySpan<byte> ImageRules => """
+            ") !important;
+                --desktop-manager-backdrop: image;
+                background-position: center !important;
+                background-repeat: no-repeat !important;
+                background-size: cover !important;
+                background-attachment: fixed !important;
+            }
+            """u8;
+
+    private const int EncodedBlock = 4 * 1024;
 
     internal static void WriteCss(ValidatedTheme theme, Utf8JsonWriter writer, CancellationToken cancellationToken)
     {
         theme.Manifest.Validate();
         var wallpaper = theme.Manifest.Wallpaper;
+        var palette = theme.Palette;
         if (wallpaper is null || theme.WallpaperBytes.IsEmpty)
         {
-            writer.WriteStringValue(theme.Manifest.Css);
+            if (palette is null)
+            {
+                writer.WriteStringValue(theme.Manifest.Css);
+                return;
+            }
+            if (theme.Manifest.Css.Length != 0)
+                writer.WriteStringValueSegment(Encoding.UTF8.GetBytes(theme.Manifest.Css), isFinalSegment: false);
+            writer.WriteStringValueSegment("\n@media (forced-colors: none) {"u8, isFinalSegment: false);
+            writer.WriteStringValueSegment(Encoding.UTF8.GetBytes(PaletteRules(palette, false, theme.Manifest.Css.Length != 0)), isFinalSegment: false);
+            FinishSurfaceRules(writer);
             return;
         }
 
@@ -356,13 +411,14 @@ internal static class WallpaperStyle
                 inherits: false;
                 initial-value: -1%;
             }
+            @media (forced-colors: none) {
+            {{(palette is null ? "" : PaletteRules(palette, true, theme.Manifest.Css.Length != 0))}}
             html:has({{MainSurface}}) {
                 background-image: url("data:{{mime}};base64,
             """;
         writer.WriteStringValueSegment(Encoding.UTF8.GetBytes(prefix), isFinalSegment: false);
-        const int encodedBlock = 4 * 1024;
-        const int bytesPerBlock = encodedBlock / 4 * 3;
-        Span<byte> encoded = stackalloc byte[encodedBlock];
+        const int bytesPerBlock = EncodedBlock / 4 * 3;
+        Span<byte> encoded = stackalloc byte[EncodedBlock];
         var remaining = theme.WallpaperBytes.Span;
         while (!remaining.IsEmpty)
         {
@@ -373,12 +429,18 @@ internal static class WallpaperStyle
             writer.WriteStringValueSegment(encoded[..written], isFinalSegment: false);
             remaining = remaining[consumed..];
         }
+        writer.WriteStringValueSegment(ImageRules, isFinalSegment: false);
+        FinishSurfaceRules(writer);
+    }
+
+    private static void FinishSurfaceRules(Utf8JsonWriter writer)
+    {
         // A single large suffix can make Utf8JsonWriter grow and copy the entire multi-megabyte request.
-        ReadOnlySpan<byte> rules = ImageRules;
-        while (rules.Length > encodedBlock)
+        ReadOnlySpan<byte> rules = SurfaceRules;
+        while (rules.Length > EncodedBlock)
         {
-            writer.WriteStringValueSegment(rules[..encodedBlock], isFinalSegment: false);
-            rules = rules[encodedBlock..];
+            writer.WriteStringValueSegment(rules[..EncodedBlock], isFinalSegment: false);
+            rules = rules[EncodedBlock..];
         }
         writer.WriteStringValueSegment(rules, isFinalSegment: true);
     }
@@ -391,15 +453,20 @@ internal static class WallpaperStyle
     internal static void WriteTint(int transparency, Utf8JsonWriter writer)
     {
         var percent = WallpaperTransparency.SurfacePercent(transparency).ToString(CultureInfo.InvariantCulture);
+        // Reuse the image flag. An orphaned tint must stay inert during Restore or a switch to a gradient.
         // Use the theme's RGB channels and replace its alpha with the slider's surface percentage.
         var color = transparency == WallpaperTransparency.Maximum
             ? "transparent"
-            : "rgb(from var(--color-token-main-surface-primary, var(--color-surface, Canvas)) r g b / var(--desktop-manager-wallpaper-tint))";
+            : "rgb(from var(--desktop-manager-surface, var(--color-token-main-surface-primary, var(--color-surface, Canvas))) r g b / var(--desktop-manager-wallpaper-tint))";
         writer.WriteStringValue($$"""
-            {{ActiveShell}} {
-                --desktop-manager-wallpaper-tint: {{percent}}%;
-                background-color: {{color}} !important;
-                background-image: none !important;
+            @media (forced-colors: none) {
+                @container style(--desktop-manager-backdrop: image) {
+                    body {
+                        --desktop-manager-wallpaper-tint: {{percent}}%;
+                        background-color: {{color}} !important;
+                        background-image: none !important;
+                    }
+                }
             }
             """);
     }

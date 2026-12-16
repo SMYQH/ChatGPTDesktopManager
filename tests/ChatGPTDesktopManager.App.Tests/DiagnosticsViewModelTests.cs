@@ -223,6 +223,9 @@ public sealed class DiagnosticsViewModelTests
     [InlineData("appearance", "start-close-pending", "ThemeClosePending")]
     [InlineData("appearance", "start-restore-pending", "ThemeRestorePending")]
     [InlineData("appearance", "start-close-failed", "ThemeCloseFailed")]
+    [InlineData("appearance", "apply-preference-save-failed", "ThemePaletteSaveFailed")]
+    [InlineData("appearance", "palette-read-failed", "ThemePaletteReadFailed")]
+    [InlineData("appearance", "resume-wallpaper-not-rendered", "ThemeWallpaperNotRendered")]
     [InlineData("install", "deploy-registration-mismatch", "DiagnosticRegistrationMismatch")]
     public async Task Issue_filter_preserves_specific_recovery_advice(string feature, string name, string key)
     {

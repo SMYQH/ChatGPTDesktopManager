@@ -179,7 +179,15 @@ public sealed partial class WallpaperRenderingTests
         }
     }
 
-    private static async Task<(string Wallpaper, string Tint)> ImportWallpaperStylesAsync(CancellationToken token)
+    private static async Task<(string Wallpaper, string Tint)> ImportWallpaperStylesAsync(CancellationToken token,
+        ThemePalette? palette = null)
+    {
+        var theme = await ImportTestWallpaperAsync(token);
+        return (Render(writer => WallpaperStyle.WriteCss(theme.WithPalette(palette), writer, token)),
+            RenderTint(WallpaperTransparency.Default));
+    }
+
+    private static async Task<ValidatedTheme> ImportTestWallpaperAsync(CancellationToken token)
     {
         var drawing = new DrawingVisual();
         using (var context = drawing.RenderOpen())
@@ -195,9 +203,7 @@ public sealed partial class WallpaperRenderingTests
         using var png = new MemoryStream();
         encoder.Save(png);
         png.Position = 0;
-        var theme = await new SafeThemeArchiveImporter().ImportWallpaperAsync(png, "Test wallpaper", token);
-        return (Render(writer => WallpaperStyle.WriteCss(theme, writer, token)),
-            RenderTint(WallpaperTransparency.Default));
+        return await new SafeThemeArchiveImporter().ImportWallpaperAsync(png, "Test wallpaper", token);
     }
 
     private static string RenderTint(int transparency) => Render(writer => WallpaperStyle.WriteTint(transparency, writer));
@@ -304,6 +310,7 @@ public sealed partial class WallpaperRenderingTests
             await WriteStyleSheetAsync(browser, wallpaperSheet, "", token);
             await WriteStyleSheetAsync(browser, tintSheet, "", token);
             await CaptureAsync(browser, output, "03-restored.png", Colors.White, Colors.White, token);
+            await CheckThemeInteractionsAsync(view, output, token);
         }
         finally
         {

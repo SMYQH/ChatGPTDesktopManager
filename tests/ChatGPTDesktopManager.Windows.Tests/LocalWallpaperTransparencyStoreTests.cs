@@ -1,3 +1,4 @@
+using ChatGPTDesktopManager.Core.Appearance;
 using ChatGPTDesktopManager.Windows.Appearance;
 
 namespace ChatGPTDesktopManager.Windows.Tests;
@@ -5,6 +6,58 @@ namespace ChatGPTDesktopManager.Windows.Tests;
 public sealed class LocalWallpaperTransparencyStoreTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task OnlyKnownPalettesSurviveReopenAndConcurrentSliderCommits()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new LocalWallpaperTransparencyStore(directory.FullName);
+            Assert.Null(await store.ReadPaletteAsync(Token));
+            await Task.WhenAll(store.WritePaletteAsync(ThemePalette.Iris, Token), store.WriteAsync("iris", 12, Token));
+            var reopened = new LocalWallpaperTransparencyStore(directory.FullName);
+            Assert.Same(ThemePalette.Iris, await reopened.ReadPaletteAsync(Token));
+            Assert.Equal(12, await reopened.ReadAsync("iris", Token));
+            await reopened.WritePaletteAsync(null, Token);
+            Assert.Null(await store.ReadPaletteAsync(Token));
+            Assert.Equal(12, await store.ReadAsync("iris", Token));
+
+            var path = Path.Combine(directory.FullName, "wallpaper-transparency.json");
+            await File.WriteAllTextAsync(path,
+                """{"schemaVersion":1,"palette":"body{color:red}","themes":{"iris":{"transparency":25}}}""", Token);
+            Assert.Null(await store.ReadPaletteAsync(Token));
+            Assert.Equal(25, await store.ReadAsync("iris", Token));
+            await File.WriteAllTextAsync(path, new string('x', 65537), Token);
+            Assert.Null(await store.ReadPaletteAsync(Token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task BusyPreferenceFileReportsPaletteLoadFailureAndPreservesThePreviousSelection()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new LocalWallpaperTransparencyStore(directory.FullName);
+            await store.WritePaletteAsync(ThemePalette.Ember, Token);
+            var path = Path.Combine(directory.FullName, "wallpaper-transparency.json");
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                await Assert.ThrowsAsync<IOException>(() => store.ReadPaletteAsync(Token));
+                await Assert.ThrowsAsync<IOException>(() => store.WriteAsync("iris", 41, Token));
+            }
+            Assert.Same(ThemePalette.Ember, await store.ReadPaletteAsync(Token));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 
     [Fact]
     public async Task KeepsOneValuePerThemeAcrossInstances()

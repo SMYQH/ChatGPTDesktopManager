@@ -124,7 +124,8 @@ public sealed class ThemeApplicationService
 
             var tintNeedsRollback = false;
             if (next is not null && State == ThemeApplicationState.Applied && _paused is null
-                && _applied is { } current && IsSameTheme(current, next))
+                && _applied is { } current && IsSameTheme(current, next)
+                && (current.Manifest.Wallpaper is not null || current.Palette is null))
             {
                 // Reuse the styles only if the wallpaper still paints on the current route.
                 if (_appliedTransparency == transparency)
@@ -132,7 +133,7 @@ public sealed class ThemeApplicationService
                     if (current.Manifest.Wallpaper is null)
                         return ThemeChangeResult.Completed;
 
-                    var verified = await _renderer.VerifyAppliedWallpaperAsync(transparency, cancellationToken)
+                    var verified = await _renderer.VerifyAppliedWallpaperAsync(transparency, cancellationToken, current.Palette)
                         .ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     if (_renderer.PortStatus != CdpPortStatus.Open)
@@ -290,7 +291,7 @@ public sealed class ThemeApplicationService
             var result = await _renderer.SetTransparencyAsync(transparency, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var verified = result == ThemeChangeResult.Completed && _renderer.PortStatus == CdpPortStatus.Open
-                && await _renderer.VerifyAppliedWallpaperAsync(transparency, cancellationToken).ConfigureAwait(false);
+                && await _renderer.VerifyAppliedWallpaperAsync(transparency, cancellationToken, _applied?.Palette).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (_renderer.PortStatus != CdpPortStatus.Open)
             {
@@ -334,7 +335,8 @@ public sealed class ThemeApplicationService
     }
 
     private static bool IsSameTheme(ValidatedTheme applied, ValidatedTheme next) =>
-        applied.Manifest == next.Manifest && applied.WallpaperBytes.Span.SequenceEqual(next.WallpaperBytes.Span);
+        applied.Palette == next.Palette && applied.Manifest == next.Manifest &&
+        applied.WallpaperBytes.Span.SequenceEqual(next.WallpaperBytes.Span);
 
     private void OnConnectionLost(object? sender, EventArgs args) => _ = ObserveConnectionLossAsync();
 

@@ -13,17 +13,20 @@ namespace ChatGPTDesktopManager.App.Views;
 public sealed partial class UpdateSchedulePage : Page
 {
     private readonly ChatGptUpdateMode[] _choices = Enum.GetValues<ChatGptUpdateMode>();
-    private readonly string? _installedExecutable = ManagerDeployment.InstalledExecutable;
+    private readonly IUpdateSchedule _schedule;
     private bool _loadedOnce;
     private int _savedModeIndex = -1;
 
-    public UpdateSchedulePage()
+    public UpdateSchedulePage() : this(new LocalUpdateSchedule()) { }
+
+    internal UpdateSchedulePage(IUpdateSchedule schedule)
     {
+        _schedule = schedule;
         InitializeComponent();
         LiveRegion.WatchText(Status);
         AutomationProperties.SetName(Mode, Strings.Get("ScheduleTitle.Text"));
         Mode.ItemsSource = _choices.Select(choice => Strings.Get("Schedule" + choice)).ToArray();
-        Description.Text = Strings.Get(_installedExecutable is not null ? "ScheduleDescription" : "ScheduleInstallRequired");
+        Description.Text = Strings.Get(_schedule.CanChange ? "ScheduleDescription" : "ScheduleInstallRequired");
         SetEnabled(false);
         Loaded += OnLoaded;
     }
@@ -47,12 +50,11 @@ public sealed partial class UpdateSchedulePage : Page
         {
             if (_savedModeIndex < 0)
             {
-                var settings = await Task.Run(() => UpdateSettings.Store.ReadAsync(CancellationToken.None));
-                _savedModeIndex = Array.IndexOf(_choices, settings.ChatGptMode);
+                _savedModeIndex = Array.IndexOf(_choices, await _schedule.LoadAsync());
                 Mode.SelectedIndex = _savedModeIndex;
             }
-            if (_installedExecutable is not null && _choices[_savedModeIndex] != ChatGptUpdateMode.Manual)
-                await CheckSavedScheduleAsync(_installedExecutable);
+            if (_schedule.CanChange && _choices[_savedModeIndex] != ChatGptUpdateMode.Manual)
+                await CheckSavedScheduleAsync();
             SetEnabled(true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -62,11 +64,11 @@ public sealed partial class UpdateSchedulePage : Page
         }
     }
 
-    private async Task CheckSavedScheduleAsync(string executablePath)
+    private async Task CheckSavedScheduleAsync()
     {
         try
         {
-            var state = await new DailyChatGptSchedule(executablePath).ReadStateAsync(CancellationToken.None);
+            var state = await _schedule.ReadStateAsync();
             ShowStatus(state switch
             {
                 DailyScheduleState.Inactive => "ScheduleInactive",
@@ -97,7 +99,7 @@ public sealed partial class UpdateSchedulePage : Page
         try
         {
             await AppActivityLog.RecordAsync("updates", "schedule-save-started");
-            await UpdateSettings.SaveModeAsync(_choices[selectedIndex], CancellationToken.None);
+            await _schedule.SaveAsync(_choices[selectedIndex]);
             _savedModeIndex = selectedIndex;
             ShowStatus("ScheduleSaved");
         }
@@ -135,5 +137,5 @@ public sealed partial class UpdateSchedulePage : Page
         Status.Text = key is null ? "" : Strings.Get(key);
     }
 
-    private void SetEnabled(bool enabled) => Mode.IsEnabled = Save.IsEnabled = enabled && _installedExecutable is not null;
+    private void SetEnabled(bool enabled) => Mode.IsEnabled = Save.IsEnabled = enabled && _schedule.CanChange;
 }

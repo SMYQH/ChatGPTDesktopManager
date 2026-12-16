@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using ChatGPTDesktopManager.Core.Appearance;
 using ChatGPTDesktopManager.Windows.Appearance;
 
 namespace ChatGPTDesktopManager.Windows.Tests;
@@ -37,9 +38,11 @@ public sealed partial class WallpaperRenderingTests
         }
     }
 
-    private static string CompileFixture(string name, string wallpaper) =>
+    private static string CompileFixture(string name, string wallpaper, ThemePalette? palette = null) =>
         ReadFixture(name)
-            .Replace("__VERIFY__", WallpaperStyle.VerifyFunction, StringComparison.Ordinal)
+            .Replace("__VERIFY__", palette is null ? WallpaperStyle.VerifyFunction :
+                $"(percent => {WallpaperStyle.VerifyFunction}(percent, {JsonSerializer.Serialize(WallpaperStyle.PaletteExpectation(palette))}))",
+                StringComparison.Ordinal)
             .Replace("__TINT_CHECK__", WallpaperStyle.TintFunction, StringComparison.Ordinal)
             .Replace("__TINTS__", JsonSerializer.Serialize(new[] { 0, 30, 60, 100 }.Select(RenderTint)), StringComparison.Ordinal)
             .Replace("__WALLPAPER__", InlineScriptString(wallpaper), StringComparison.Ordinal);
@@ -67,14 +70,22 @@ public sealed partial class WallpaperRenderingTests
 
     [Fact(Skip = "Set DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM for the synthetic workload.",
         SkipUnless = nameof(HeadlessChromiumRequested))]
-    public async Task Headless_chromium_long_conversation_scroll_route_switches_and_wallpaper_lifecycle()
+    public Task Headless_chromium_long_conversation_scroll_route_switches_and_wallpaper_lifecycle() =>
+        MeasureLongConversationAsync(null);
+
+    [Fact(Skip = "Set DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM for the colored synthetic workload.",
+        SkipUnless = nameof(HeadlessChromiumRequested))]
+    public Task Headless_chromium_long_conversation_with_palette_and_large_wallpaper() =>
+        MeasureLongConversationAsync(ThemePalette.Tidepool);
+
+    private static async Task MeasureLongConversationAsync(ThemePalette? palette)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(3));
         var token = timeout.Token;
-        var styles = await ImportLargeWallpaperStylesAsync(token);
-        var alternate = await ImportWallpaperStylesAsync(token);
-        var html = CompileFixture("LongConversation", styles.Wallpaper)
+        var styles = await ImportLargeWallpaperStylesAsync(token, palette);
+        var alternate = await ImportWallpaperStylesAsync(token, palette);
+        var html = CompileFixture("LongConversation", styles.Wallpaper, palette)
             .Replace("__ALTERNATE__", InlineScriptString(alternate.Wallpaper), StringComparison.Ordinal);
         using var document = await RunFixtureAsync(html, token, benchmark: true);
         var data = document.RootElement;
@@ -103,10 +114,11 @@ public sealed partial class WallpaperRenderingTests
 
         if (Environment.GetEnvironmentVariable("DESKTOP_MANAGER_TEST_METRICS") is { Length: > 0 } directory)
         {
-            var path = Path.Combine(directory, "wallpaper.json");
+            var path = Path.Combine(directory, palette is null ? "wallpaper.json" : "palette-workload.json");
             var report = new
             {
                 scope = "synthetic Chromium, software rendering, no live applications",
+                palette = palette?.Id,
                 fixture = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                     ReadFixture("LongConversation").ReplaceLineEndings("\n")))),
                 browser = FileVersionInfo.GetVersionInfo(Environment.GetEnvironmentVariable(HeadlessBrowserSetting)!).FileVersion,

@@ -9,6 +9,7 @@ param(
     [string] $BaselineDirectory,
     [switch] $PrepareTestBuild,
     [switch] $IsolatedVisual,
+    [switch] $InstalledChatGpt,
     [ValidateRange(1, 3600)] [int] $VisualIdleSeconds = 5,
     [int] $ManagerPid,
     [long] $ManagerHwnd,
@@ -52,6 +53,8 @@ try {
         Revision = Get-TestRevision $root; Controls = @(Get-ControlInventory $root)
         Browser = $null; BrowserVersion = $null; Platform = $Platform; TempData = $null
         PrepareTestBuild = $PrepareTestBuild.IsPresent
+        IsolatedVisual = $IsolatedVisual.IsPresent
+        InstalledChatGpt = $InstalledChatGpt.IsPresent
         VisualIdleSeconds = $VisualIdleSeconds
         Baseline = Resolve-TestPath $BaselineDirectory
         Windows = @{
@@ -78,7 +81,7 @@ try {
                     Invoke-HeadlessChecks $context
                 } else {
                     Invoke-HeadedChecks $context
-                    if ($IsolatedVisual) { Invoke-VisualChecks $context }
+                    if ($IsolatedVisual -or $InstalledChatGpt) { Invoke-VisualChecks $context }
                 }
                 $now = Get-TestRevision $root
                 $stability = @()

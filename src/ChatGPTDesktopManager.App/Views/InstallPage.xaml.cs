@@ -17,12 +17,23 @@ public sealed partial class InstallPage : Page
 {
     private const double BytesPerMebibyte = 1024d * 1024;
     private const double BytesPerGibibyte = 1024d * 1024 * 1024;
-    private readonly Microsoft.UI.WindowId _windowId;
+    private readonly Func<Task> _openChatGpt;
+    private readonly Func<Task<string?>> _pickPackage;
     private bool _choosingLocal;
 
     public InstallPage(InstallViewModel viewModel, Microsoft.UI.WindowId windowId, Action openDiagnostics)
+        : this(viewModel, openDiagnostics, WindowsPackageServices.OpenChatGptAsync, async () =>
+        {
+            var picker = new FileOpenPicker(windowId);
+            picker.FileTypeFilter.Add(".msix");
+            return (await picker.PickSingleFileAsync())?.Path;
+        }) { }
+
+    internal InstallPage(InstallViewModel viewModel, Action openDiagnostics, Func<Task> openChatGpt,
+        Func<Task<string?>> pickPackage)
     {
-        _windowId = windowId;
+        _openChatGpt = openChatGpt;
+        _pickPackage = pickPackage;
         ViewModel = viewModel;
         InitializeComponent();
         DiagnosticLink.Click += (_, _) => openDiagnostics();
@@ -160,7 +171,7 @@ public sealed partial class InstallPage : Page
     {
         try
         {
-            await WindowsPackageServices.OpenChatGptAsync();
+            await _openChatGpt();
         }
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException
             or UnauthorizedAccessException or IOException)
@@ -190,9 +201,7 @@ public sealed partial class InstallPage : Page
             string? path;
             if (drop is null)
             {
-                var picker = new FileOpenPicker(_windowId);
-                picker.FileTypeFilter.Add(".msix");
-                path = (await picker.PickSingleFileAsync())?.Path;
+                path = await _pickPackage();
                 if (path is null)
                     return;
             }
@@ -211,6 +220,7 @@ public sealed partial class InstallPage : Page
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
                 Title = Strings.Get("PackageLocalTitle"),
                 Content = new TextBlock { Text = path, TextWrapping = TextWrapping.Wrap },
                 PrimaryButtonText = Strings.Get("PackageLocalConfirm"),
@@ -252,6 +262,7 @@ public sealed partial class InstallPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
             Title = Strings.Get("PackageUninstallTitle"),
             Content = new StackPanel
             {
@@ -280,6 +291,7 @@ public sealed partial class InstallPage : Page
         var confirmation = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
             Title = Strings.Get("PackageCleanupTitle"),
             Content = new TextBlock { Text = Strings.Get("PackageCleanupMessage"), TextWrapping = TextWrapping.Wrap },
             PrimaryButtonText = Strings.Get("PackageCleanupConfirm"),

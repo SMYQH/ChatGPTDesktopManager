@@ -5,6 +5,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Fixtures/*.html" />
     <Compile Include="../visual/PrivateDesktop.cs" Link="PrivateDesktop.cs" />
+    <Compile Include="../visual/InstalledPackage.cs" Link="InstalledPackage.cs" />
     <ProjectReference Include="../../scripts/testing/WindowProbe/WindowProbe.csproj" />
     <ProjectReference Include="../../src/ChatGPTDesktopManager.Windows/ChatGPTDesktopManager.Windows.csproj" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />

@@ -3,6 +3,29 @@ using ChatGPTDesktopManager.Windows.Packages;
 
 namespace ChatGPTDesktopManager.App.Services;
 
+internal interface IUpdateSchedule
+{
+    bool CanChange { get; }
+    Task<ChatGptUpdateMode> LoadAsync();
+    Task<DailyScheduleState> ReadStateAsync();
+    Task SaveAsync(ChatGptUpdateMode mode);
+}
+
+internal sealed class LocalUpdateSchedule : IUpdateSchedule
+{
+    public bool CanChange => UpdateSettings.CanSchedule();
+
+    public async Task<ChatGptUpdateMode> LoadAsync() =>
+        (await Task.Run(() => UpdateSettings.Store.ReadAsync(CancellationToken.None))).ChatGptMode;
+
+    public Task<DailyScheduleState> ReadStateAsync() =>
+        new DailyChatGptSchedule(ManagerDeployment.InstalledExecutable ??
+            throw new InvalidOperationException("Scheduling requires an installed manager."))
+            .ReadStateAsync(CancellationToken.None);
+
+    public Task SaveAsync(ChatGptUpdateMode mode) => UpdateSettings.SaveModeAsync(mode, CancellationToken.None);
+}
+
 internal static class UpdateSettings
 {
     public static string DataDirectory => ManagerDeployment.DataDirectory;

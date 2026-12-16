@@ -1,8 +1,8 @@
-# Wallpaper and manager performance
+# Theme and manager performance
 
 ## Scope
 
-Results below are local synthetic measurements from 2026-12-14. They cannot establish the latency of a real signed-in ChatGPT or Codex session. Windows 10.0.19044 x64, 12 logical processors, .NET SDK 10.0.405, Release x64, Edge 159.0.4402.55, software rendering, 1254 × 707 CSS pixels. No GPU, VRAM, actual display FPS or Electron child process measurements were taken.
+These local synthetic measurements cannot establish the latency of a signed-in ChatGPT or Codex session. See the [palette comparisons](#palette-and-tint-measurements-on-2026-12-16) for the latest results. The initial tests on 2026-12-14 used Windows 10.0.19044 x64, 12 logical processors, .NET SDK 10.0.405, Release x64, Edge 159.0.4402.55, software rendering and a 1254 × 707 CSS pixel viewport. No GPU, VRAM, actual display FPS or Electron child process measurements were taken.
 
 The same test harness was built against the old and revised implementations of `WallpaperStyle` and `LoopbackCdpConnection`. The old version came from `d31107cc27365abb5fc1fa19be1dce948dc9cc2d`. Only the old request writer's visibility changed so the harness could call it. A local MSBuild import substituted these files in separate scratch builds. Both variants used the same checkout and independent profiles. Runs used the order old/new, new/old, old/new. The original JSON files stay in local `artifacts/bench/pair-{old,new}-{1,2,3}` folders. Each includes a revision record. The measured product source fingerprint was `0830D59F9117D6FE1D213F08D7F4003E450BD00D92896D925DE9E2F4CE23C5BA`. These paired figures predate the subsequent shell, Settings and verification changes. Use a fresh regression report for the current checkout.
 
@@ -97,6 +97,107 @@ The five-minute trial used product SHA-256 `E82ABA78FC9758C45B5FFACFF7CA219612A2
 | Old preview sources alive after test collection | 0 of 60 | 0 of 60 |
 
 Each run used a private non-input desktop, synthetic renderer and a local catalog. Each language visited four pages at both 420 and 1160 DIPs, in light and dark themes. Sampling started 500 ms after hiding the window. The preview test forced collection only after taking all idle samples. The English handle count rose by 20 before collection, then fell to 1,229. The Chinese count fell to 1,231 after collection. Other build and test work ran concurrently. These short samples cannot rule out slow resource growth. The normal tray, real renderer and GPU were outside the test.
+
+## Palette and tint measurements on 2026-12-16
+
+These measurements used Windows 10.0.19044 x64, SDK 10.0.405, PowerShell 7.7.0, Release x64 and Edge 159.0.4402.55 in software rendering mode. The reference build came from `f98a1e05e3f647c680ad5431c7fc72faf3e7c791`. Both versions ran the same 24,026-element conversation in fresh profiles. The fixture file and timing thresholds stayed unchanged.
+
+Separate scratch builds ran the original and the revised wallpaper workloads back to back. The reference version ran first in pairs 1 and 3. The revised version ran first in pair 2. The English private manager fixture sampled hidden idle time concurrently. Each cell below is the median of three runs in milliseconds. Repeated operations use each run’s mean except for the stated p95.
+
+| Wallpaper workload | Original | Revised |
+| --- | ---: | ---: |
+| Apply and verify | 169.60 | 167.90 |
+| Explicit verification | 43.10 | 45.60 |
+| Tint update and probe | 3.71 | 2.32 |
+| Applied scroll p95 | 17.50 | 17.80 |
+| Task switch | 52.74 | 48.76 |
+| Conversation replacement | 46.99 | 44.52 |
+| History insertion | 4.04 | 3.81 |
+| Settings toggle | 1.84 | 1.56 |
+| Sidebar toggle | 2.87 | 2.95 |
+| Resume and verify | 155.10 | 159.30 |
+
+The tint now reads a style flag on the root. Changing the slider no longer repeats a shell search in the tint stylesheet. This also prevents a remaining tint sheet from covering the native page or a gradient after the image clears. The production probe still checks the visible route, computed alpha and image. Full verification limits the generated composer class search to the composer layout.
+
+The original tint means were 4.46, 3.71, 3.39 ms. The revised means were 2.31, 2.32, 2.48 ms. Tinting took less time in each pair. Explicit verification, scroll p95 and resume had slightly higher medians. All six runs recorded zero slider image decodes, zero navigation writes and zero estimated missed intervals in the applied scroll segment. Local measurements are in `artifacts/theme-ready/timing/pair-{1,2,3}`. These figures describe the fixture only.
+
+A warmed palette-only request initially allocated 171,424 bytes for 31,979 bytes of JSON. Shared UTF-8 rule segments and a preallocated request reduced this to about 74 KB. The allocation test includes temporary buffers and requires less than 85,000 bytes. With an image, a palette and 8,192 escaped newlines in a ZIP, the original 48 KiB allowance fell 281 bytes short. A 52 KiB allowance avoids doubling the four-megabyte buffer. The native preview uses its 278 × 156 DIP frame multiplied by display scale. On a 1920 × 1080 input at 100%, the decoder produces 277 × 156 pixels, down from 320 × 180. The preview retains no second image for palette changes.
+
+### Release build checks
+
+The modified 0.2.5 checkout kept the original baseline from `f98a1e05`. The baseline run `run-20261216-003933-2b398b64` used product SHA-256 `5ED1A444A1208694C019605CBA95D9D40001896664F3797D285D6C402C10894D`. Of 60 declared controls, the old private fixture observed 60, laid out 48 and exercised 16.
+
+Run the following from the repository root. Preserve the original baseline folder or supply an equivalent run from the unchanged revision. The two Headless repeats use the same browser, data set, configuration and thresholds. The comparison checks the wallpaper workload. The additional Tidepool workload uses a separate file.
+
+```powershell
+$baseline = './artifacts/theme-baseline/run-20261216-003933-2b398b64'
+./scripts/Test.ps1 -Mode All -Platform x64 -PrepareTestBuild -IsolatedVisual -InstalledChatGpt -VisualIdleSeconds 300 -BaselineDirectory $baseline -ReportDirectory ./artifacts/theme-acceptance
+1..2 | ForEach-Object {
+    ./scripts/Test.ps1 -Mode Headless -Platform x64 -BaselineDirectory $baseline -ReportDirectory ./artifacts/theme-acceptance-repeat
+}
+```
+
+This Release x64 run used the same Windows, PowerShell, SDK and Edge versions as the comparison. Product SHA-256 was `33EC716A1DEC8EDF4881F5752D7F6883D22D56614517C36A15D308E6519CD5FA`. Test suite SHA-256 was `D517B7B5D97A3E1D5B2124977288271D10BF7DEBD3221FA27B94AFA0D54076BA`. The local report directories are `artifacts/theme-acceptance/run-20261216-060238-a53a242e`, `artifacts/theme-acceptance-repeat/run-20261216-060920-d540dc6a` and `artifacts/theme-acceptance-repeat/run-20261216-061038-196c9873`.
+
+All nine timing comparisons passed in each run. Values below are three-run medians in milliseconds. The second case adds Tidepool to the same wallpaper.
+
+| Operation | Wallpaper | Wallpaper and Tidepool |
+| --- | ---: | ---: |
+| Apply and verify | 179.00 | 185.40 |
+| Explicit verification | 42.80 | 50.00 |
+| Tint update and probe | 2.36 | 2.63 |
+| Applied scroll p95 | 17.60 | 17.80 |
+| Task switch | 51.50 | 52.48 |
+| Conversation replacement | 45.96 | 46.52 |
+| History insertion | 4.37 | 3.99 |
+| Settings toggle | 2.05 | 2.07 |
+| Sidebar toggle | 3.11 | 2.99 |
+| Resume and verify | 149.40 | 189.50 |
+
+Both workloads recorded zero slider image decodes, navigation writes and estimated missed 60 Hz intervals in the applied scroll segment.
+
+The 40.1 ms difference between the two resume medians warranted another comparison. Four more pairs ran the same Release x64 test assembly in separate processes with fresh browser profiles. Wallpaper ran first in pairs 1 and 4. Tidepool with wallpaper ran first in pairs 2 and 3. The private preview fixtures were hidden during the measurements. Local results are in `artifacts/theme-ready/palette/pair-{1,2,3,4}`.
+
+Within each pair, subtract the wallpaper time from the time with Tidepool. The median difference was +4.95 ms for resume, +13.25 ms for apply, −2.65 ms for verification and 0 ms for scroll p95. Resume differences ranged from −24.3 to +23.9 ms. All eight runs had zero estimated missed intervals during applied scrolling. The small sample supports an additional apply cost. The resume cost varied considerably.
+
+A pre-audit run (`run-20261216-035212-185e2484`) recorded a 79.19 ms task switch mean with Tidepool. Six additional pairs alternated the order of the wallpaper and Tidepool cases in fresh profiles. Local results are in `artifacts/theme-routing/pair-{1,2,3,4,5,7}`. An interrupted pair had no matching wallpaper result and was excluded. Both cases in those six pairs used the same pre-audit product. The fixture SHA-256 was `14ED5FB7711FFD81DBE2194FADC37EE1F4DA562410ECAA8A4621CCE446BCFE7F`.
+
+Task switch means ranged from 47.50 to 84.20 ms with wallpaper and 49.04 to 67.59 ms with Tidepool added. The respective medians were 54.26 and 54.70 ms. The median within-pair difference was −0.72 ms for a switch, +3.89 ms for conversation replacement, +7.80 ms for apply and +2.85 ms for verification. The slowest Tidepool apply took 274.6 ms. All pairs retained zero slider image decodes, navigation writes and missed scroll intervals. These samples show variation and some additional palette cost. Concurrent tests and software rendering limit the comparison.
+
+### Hidden manager sample
+
+The private WinUI host visited the manager pages in light and dark modes at 420, 680 and 1160 DIPs. It observed and laid out 65 controls. It exercised 56, including all 37 declared buttons and links. Each language included 256 actions. The fixture hid the window for 300 seconds before forcing a test collection.
+
+| Measurement | English | Simplified Chinese |
+| --- | ---: | ---: |
+| Fixture ready in ms | 669.7 | 717.2 |
+| Page ready range in ms | 53.2 to 70.6 | 52.9 to 129.5 |
+| Dispatch 32 slider changes in ms | 1.84 | 1.83 |
+| Final value including debounce in ms | 372.1 | 302.1 |
+| Hidden CPU time in ms | 156.25 | 62.5 |
+| Mean CPU across 12 logical processors | 0.004% | 0.002% |
+| Private bytes at start, end and after collection | 183,189,504 / 174,497,792 / 171,855,872 | 176,115,712 / 165,974,016 / 165,556,224 |
+| Handles at start, end and after collection | 1,376 / 1,368 / 1,319 | 1,362 / 1,396 / 1,319 |
+
+Each burst issued one tint write and no image writes. Neither fixture retained any of the 60 superseded previews after test collection. The slowest page was the first 420 DIP Install view in Simplified Chinese. Build, preview and headless work ran concurrently with portions of these trials. The private host uses a simulated renderer and omits the normal tray. These short samples cannot establish sustained memory use with a signed-in renderer.
+
+### Matched preview workload
+
+The full interaction run above takes 38 screenshots per language and opens many dialogs. Its private byte counts varied between runs. To compare the same work, separate scratch builds of the original and revised manager ran only the common preview scenario in a private English window. The product hashes matched the baseline and revised builds above. The normal runner and all its gates stayed intact.
+
+For each scratch build, sample immediately after `CheckWallpaperAsync` in the private visual host. Call the existing `MeasureSuspensionAsync` with a 60-second idle period. Both methods were identical in the two revisions. Keep the desktop and window checks, use a fresh process and finish before navigating or capturing controls. Each trial suspends and recreates the wallpaper preview 60 times, hides the fixture and samples at 0, 30 and 60 seconds. The original ran first in pairs 1 and 3. Pair 2 ran the revised version first. Results in `artifacts/theme-ready/preview/pair-{1,2,3}` give these medians.
+
+| English preview fixture | Original | Revised |
+| --- | ---: | ---: |
+| Fixture ready in ms | 591.6 | 660.2 |
+| CPU time for 60 preview cycles in ms | 1,828.125 | 1,750.000 |
+| Private bytes after 60 seconds hidden | 96,342,016 | 100,581,376 |
+| Working set in bytes after 60 seconds hidden | 174,456,832 | 177,950,720 |
+| Handles after 60 seconds hidden | 1,050 | 1,075 |
+| Hidden CPU time in ms | 46.875 | 15.625 |
+| Old preview sources alive after test collection | 0 of 60 | 0 of 60 |
+
+The revised preview used 4.24 MB more private memory and took 68.6 ms longer to become ready. The 60 preview cycles used 78.1 ms less CPU time. Hidden CPU time ranged from 15.625 to 78.125 ms. Three trials give limited precision. These are process measurements with the manager UI and test services.
 
 ## Repeat and compare
 

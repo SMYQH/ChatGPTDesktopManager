@@ -11,23 +11,27 @@ namespace ChatGPTDesktopManager.App.Views;
 
 public sealed partial class SettingsPage : Page
 {
-    private readonly WindowId _windowId;
+    private readonly Func<Task<string?>> _chooseFolder;
     private readonly Func<VerifiedManagerInstaller, Task<bool>> _launch;
     private readonly Action _closeAfterUpdate;
     private bool _loadedOnce;
 
     public SettingsPage(SettingsViewModel viewModel, WindowId windowId,
         Func<VerifiedManagerInstaller, Task<bool>> launch, Action closeAfterUpdate)
+        : this(viewModel, launch, closeAfterUpdate, new LanguageSettings(ManagerDeployment.DataDirectory),
+            async () => (await new FolderPicker(windowId).PickSingleFolderAsync())?.Path) { }
+
+    internal SettingsPage(SettingsViewModel viewModel, Func<VerifiedManagerInstaller, Task<bool>> launch,
+        Action closeAfterUpdate, LanguageSettings languages, Func<Task<string?>> chooseFolder)
     {
         ViewModel = viewModel;
         _launch = launch;
         _closeAfterUpdate = closeAfterUpdate;
-        _windowId = windowId;
+        _chooseFolder = chooseFolder;
         InitializeComponent();
         LiveRegion.WatchText(CacheStatus);
         LiveRegion.WatchText(ManagerStatus);
         LiveRegion.WatchText(LanguageStatus);
-        var languages = new LanguageSettings(ManagerDeployment.DataDirectory);
         LanguageChoice.SelectedIndex = languages.Read() switch { "en-US" => 1, "zh-Hans" => 2, _ => 0 };
         var savedLanguage = LanguageChoice.SelectedIndex;
         LanguageChoice.SelectionChanged += async (_, _) =>
@@ -138,8 +142,7 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private async void OnBrowse(object sender, RoutedEventArgs e) => await ViewModel.ChooseCacheDirectoryAsync(async () =>
-        (await new FolderPicker(_windowId).PickSingleFolderAsync())?.Path);
+    private async void OnBrowse(object sender, RoutedEventArgs e) => await ViewModel.ChooseCacheDirectoryAsync(_chooseFolder);
 
     private async void OnSave(object sender, RoutedEventArgs e) => await ViewModel.SaveAsync();
     private async void OnRetryDownloads(object sender, RoutedEventArgs e) => await ViewModel.LoadAsync();

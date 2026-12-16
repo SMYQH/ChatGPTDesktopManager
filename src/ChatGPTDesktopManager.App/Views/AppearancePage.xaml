@@ -11,10 +11,10 @@
                         <AdaptiveTrigger MinWindowWidth="900" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="PreviewFrame.(Grid.Row)" Value="0" />
-                        <Setter Target="PreviewFrame.(Grid.Column)" Value="1" />
-                        <Setter Target="PreviewFrame.MaxWidth" Value="280" />
-                        <Setter Target="PreviewFrame.Margin" Value="16,0,0,0" />
+                        <Setter Target="PreviewColumn.(Grid.Row)" Value="0" />
+                        <Setter Target="PreviewColumn.(Grid.Column)" Value="1" />
+                        <Setter Target="PreviewColumn.MaxWidth" Value="280" />
+                        <Setter Target="PreviewColumn.Margin" Value="16,0,0,0" />
                     </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="NarrowLibraryPreview">
@@ -35,20 +35,49 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <StackPanel Spacing="10">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                            <SymbolIcon Symbol="FontColor" Style="{StaticResource CardIconStyle}" />
+                            <TextBlock Grid.Column="1" x:Uid="PaletteHeading" Style="{StaticResource CardHeadingStyle}" />
+                        </Grid>
+                        <TextBlock x:Uid="PaletteHint" Style="{StaticResource SecondaryTextStyle}" />
+                        <RadioButtons x:Name="PaletteChooser" MaxColumns="4" SelectedIndex="0">
+                            <RadioButton x:Name="NativePalette" x:Uid="PaletteNative" />
+                            <RadioButton x:Name="TidepoolPalette">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                    <Ellipse x:Name="TidepoolSwatch" Width="14" Height="14" />
+                                    <TextBlock Grid.Column="1" x:Uid="PaletteTidepool" TextWrapping="Wrap" />
+                                </Grid>
+                            </RadioButton>
+                            <RadioButton x:Name="IrisPalette">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                    <Ellipse x:Name="IrisSwatch" Width="14" Height="14" />
+                                    <TextBlock Grid.Column="1" x:Uid="PaletteIris" TextWrapping="Wrap" />
+                                </Grid>
+                            </RadioButton>
+                            <RadioButton x:Name="EmberPalette">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                    <Ellipse x:Name="EmberSwatch" Width="14" Height="14" />
+                                    <TextBlock Grid.Column="1" x:Uid="PaletteEmber" TextWrapping="Wrap" />
+                                </Grid>
+                            </RadioButton>
+                        </RadioButtons>
+                        <TextBlock x:Name="DraftHint" x:Uid="PaletteDraft" Visibility="Collapsed" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                             <SymbolIcon Symbol="Pictures" Style="{StaticResource CardIconStyle}" />
-                            <TextBlock Grid.Column="1" x:Uid="ThemeLibraryLabel" Style="{StaticResource CardHeadingStyle}" />
+                            <TextBlock Grid.Column="1" x:Uid="ThemeLibraryLabel" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                         </Grid>
                         <TextBlock x:Uid="ThemeLibraryDescription" Style="{StaticResource SecondaryTextStyle}" />
                         <controls:WrapPanel>
                             <Button x:Name="ArchiveButton" x:Uid="ThemeImportArchive" Click="OnImportArchive"
                                     ContentTemplate="{StaticResource WrappingButtonLabel}" />
                             <Button x:Name="WallpaperButton" x:Uid="ThemeImportWallpaper" Click="OnImportWallpaper"
-                                    Style="{StaticResource AccentButtonStyle}"
                                     ContentTemplate="{StaticResource WrappingButtonLabel}" />
                             <Button x:Name="RefreshLibraryButton" x:Uid="ThemeRefreshLibrary" Click="OnRefreshLibrary"
                                     ContentTemplate="{StaticResource WrappingButtonLabel}" />
+                            <Button x:Name="ClearSelectionButton" x:Uid="ThemeClearSelection" Click="OnClearSelection"
+                                    Visibility="Collapsed" ContentTemplate="{StaticResource WrappingButtonLabel}" />
                             <Button x:Name="CancelOperationButton" x:Uid="ThemeCancelOperation" Click="OnCancelOperation"
                                     Visibility="Collapsed"
                                     ContentTemplate="{StaticResource WrappingButtonLabel}" />
@@ -60,24 +89,61 @@
                         <TextBlock x:Name="LibraryStatus" TextWrapping="Wrap"
                                    AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
                     </StackPanel>
-                    <Border x:Name="PreviewFrame" Grid.Row="1" Margin="0,12,0,0" Visibility="Collapsed" CornerRadius="8"
-                            HorizontalAlignment="Left" VerticalAlignment="Top"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                        <Image x:Name="WallpaperPreview" Stretch="Uniform" MaxWidth="600" MaxHeight="180" HorizontalAlignment="Left" />
-                    </Border>
+                    <StackPanel x:Name="PreviewColumn" Grid.Row="1" Margin="0,12,0,0" Spacing="10" VerticalAlignment="Top">
+                        <Border x:Name="PreviewFrame" Visibility="Collapsed" CornerRadius="10"
+                                HorizontalAlignment="Left" VerticalAlignment="Top"
+                                BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                            <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
+                                <Grid x:Name="PreviewSurface" Width="278" Height="156">
+                                    <Image x:Name="WallpaperPreview" Stretch="Uniform" Visibility="Collapsed" />
+                                    <Grid x:Name="PaletteSample" ColumnDefinitions="70,*" IsHitTestVisible="False" Visibility="Collapsed"
+                                          AutomationProperties.AccessibilityView="Raw">
+                                        <Border x:Name="SampleRail" BorderThickness="0,0,1,0" Padding="7,14">
+                                            <StackPanel Spacing="10">
+                                                <Border x:Name="SampleMark" Width="12" Height="12" HorizontalAlignment="Left" CornerRadius="6" />
+                                                <Border x:Name="SampleActive" CornerRadius="4" Padding="5,6">
+                                                    <Rectangle x:Name="SampleTitle" Height="3" RadiusX="1.5" RadiusY="1.5" />
+                                                </Border>
+                                                <Rectangle x:Name="SampleItem" Height="3" RadiusX="1.5" RadiusY="1.5" Margin="5,0,12,0" Opacity="0.5" />
+                                                <Rectangle x:Name="SampleLast" Height="3" RadiusX="1.5" RadiusY="1.5" Margin="5,0,20,0" Opacity="0.5" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Grid Grid.Column="1" Margin="18,22,18,14" RowDefinitions="Auto,*,Auto" RowSpacing="14">
+                                            <Border x:Name="SampleMessage" HorizontalAlignment="Right" Padding="12,9" CornerRadius="10">
+                                                <Rectangle x:Name="SampleQuestion" Width="65" Height="4" RadiusX="2" RadiusY="2" />
+                                            </Border>
+                                            <StackPanel Grid.Row="1" Spacing="6" HorizontalAlignment="Left">
+                                                <Rectangle x:Name="SampleReply" Width="130" Height="4" RadiusX="2" RadiusY="2" Opacity="0.8" />
+                                                <Rectangle x:Name="SampleDetail" Width="94" Height="4" RadiusX="2" RadiusY="2" Opacity="0.6" HorizontalAlignment="Left" />
+                                            </StackPanel>
+                                            <Border Grid.Row="2" x:Name="SampleComposer" CornerRadius="14" BorderThickness="1.5" Padding="6">
+                                                <Border x:Name="SampleSend" HorizontalAlignment="Right" Width="17" Height="17" CornerRadius="9">
+                                                    <SymbolIcon x:Name="SampleSendIcon" Symbol="Up" RenderTransformOrigin="0.5,0.5">
+                                                        <SymbolIcon.RenderTransform>
+                                                            <ScaleTransform ScaleX="0.52" ScaleY="0.52" />
+                                                        </SymbolIcon.RenderTransform>
+                                                    </SymbolIcon>
+                                                </Border>
+                                            </Border>
+                                        </Grid>
+                                    </Grid>
+                                </Grid>
+                            </Viewbox>
+                        </Border>
+                        <StackPanel x:Name="TransparencyPanel" Spacing="4" Visibility="Collapsed">
+                            <controls:WrapPanel>
+                                <TextBlock x:Uid="ThemeTransparencyLabel" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Name="TransparencyValue" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            </controls:WrapPanel>
+                            <TextBlock x:Uid="ThemeTransparencyDescription" Style="{StaticResource SecondaryTextStyle}" />
+                            <Slider x:Name="TransparencySlider" Minimum="0" Maximum="100" StepFrequency="1"
+                                    TickFrequency="10" TickPlacement="Outside" ValueChanged="OnTransparencyChanged" />
+                            <Button x:Name="TransparencyResetButton" x:Uid="ThemeTransparencyReset" Click="OnTransparencyReset"
+                                    ContentTemplate="{StaticResource WrappingButtonLabel}" />
+                        </StackPanel>
+                    </StackPanel>
                 </Grid>
-                <StackPanel x:Name="TransparencyPanel" Spacing="4" Visibility="Collapsed">
-                    <controls:WrapPanel>
-                        <TextBlock x:Uid="ThemeTransparencyLabel" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                        <TextBlock x:Name="TransparencyValue" TextWrapping="Wrap"
-                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                    </controls:WrapPanel>
-                    <TextBlock x:Uid="ThemeTransparencyDescription" Style="{StaticResource SecondaryTextStyle}" />
-                    <Slider x:Name="TransparencySlider" Minimum="0" Maximum="100" StepFrequency="1"
-                            TickFrequency="10" TickPlacement="Outside" ValueChanged="OnTransparencyChanged" />
-                    <Button x:Name="TransparencyResetButton" x:Uid="ThemeTransparencyReset" Click="OnTransparencyReset"
-                            ContentTemplate="{StaticResource WrappingButtonLabel}" />
-                </StackPanel>
             </StackPanel>
         </Border>
         <Border Style="{StaticResource SettingsCardStyle}">

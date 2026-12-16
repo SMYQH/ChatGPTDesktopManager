@@ -1285,7 +1285,7 @@ public sealed class AppearanceViewModelTests
         public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, int transparency, CancellationToken token) =>
             throw new NotSupportedException();
 
-        public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token) =>
+        public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token, ThemePalette? palette = null) =>
             throw new NotSupportedException();
 
         public Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken token) =>
@@ -1308,13 +1308,212 @@ public sealed class AppearanceViewModelTests
         public Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, int transparency, CancellationToken token) =>
             Task.FromResult(theme is null ? ThemeChangeResult.Completed : ThemeChangeResult.WallpaperNotRendered);
 
-        public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token) =>
+        public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token, ThemePalette? palette = null) =>
             Task.FromResult(false);
 
         public Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken token) =>
             Task.FromResult(ThemeChangeResult.WallpaperNotRendered);
 
         public Task<RendererRestoreResult> RestoreAsync(CancellationToken token) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task PaletteOnlyPreviewsStayLocalUntilExplicitEnableOrApply()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var renderer = new ReadyRenderer { RestoreResults = new([new(true, CdpPortStatus.Open)]) };
+        var preferences = new PaletteStore { Saved = ThemePalette.Tidepool };
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), paletteStore: preferences);
+
+        await model.RefreshAsync(token);
+        Assert.Null(model.Selected);
+        Assert.True(model.HasSelection);
+        Assert.Same(ThemePalette.Tidepool, model.SelectedPalette);
+        Assert.False(model.CanAdjustTransparency);
+        model.SelectedPalette = ThemePalette.Iris;
+        await model.RefreshAsync(token);
+        await model.StartSessionAsync(consent: false);
+        Assert.Equal(0, renderer.StartCalls);
+        Assert.Same(ThemePalette.Tidepool, preferences.Saved);
+
+        await model.StartSessionAsync(consent: true);
+        Assert.Equal(1, renderer.StartCalls);
+        Assert.Same(ThemePalette.Iris, renderer.Theme!.Palette);
+        Assert.True(renderer.Theme.WallpaperBytes.IsEmpty);
+        Assert.Same(ThemePalette.Iris, preferences.Saved);
+        Assert.False(model.HasDraft);
+
+        await model.PauseAsync();
+        model.SelectedPalette = ThemePalette.Ember;
+        Assert.True(model.HasDraft);
+        Assert.Equal("PaletteDraftPaused", model.DraftStatusKey);
+        Assert.Null(renderer.Theme);
+        await model.ResumeAsync();
+        Assert.True(model.HasDraft);
+        Assert.Equal("PaletteDraft.Text", model.DraftStatusKey);
+        Assert.Same(ThemePalette.Iris, renderer.Theme!.Palette);
+        Assert.Same(ThemePalette.Iris, preferences.Saved);
+        await model.ApplyAsync();
+        Assert.Same(ThemePalette.Ember, renderer.Theme!.Palette);
+        Assert.False(model.HasDraft);
+        await model.RestoreAsync();
+        Assert.Null(renderer.Theme);
+        Assert.Equal(1, renderer.StartCalls);
+        Assert.True(model.HasDraft);
+        Assert.Same(ThemePalette.Ember, preferences.Saved);
+    }
+
+    [Fact]
+    public async Task SliderDoesNotCommitThePreviewPaletteAndClearingTheFileLeavesThePaletteAvailable()
+    {
+        var renderer = new ReadyRenderer();
+        var store = new PaletteStore();
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), paletteStore: store) { SelectedPalette = ThemePalette.Ember };
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await model.ImportAsync(image, "Wallpaper", true, TestContext.Current.CancellationToken);
+        var wallpaper = model.Selected;
+        await model.StartSessionAsync(consent: true);
+        model.SelectedPalette = ThemePalette.Tidepool;
+        model.ChooseTransparency(63);
+        await model.CommitPendingTransparencyAsync();
+        Assert.Equal(63, renderer.Transparency);
+        Assert.Equal(1, renderer.TintWrites);
+        Assert.Same(ThemePalette.Ember, renderer.Theme!.Palette);
+        Assert.Same(ThemePalette.Ember, store.Saved);
+        Assert.True(model.HasDraft);
+
+        model.Selected = null;
+        Assert.True(model.HasSelection);
+        await model.ApplyAsync();
+        Assert.True(renderer.Theme!.WallpaperBytes.IsEmpty);
+        Assert.Same(ThemePalette.Tidepool, store.Saved);
+        model.SelectedPalette = null;
+        Assert.False(model.HasSelection);
+        Assert.Equal("PaletteRestoreHint", model.DraftStatusKey);
+        Assert.Same(ThemePalette.Tidepool, renderer.Theme!.Palette);
+        model.Selected = wallpaper;
+        Assert.Equal("PaletteDraft.Text", model.DraftStatusKey);
+        await model.ApplyAsync();
+        Assert.Null(model.DraftStatusKey);
+        Assert.False(renderer.Theme!.WallpaperBytes.IsEmpty);
+        Assert.Null(renderer.Theme.Palette);
+        Assert.Null(store.Saved);
+    }
+
+    [Fact]
+    public async Task FailedVerificationKeepsThePreviousPreferenceAndSaveFailureKeepsTheLiveTheme()
+    {
+        var store = new PaletteStore { Saved = ThemePalette.Iris };
+        var library = new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore());
+        var blocked = new AppearanceViewModel(library, new ThemeApplicationService(new NotRenderedRenderer()),
+            paletteStore: store) { SelectedPalette = ThemePalette.Ember };
+        await blocked.StartSessionAsync(true);
+        Assert.Equal("ThemeWallpaperNotRendered", blocked.SessionStatusKey);
+        Assert.Same(ThemePalette.Iris, store.Saved);
+
+        var renderer = new ReadyRenderer();
+        store.Fail = true;
+        var model = new AppearanceViewModel(library, new ThemeApplicationService(renderer),
+            paletteStore: store) { SelectedPalette = ThemePalette.Ember };
+        await model.StartSessionAsync(true);
+        Assert.Equal("ThemePaletteSaveFailed", model.SessionStatusKey);
+        Assert.Equal(ThemeApplicationState.Applied, model.SessionState);
+        Assert.Same(ThemePalette.Ember, renderer.Theme!.Palette);
+        Assert.Same(ThemePalette.Iris, store.Saved);
+        store.Fail = false;
+        await model.ApplyAsync();
+        Assert.Same(ThemePalette.Ember, store.Saved);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DisconnectDuringPaletteSaveKeepsRecoveryGuidance(bool failSave)
+    {
+        var renderer = new ReadyRenderer();
+        var session = new ThemeApplicationService(renderer);
+        var saving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var preferences = new PaletteStore
+        {
+            Saved = ThemePalette.Iris,
+            Fail = failSave,
+            BeforeWrite = () =>
+            {
+                saving.SetResult();
+                return release.Task;
+            }
+        };
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            session, paletteStore: preferences) { SelectedPalette = ThemePalette.Ember };
+        session.ConnectionLost += (_, _) => model.ReportConnectionLost();
+
+        var enable = model.StartSessionAsync(true);
+        await saving.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.False(model.CanCancel);
+        renderer.Disconnect();
+        release.SetResult();
+        await enable;
+
+        Assert.Equal(CdpPortStatus.ClosureUnconfirmed, model.PortStatus);
+        Assert.Equal(ThemeApplicationState.Failed, model.SessionState);
+        Assert.Equal("ThemeConnectionLost", model.SessionStatusKey);
+        Assert.Same(failSave ? ThemePalette.Iris : ThemePalette.Ember, preferences.Saved);
+        Assert.False(model.IsBusy);
+    }
+
+    [Fact]
+    public async Task OriginalWithFileBeforeFirstRefreshClearsPreviouslySavedPalette()
+    {
+        var store = new PaletteStore { Saved = ThemePalette.Iris };
+        var renderer = new ReadyRenderer();
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            new ThemeApplicationService(renderer), paletteStore: store) { SelectedPalette = null };
+        await using var image = new MemoryStream(Convert.FromBase64String(WallpaperPng));
+        await model.ImportAsync(image, "Wallpaper", true, TestContext.Current.CancellationToken);
+        await model.StartSessionAsync(true);
+        Assert.NotNull(renderer.Theme);
+        Assert.Null(renderer.Theme.Palette);
+        Assert.Null(store.Saved);
+        await model.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Null(model.SelectedPalette);
+        Assert.False(model.HasDraft);
+    }
+
+    [Fact]
+    public async Task PaletteLoadFailureDoesNotBlockTheLibraryAndRefreshCanRecover()
+    {
+        var store = new PaletteStore { Saved = ThemePalette.Tidepool, ReadFailure = true };
+        var model = new AppearanceViewModel(new ThemeLibrary(new SafeThemeArchiveImporter(), new MemoryStore()),
+            paletteStore: store);
+        await model.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("ThemePaletteReadFailed", model.LibraryStatusKey);
+        Assert.Null(model.SelectedPalette);
+        store.ReadFailure = false;
+        await model.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Same(ThemePalette.Tidepool, model.SelectedPalette);
+        Assert.Equal("ThemeEmpty", model.LibraryStatusKey);
+    }
+
+    private sealed class PaletteStore : IThemePaletteStore
+    {
+        public ThemePalette? Saved { get; set; }
+        public Func<Task>? BeforeWrite { get; init; }
+        public bool Fail { get; set; }
+        public bool ReadFailure { get; set; }
+        public Task<ThemePalette?> ReadPaletteAsync(CancellationToken token) =>
+            ReadFailure ? throw new IOException() : Task.FromResult(Saved);
+
+        public async Task WritePaletteAsync(ThemePalette? palette, CancellationToken token)
+        {
+            if (BeforeWrite is not null)
+                await BeforeWrite();
+            if (Fail)
+                throw new IOException();
+            Saved = palette;
+        }
     }
 
     private sealed class ReadyRenderer : IChatGptRendererSession
@@ -1369,7 +1568,7 @@ public sealed class AppearanceViewModelTests
             return Task.FromResult(ThemeChangeResult.Completed);
         }
 
-        public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token) =>
+        public Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken token, ThemePalette? palette = null) =>
             Task.FromResult(Transparency == transparency);
 
         public async Task<ThemeChangeResult> SetTransparencyAsync(int transparency, CancellationToken token)

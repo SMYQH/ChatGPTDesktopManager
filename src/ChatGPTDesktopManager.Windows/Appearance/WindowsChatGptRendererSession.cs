@@ -13,7 +13,7 @@ using Windows.Management.Deployment;
 
 namespace ChatGPTDesktopManager.Windows.Appearance;
 
-public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDisposable
+public sealed class WindowsChatGptRendererSession : IChatGptSessionLifetime, IDisposable
 {
     private readonly string _pending;
     private readonly string _wallpaperProfile;
@@ -253,10 +253,10 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 () => _readProcesses(CancellationToken.None).GetAwaiter().GetResult().HasExited)
             : ChatGptDebugLauncher.Activate(port);
 
-    internal static TimeSpan GetThemeTimeout(int wallpaperBytes) =>
+    internal static TimeSpan GetThemeTimeout(int wallpaperBytes, bool hasPalette = false) =>
         // Surface readiness can consume 15 seconds; keep the previous 17-second transfer and probe budget.
         wallpaperBytes > 0 ? LoopbackCdpConnection.WallpaperSurfaceTimeout + TimeSpan.FromSeconds(17)
-            : TimeSpan.FromSeconds(5);
+            : (hasPalette ? LoopbackCdpConnection.WallpaperSurfaceTimeout : TimeSpan.Zero) + TimeSpan.FromSeconds(5);
 
     public async Task<ThemeChangeResult> SetThemeAsync(ValidatedTheme? theme, int transparency,
         CancellationToken cancellationToken)
@@ -267,6 +267,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         WallpaperTransparency.EnsureValid(transparency);
         var elapsed = Stopwatch.StartNew();
         var wallpaperBytes = theme?.Manifest.Wallpaper is null ? 0 : theme.WallpaperBytes.Length;
+        var palette = theme?.Palette;
         if (wallpaperBytes > 0)
         {
             await RestoreWallpaperWindowAsync(cancellationToken).ConfigureAwait(false);
@@ -274,15 +275,16 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
                 new(DiagnosticUnit.Bytes, wallpaperBytes)).ConfigureAwait(false);
         }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(GetThemeTimeout(wallpaperBytes));
+        timeout.CancelAfter(GetThemeTimeout(wallpaperBytes, palette is not null));
         var stylesheetWritten = false;
         try
         {
-            Action<Utf8JsonWriter>? writeStyle = theme is not null && (wallpaperBytes > 0 || theme.Manifest.Css.Length > 0)
+            Action<Utf8JsonWriter>? writeStyle = theme is not null && (wallpaperBytes > 0 || palette is not null || theme.Manifest.Css.Length > 0)
                 ? writer => WallpaperStyle.WriteCss(theme, writer, timeout.Token) : null;
             try
             {
-                stylesheetWritten = await Task.Run(() => connection.SetStyleAsync(writeStyle, wallpaperBytes, timeout.Token),
+                stylesheetWritten = await Task.Run(() => connection.SetStyleAsync(writeStyle, wallpaperBytes, timeout.Token,
+                        requireSurface: palette is not null),
                     timeout.Token).ConfigureAwait(false);
             }
             catch (InvalidDataException) when (theme is null && connection.IsOpen && !timeout.IsCancellationRequested)
@@ -299,10 +301,11 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
             await connection.SetTintAsync(
                 wallpaperBytes > 0 ? writer => WallpaperStyle.WriteTint(transparency, writer) : null, timeout.Token)
                 .ConfigureAwait(false);
-            if (wallpaperBytes == 0)
+            if (wallpaperBytes == 0 && palette is null)
                 return ThemeChangeResult.Completed;
 
-            return await VerifyWallpaperPaintAsync(connection, transparency, elapsed, timeout.Token).ConfigureAwait(false)
+            return await VerifyWallpaperPaintAsync(connection, wallpaperBytes > 0 ? transparency : null,
+                palette, elapsed, timeout.Token).ConfigureAwait(false)
                 ? ThemeChangeResult.Completed : ThemeChangeResult.WallpaperNotRendered;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -320,7 +323,8 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         }
     }
 
-    public async Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken cancellationToken)
+    public async Task<bool> VerifyAppliedWallpaperAsync(int transparency, CancellationToken cancellationToken,
+        ThemePalette? palette = null)
     {
         if (_connection is not { } connection)
             return false;
@@ -333,7 +337,7 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
         try
         {
             // A connection request verifies the process and TCP listener synchronously before sending.
-            return await Task.Run(() => VerifyWallpaperPaintAsync(connection, transparency, elapsed, timeout.Token),
+            return await Task.Run(() => VerifyWallpaperPaintAsync(connection, transparency, palette, elapsed, timeout.Token),
                 timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -351,13 +355,13 @@ public sealed class WindowsChatGptRendererSession : IChatGptRendererSession, IDi
     private Task RestoreWallpaperWindowAsync(CancellationToken cancellationToken) => _processId is { } processId
         ? ChatGptWindow.RestoreForegroundAsync(processId, cancellationToken) : Task.CompletedTask;
 
-    private async Task<bool> VerifyWallpaperPaintAsync(LoopbackCdpConnection connection, int transparency,
-        Stopwatch elapsed, CancellationToken cancellationToken)
+    private async Task<bool> VerifyWallpaperPaintAsync(LoopbackCdpConnection connection, int? transparency,
+        ThemePalette? palette, Stopwatch elapsed, CancellationToken cancellationToken)
     {
-        var verification = await connection.VerifyWallpaperAsync(transparency, cancellationToken).ConfigureAwait(false);
+        var verification = await connection.VerifyWallpaperAsync(transparency, cancellationToken, palette).ConfigureAwait(false);
         var activity = verification switch
         {
-            WallpaperRenderStatus.Verified => "wallpaper-verified",
+            WallpaperRenderStatus.Verified => transparency is null ? "palette-verified" : "wallpaper-verified",
             WallpaperRenderStatus.SurfaceMissing => "wallpaper-surface-lost",
             WallpaperRenderStatus.BackgroundMissing => "wallpaper-background-missing",
             WallpaperRenderStatus.BackgroundCovered => "wallpaper-background-covered",

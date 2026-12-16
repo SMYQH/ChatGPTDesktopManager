@@ -68,7 +68,8 @@ internal sealed class DiagnosticPreview
             || name is "check-appx-disabled" or "check-licensing-disabled" or "deploy-deferred"
                 or "deploy-no-release" or "connection-socket-closed" or "connection-document-changed"
                 or "connection-target-ended" or "connection-stylesheet-removed"
-                or "connection-message-too-large" or "apply-wallpaper-not-rendered" or "start-app-must-exit"
+                or "connection-message-too-large" or "apply-wallpaper-not-rendered" or "resume-wallpaper-not-rendered"
+                or "start-app-must-exit"
                 or "start-dream-skin-active" or "restore-no-backup" or "disable-no-backup" or "schedule-state-inactive"
             || name.Contains("-invalid-", StringComparison.Ordinal)
             || name.EndsWith("-insufficient-space", StringComparison.Ordinal)

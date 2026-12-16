@@ -80,7 +80,8 @@ function Invoke-TestTool($Context, [string[]] $Arguments, [string] $Request = ''
     $info.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
     foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
     foreach ($key in 'DESKTOP_MANAGER_WALLPAPER_SCREENSHOTS','DESKTOP_MANAGER_WALLPAPER_HEADLESS_CHROMIUM',
-        'DESKTOP_MANAGER_TEST_METRICS','DESKTOP_MANAGER_PRIVATE_VISUAL','DESKTOP_MANAGER_ISOLATED_NETWORK') {
+        'DESKTOP_MANAGER_TEST_METRICS','DESKTOP_MANAGER_PRIVATE_VISUAL','DESKTOP_MANAGER_ISOLATED_NETWORK',
+        'DESKTOP_MANAGER_INSTALLED_STYLES') {
         $null = $info.Environment.Remove($key)
     }
     $info.Environment['DOTNET_CLI_UI_LANGUAGE'] = 'en'
@@ -117,7 +118,7 @@ function Get-ControlInventory([string] $Root) {
         $xml = [xml][IO.File]::ReadAllText($file.FullName)
         foreach ($node in $xml.SelectNodes('//*')) {
             if ($node.LocalName -notin 'Button','HyperlinkButton','TextBox','CheckBox','ComboBox','ListView',
-                'Slider','ToggleSwitch','InfoBar','ScrollViewer','ProgressBar','ProgressRing','Image') { continue }
+                'Slider','ToggleSwitch','RadioButton','InfoBar','ScrollViewer','ProgressBar','ProgressRing','Image') { continue }
             $id = $node.GetAttribute('AutomationProperties.AutomationId')
             if (!$id) { $id = $node.GetAttribute('Name', $namespace) }
             $purpose = $node.GetAttribute('Uid', $namespace)
@@ -127,7 +128,7 @@ function Get-ControlInventory([string] $Root) {
             if (!$id) { $id = $purpose }
             [pscustomobject]@{
                 Page = $file.BaseName; Id = $id; Kind = $node.LocalName; Purpose = $purpose
-                States = if ($node.LocalName -in 'Button','HyperlinkButton','ToggleSwitch','CheckBox','ComboBox','ListView','Slider','TextBox') {
+                States = if ($node.LocalName -in 'Button','HyperlinkButton','RadioButton','ToggleSwitch','CheckBox','ComboBox','ListView','Slider','TextBox') {
                     'idle,hover,pressed,selected,focus,disabled,busy'
                 } else { 'visible,hidden,updated' }
                 Result = 'NotRun'; Observed = $null; Fixture = @()

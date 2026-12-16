@@ -48,14 +48,16 @@ internal static class WindowsWallpaperDecoder
                 throw new InvalidDataException("The wallpaper exceeds its dimension limits.");
 
             // Scaling uses the source axes before the decoder applies EXIF orientation.
-            var scale = previewBounds is { } bounds
-                ? Math.Min((double)bounds.Width / decoder.OrientedPixelWidth, (double)bounds.Height / decoder.OrientedPixelHeight)
-                : 512d / Math.Max(width, height);
-            scale = Math.Min(1d, scale);
+            // Multiply before dividing so the limiting axis fills its exact pixel budget.
+            var (maxWidth, maxHeight) = previewBounds ?? (512u, 512u);
+            var orientedWidth = previewBounds.HasValue ? decoder.OrientedPixelWidth : width;
+            var orientedHeight = previewBounds.HasValue ? decoder.OrientedPixelHeight : height;
+            uint Fit(uint pixels) => (uint)Math.Clamp(Math.Min(
+                (ulong)pixels * maxWidth / orientedWidth, (ulong)pixels * maxHeight / orientedHeight), 1UL, pixels);
             var resize = new BitmapTransform
             {
-                ScaledWidth = Math.Max(1u, (uint)(width * scale)),
-                ScaledHeight = Math.Max(1u, (uint)(height * scale))
+                ScaledWidth = Fit(width),
+                ScaledHeight = Fit(height)
             };
             var orientation = previewBounds.HasValue ? ExifOrientationMode.RespectExifOrientation : ExifOrientationMode.IgnoreExifOrientation;
             var color = previewBounds.HasValue ? ColorManagementMode.ColorManageToSRgb : ColorManagementMode.DoNotColorManage;

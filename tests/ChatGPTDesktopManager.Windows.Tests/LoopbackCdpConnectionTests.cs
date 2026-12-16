@@ -363,6 +363,52 @@ public sealed class LoopbackCdpConnectionTests
     }
 
     [Fact]
+    public async Task MissingPaletteSurfaceAlsoLeavesBothSheetsUntouched()
+    {
+        await using var renderer = new Renderer { SurfaceAppearsOnQuery = int.MaxValue };
+        using var connection = await renderer.ConnectAsync(Token);
+        Assert.False(await connection.SetStyleAsync(
+            static _ => throw new InvalidOperationException("A missing surface should skip palette preparation."),
+            wallpaperBytes: 0, Token, requireSurface: true));
+        Assert.DoesNotContain(renderer.Requests, request =>
+            request.GetProperty("method").GetString() is "CSS.createStyleSheet" or "CSS.setStyleSheetText");
+        Assert.True(connection.IsOpen);
+    }
+
+    [Theory]
+    [InlineData("verified", ThemeChangeResult.Completed)]
+    [InlineData("background-covered", ThemeChangeResult.WallpaperNotRendered)]
+    public async Task StandalonePaletteProbesComputedPaintWithoutAnImageOrTint(string status, ThemeChangeResult expected)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            await using var renderer = new Renderer { WallpaperStatus = status };
+            using var connection = await renderer.ConnectAsync(Token);
+            using var session = new WindowsChatGptRendererSession(directory.FullName,
+                Path.Combine(directory.FullName, "unused-dream-skin-state.json"));
+            Assert.True(session.AttachConnection(connection));
+            var colors = ThemePalette.Tidepool;
+            Assert.Equal(expected, await session.SetThemeAsync(ValidatedTheme.FromPalette(colors), 30, Token));
+            var css = Assert.Single(renderer.Requests.Where(request =>
+                    request.GetProperty("method").GetString() == "CSS.setStyleSheetText")
+                .Select(request => request.GetProperty("params").GetProperty("text").GetString()),
+                text => !string.IsNullOrEmpty(text));
+            Assert.Contains("radial-gradient(", css, StringComparison.Ordinal);
+            Assert.DoesNotContain("data:image/", css, StringComparison.Ordinal);
+            Assert.DoesNotContain("@property --desktop-manager-wallpaper-tint", css, StringComparison.Ordinal);
+            var expressions = renderer.Requests.Where(request => request.GetProperty("method").GetString() == "Runtime.evaluate")
+                .Select(request => request.GetProperty("params").GetProperty("expression").GetString()).ToArray();
+            Assert.Contains(WallpaperStyle.SurfaceReadyExpression, expressions);
+            Assert.Contains(WallpaperStyle.VerifyExpression(null, colors), expressions);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task MissingWallpaperSurfaceLeavesTheStylesheetAlone()
     {
         await using var renderer = new Renderer { SurfaceAppearsOnQuery = int.MaxValue };

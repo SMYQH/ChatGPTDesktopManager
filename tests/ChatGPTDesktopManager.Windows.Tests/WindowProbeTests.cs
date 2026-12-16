@@ -146,6 +146,8 @@ public sealed class WindowProbeTests
     {
         Assert.Equal(0, VisualRunner.ClassifyExit("webview", 0));
         Assert.Equal(1, VisualRunner.ClassifyExit("webview", 2));
+        Assert.Equal(1, VisualRunner.ClassifyExit("installed-webview", 2));
+        Assert.Equal(2, VisualRunner.ClassifyExit("installed-en-US", 2));
         Assert.Equal(2, VisualRunner.ClassifyExit("zh-Hans", 2));
         Assert.Equal(1, VisualRunner.ClassifyExit("en-US", 1));
     }

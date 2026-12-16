@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en" data-codex-window-chrome="application-menu" data-codex-window-type="electron">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; connect-src 'self'">
+<title>Local theme interaction fixture</title>
+<style>
+  :root { color-scheme:light dark; --color-surface:Canvas; --color-codex-application-menu:Canvas;
+    --line:light-dark(#1d23371c,#e7eeff24); --soft:light-dark(#1d23370a,#e7eeff0c);
+    font:15px/1.5 system-ui; color:light-dark(#212630,#e1e2ed); }
+  :root[data-theme=light] { color-scheme:light }
+  :root[data-theme=dark] { color-scheme:dark }
+  * { box-sizing:border-box }
+  [hidden] { display:none !important }
+  body,h1,p { margin:0 }
+  #root, [data-app-shell-frame], .app-shell-left-panel, [data-sidebar-navigation-root], main,
+  [data-app-shell-main-titlebar], .thread-scroll-container, .messaging-root, .thread-pane, [data-composer-layout],
+  [data-thread-scroll-footer], [data-summary-panel-variant], [data-app-action-review-scroll],
+  [class~="group/file-diff"], [class~="electron:bg-surface"], [data-app-shell-surface-backing] { background:Canvas }
+  [data-app-shell-frame] { display:grid; grid-template-columns:clamp(180px,22vw,260px) 1fr; height:100vh }
+  .app-shell-left-panel { padding:16px 12px; position:relative }
+  .app-shell-left-panel::after { content:""; position:absolute; inset:auto 0 0; height:10px; background:Canvas }
+  nav { display:flex; flex-direction:column; height:100%; gap:4px }
+  nav strong { font-size:19px; padding:6px 12px 20px }
+  button { font:inherit; font-size:14px; font-weight:500; color:inherit; border:1px solid transparent;
+    border-radius:9px; padding:7px 12px; cursor:pointer }
+  :where(button:not(.bg-composer-primary, .bg-surface)) { background:transparent }
+  nav button { text-align:start }
+  button[aria-current=page], button[aria-selected=true], button[aria-pressed=true] { background:var(--line) }
+  button[aria-pressed=true] { border-color:currentColor }
+  button:focus-visible { outline:2px solid Highlight; outline-offset:1px }
+  button:hover { background:light-dark(#dde5eb,#37404c) }
+  button:active { background:light-dark(#b2c4d5,#485365) }
+  button:disabled { background:var(--line); opacity:.55 }
+  small { display:block; font-size:12px; font-weight:600; opacity:.72; padding:20px 12px 4px }
+  main { position:relative; min-width:0; display:grid; grid-template-rows:auto 1fr }
+  [data-app-shell-main-titlebar], [role=menubar], .row { display:flex; gap:6px; align-items:center }
+  [data-app-shell-main-titlebar] { padding:12px 18px; border-bottom:1px solid var(--line) }
+  .grow { flex:1 }
+  .page { padding:28px clamp(24px,7vw,128px); overflow:auto }
+  .thread-scroll-container { display:flex; flex-direction:column; gap:20px; height:100% }
+  [data-user-message-bubble] { background:var(--line); align-self:flex-end; padding:12px 20px; border-radius:22px 22px 4px 22px }
+  .answer { max-width:600px; padding:12px 0; display:grid; gap:14px }
+  .answer .row { margin-left:-12px }
+  .card { border:1px solid var(--line); border-radius:12px; padding:16px; display:grid; gap:8px }
+  code,pre { background:var(--soft); border-radius:8px; padding:10px }
+  .thread-scroll-container > footer { position:relative; margin-top:auto }
+  footer::before,footer::after { content:""; position:absolute; height:6px; inset-inline:0; background:linear-gradient(Canvas,transparent) }
+  footer::before { bottom:100% }
+  [data-composer-layout] { padding:14px; border-radius:22px; border:1px solid var(--line); backdrop-filter:blur(12px) }
+  [data-composer-input] { width:100%; font:inherit; color:inherit; padding:0 4px 18px; background:transparent; border:0 }
+  [data-composer-input]:focus-visible { outline:1px solid Highlight }
+  .bg-composer-primary { background:CanvasText; color:Canvas; border-radius:24px; padding-inline:18px }
+  .bg-composer-primary:hover, .bg-composer-primary:active { background:#3460bc; color:white }
+  h1 { font-size:27px; font-weight:600; margin-bottom:14px }
+  [data-summary-panel-variant] header::before { content:""; display:block; height:1px; background:Canvas }
+  [data-pane] { padding:16px; margin-top:16px; border-radius:12px; border:1px solid var(--line) }
+  .popup { position:fixed; z-index:10; left:50%; top:42%; transform:translate(-50%,-50%); padding:18px;
+    border:1px solid var(--line); border-radius:14px; box-shadow:0 8px 24px #0002; background:Canvas }
+  .popup button { background:var(--soft) }
+  .popup p { margin-bottom:12px }
+  @media (max-width:700px) {
+    [data-app-shell-frame] { grid-template-columns:142px 1fr }
+    .app-shell-left-panel { overflow:auto; padding:8px }
+    .page { padding:12px; min-height:0 }
+    main { min-height:0; grid-template-rows:auto minmax(0,1fr) }
+    .thread-scroll-container { height:auto }
+    .row, [data-app-shell-main-titlebar] { flex-wrap:wrap }
+    button { padding:5px 8px; font-size:12px }
+    nav strong { font-size:15px }
+    .popup { width:min(90vw,320px) }
+  }
+</style>
+<style id="fallbackSurfaces">
+  .bg-surface { background:Canvas }
+  .shell-fixture[data-sticky] { position:sticky; top:0; z-index:1 }
+  .shell-fixture[data-sticky]::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; background:var(--color-surface) }
+</style>
+<body>
+<div id="root">
+  <div data-app-shell-frame data-app-shell-page-surface="true" data-app-shell-application-menu-bar="true">
+    <aside class="app-shell-left-panel"><nav data-sidebar-navigation-root>
+      <strong>Workspace</strong>
+      <button id="newChat" data-go="home">New chat</button>
+      <button id="search" data-open="searchBox">Search chats</button>
+      <button id="codex" data-go="tasks">Codex</button>
+      <button id="projects" data-open="projectMenu">Projects</button>
+      <small>Recent</small>
+      <button id="history" data-go="chat" aria-current="page" data-app-action-sidebar-thread-selected="true">Release notes</button>
+      <button id="thread" data-go="task">Review changes</button>
+      <div class="grow"></div>
+      <button id="settings" data-go="preferences">Settings</button>
+    </nav></aside>
+    <main data-app-shell-main-surface="default">
+      <header data-app-shell-main-titlebar>
+        <div role="menubar"><button id="file" role="menuitem" data-open="application-menu-content">File</button></div>
+        <button id="switcher" data-open="switchMenu">ChatGPT</button><span class="grow"></span>
+        <button id="share" data-open="shareBox">Share</button><button id="more" data-open="moreMenu">More</button>
+      </header>
+      <section id="home" class="page" data-view hidden>
+        <h1>Start a conversation</h1><button id="suggest" data-go="chat">Plan a release</button>
+      </section>
+      <section id="chat" class="page messaging-root messaging-embedded" data-view>
+        <div class="thread-pane thread-scroll-container">
+          <div data-user-message-bubble="true">What changed in this release?</div>
+          <div class="answer" data-conversation-role="assistant">
+            <p><strong>Three new color themes</strong></p>
+            <p>Choose a palette for the workspace. The sidebar, your messages and the composer follow the same colors in light and dark mode.</p>
+            <div class="card"><strong>Appearance</strong><p>Try the colors on their own or add a wallpaper from your library.</p></div>
+            <div class="row"><button id="copy">Copy</button><button id="good">Helpful</button>
+              <button id="bad" data-open="feedback">Feedback</button><button id="retry">Retry</button></div>
+          </div>
+          <footer><div data-thread-scroll-footer><div data-thread-composer-backdrop>
+            <div data-composer-layout="multiline" class="ComposerSurface-fixture">
+              <div data-composer-body><input data-composer-input placeholder="Ask anything" aria-label="Message"></div>
+              <div class="row">
+                <span data-composer-leading-controls><button id="attach" class="bg-surface" data-open="toolsMenu">Add</button></span>
+                <button id="pill" data-composer-attachment-pill data-open="filePreview">notes.md</button>
+                <span class="grow"></span><button id="model" data-open="models">Model</button>
+                <span data-composer-trailing-controls><button id="send" class="bg-composer-primary">Send</button></span>
+              </div>
+            </div>
+          </div></div></footer>
+        </div>
+      </section>
+      <section id="tasks" class="page" data-view hidden>
+        <header data-sticky class="shell-fixture"><h1>Tasks</h1></header>
+        <div class="row"><button id="newTask">New task</button><button id="filters" data-open="filterMenu">Filter</button>
+          <button id="openTask" data-go="task">Review changes</button></div>
+      </section>
+      <section id="task" class="page" data-view hidden>
+        <div data-summary-panel-variant="panel">
+          <header class="bg-surface-elevated-secondary"><h1>Review changes</h1></header>
+          <div data-transcript-spacing><div class="bg-surface-elevated-secondary/50">
+            <div class="group/turn-diff-header"></div>
+            <button id="changes" class="bg-surface/70" data-show="review">Changes</button>
+            <button id="terminal" data-show="console">Terminal</button>
+            <button id="preview" data-show="viewer">Preview</button>
+          </div></div>
+          <div id="review" data-pane data-app-action-review-scroll hidden>
+            <div class="group/file-diff">
+              <div role="presentation" class="sticky"><button id="toggleFile" data-app-action-review-file-toggle>notes.md</button></div>
+              <diffs-container></diffs-container>
+              <button id="comment" data-open="commentBox">Comment</button><button id="reviewDone" data-hide>Close changes</button>
+            </div>
+          </div>
+          <div id="console" data-pane hidden><pre data-codex-terminal>Tests complete</pre><button id="closeTerminal" data-hide>Close terminal</button></div>
+          <div id="viewer" data-pane data-app-shell-pane-content-viewport hidden><div class="bg-surface">
+            <button id="zoom">Zoom</button><button id="closePreview" data-hide>Close preview</button>
+          </div></div>
+        </div>
+      </section>
+      <section id="preferences" class="page" data-view data-app-shell-focus-area="main" hidden>
+        <div data-settings-panel><div class="h-full electron:bg-surface">
+          <div class="shell-fixture" data-sticky><h1>Settings</h1></div>
+          <div role="tablist" class="row"><button role="tab" id="general" aria-selected="true">General</button>
+            <button role="tab" id="editor">Editor</button><button role="tab" id="privacy">Privacy</button></div>
+          <div role="tabpanel" class="min-h-full w-full flex-col bg-surface">
+            <button id="appearance" data-open="appearanceMenu">Appearance</button>
+            <button id="manage" data-open="manageBox">Manage</button>
+            <div role="alert" class="bg-surface">Offline <button id="reload">Reload</button></div>
+            <button id="settingsDone" data-go="chat">Done</button>
+          </div>
+        </div></div>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="popup" hidden id="application-menu-content" data-radix-menubar-content role="menu"><button id="sub" data-open="subMenu">View</button></div>
+<div class="popup" hidden id="subMenu" data-radix-menubar-sub-content role="menu"><button id="menuDone">Close menu</button></div>
+<div class="popup" hidden id="switchMenu" role="menu"><button id="switchBack" data-go="chat">ChatGPT</button></div>
+<div class="popup" hidden id="searchBox" role="dialog"><p>Search chats</p><button id="result" data-go="chat">Release notes</button></div>
+<div class="popup" hidden id="projectMenu" role="listbox"><button id="chooseProject">Example project</button></div>
+<div class="popup" hidden id="shareBox" role="dialog" aria-modal="true"><p>Share this chat?</p><button id="shareDone">Cancel</button></div>
+<div class="popup" hidden id="moreMenu" role="menu"><button id="pin">Pin</button></div>
+<div class="popup" hidden id="feedback" role="dialog"><p>Send feedback</p><button id="dismissFeedback">Cancel</button></div>
+<div class="popup" hidden id="toolsMenu" role="menu"><button id="chooseFile">Attach file</button></div>
+<div class="popup" hidden id="filePreview" role="dialog"><p>notes.md</p><button id="removeFile">Remove file</button></div>
+<div class="popup" hidden id="models" role="menu"><button id="chooseModel">Automatic</button></div>
+<div class="popup" hidden id="filterMenu" role="menu"><button id="allTasks">All tasks</button></div>
+<div class="popup" hidden id="commentBox" role="dialog"><p>Comment</p><button id="discard">Discard</button></div>
+<div class="popup" hidden id="appearanceMenu" role="menu"><button id="automatic">System</button></div>
+<div class="popup" hidden id="manageBox" role="alertdialog" aria-modal="true"><p>Apply changes?</p><button id="cancel">Cancel</button></div>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const all = query => [...document.querySelectorAll(query)];
+const check = (value, reason) => { if (!value) throw Error(reason); };
+const packs = __PACKS__, tints = __TINTS__, verify = __VERIFY__, tintCheck = __TINT_CHECK__;
+const sheet = document.createElement("style"), tint = document.createElement("style");
+document.head.append(sheet, tint);
+const diff = document.querySelector("diffs-container").attachShadow({mode:"open"});
+diff.innerHTML = '<style>[data-diff]{background:var(--color-surface)} ins{background:#218c4938} del{background:#ee315338}</style>' +
+  '<div data-diff><del>old</del> <ins>new</ins></div>';
+const plan = ("file sub menuDone switcher switchBack share shareDone more pin newChat suggest search result projects chooseProject " +
+  "copy good bad dismissFeedback retry attach chooseFile pill removeFile model chooseModel send codex newTask filters allTasks " +
+  "openTask changes toggleFile comment discard reviewDone terminal closeTerminal preview zoom closePreview history thread " +
+  "settings editor privacy general appearance automatic manage cancel reload settingsDone").split(" ");
+const views = all("[data-view]");
+const buttons = all("button");
+const root = document.documentElement;
+const state = { clicks:0, last:null, trusted:false, keyboard:false };
+function reset() {
+  document.activeElement?.blur();
+  for (const pane of all(".popup,[data-pane]")) pane.hidden = true;
+  for (const view of views) { view.hidden = view.id !== "chat"; view.scrollTop = 0; }
+  for (const button of buttons) {
+    for (const name of ["aria-pressed","aria-expanded","aria-current","aria-selected"]) button.removeAttribute(name);
+  }
+  byId("history").setAttribute("aria-current","page");
+  byId("history").dataset.appActionSidebarThreadSelected = "true";
+  byId("general").setAttribute("aria-selected","true");
+  diff.host.hidden = false;
+}
+document.addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  state.clicks++;
+  state.last = button.id;
+  state.trusted = event.isTrusted;
+  state.keyboard = event.detail === 0;
+  const {go,open,show} = button.dataset;
+  if (button.closest(".popup")) {
+    button.closest(".popup").hidden = true;
+    for (const trigger of all('[aria-expanded="true"]')) trigger.setAttribute("aria-expanded","false");
+  }
+  if (go) {
+    for (const view of views) view.hidden = view.id !== go;
+    for (const item of all("nav [data-go]")) {
+      if (item.dataset.go === go) item.setAttribute("aria-current","page");
+      else item.removeAttribute("aria-current");
+    }
+    byId("history").dataset.appActionSidebarThreadSelected = String(go === "chat");
+  } else if (open || show) {
+    byId(open || show).hidden = false;
+    button.setAttribute("aria-expanded","true");
+  } else if (button.hasAttribute("data-hide")) {
+    const pane = button.closest("[data-pane]");
+    pane.hidden = true;
+    document.querySelector('[data-show="' + pane.id + '"]').setAttribute("aria-expanded","false");
+  } else if (button.getAttribute("role") === "tab") {
+    for (const tab of all("[role=tab]")) tab.setAttribute("aria-selected",String(tab === button));
+  } else {
+    button.setAttribute("aria-pressed",String(button.getAttribute("aria-pressed") !== "true"));
+    if (button.id === "toggleFile") diff.host.hidden = !diff.host.hidden;
+  }
+});
+const transparent = "rgba(0, 0, 0, 0)";
+// Only the optional private test replaces these rules. The Store app's CSS is text, never executable content.
+function useInstalledStyles(css, stickyClass) {
+  const local = document.querySelector("style").sheet;
+  for (const rule of local.cssRules) {
+    if (rule.selectorText === ":root") {
+      rule.style.removeProperty("--color-surface");
+      rule.style.removeProperty("color-scheme");
+    }
+    if (rule.selectorText?.startsWith(":root[data-theme=")) rule.style.removeProperty("color-scheme");
+    if (rule.selectorText === ".bg-composer-primary") rule.style.removeProperty("background");
+  }
+  for (const header of all(".shell-fixture")) header.className = stickyClass;
+  const fallback = byId("fallbackSurfaces");
+  fallback.textContent = css;
+  check(fallback.sheet.cssRules.length > 0,"empty installed CSS");
+  root.dataset.theme = "light";
+  const surface = document.createElement("div");
+  surface.className = "bg-surface";
+  document.body.append(surface);
+  const colors = [];
+  for (const mode of ["light","dark"]) {
+    root.dataset.theme = mode;
+    const base = getComputedStyle(surface).backgroundColor;
+    const header = getComputedStyle(document.querySelector("[data-sticky]"),"::before");
+    check(getComputedStyle(root).colorScheme === mode, "installed color scheme " + mode);
+    check(header.backgroundColor === base && base !== transparent && header.content !== "none",
+      "installed sticky background " + mode);
+    const primary = getComputedStyle(byId("send")).backgroundColor;
+    check(primary !== transparent && primary !== base,"installed primary " + mode);
+    colors.push([base,primary]);
+  }
+  check(colors[0].every((color,i) => color !== colors[1][i]),"static installed colors");
+  surface.remove();
+  return true;
+}
+const structures = "#root, [data-app-shell-frame], [data-app-shell-surface-backing], .app-shell-left-panel, " +
+  "[data-sidebar-navigation-root], main, [data-app-shell-main-titlebar], .thread-scroll-container, .messaging-root, " +
+  ".thread-pane, [data-composer-layout], [data-thread-scroll-footer], [data-summary-panel-variant], " +
+  "[data-app-action-review-scroll], [class~='group/file-diff'], [data-settings-panel] > div, [role=tabpanel], " +
+  "[data-app-shell-pane-content-viewport] > div, [data-sticky], [data-view], [data-pane]";
+const clear = (element,pseudo) => {
+  const style = getComputedStyle(element,pseudo);
+  check(style.backgroundImage === "none" && style.backgroundColor === transparent && style.backdropFilter === "none",
+    "covered " + (element.id || element.className || element.tagName) + (pseudo || ""));
+};
+const protectedFills = new Map();
+function inspectPaint() {
+  for (const element of all(structures)) {
+    if (!element.getClientRects().length) continue;
+    clear(element);
+    if (element.matches("[data-view],[data-pane]")) {
+      clear(element,"::before");
+      clear(element,"::after");
+    }
+    if (element.hasAttribute("data-sticky")) clear(element,"::before");
+  }
+  for (const footer of all("footer")) for (const pseudo of ["::before","::after"]) {
+    if (footer.closest("[hidden]")) check(getComputedStyle(footer,pseudo).backgroundImage !== "none","hidden footer changed");
+    else clear(footer,pseudo);
+  }
+  clear(document.querySelector(".app-shell-left-panel"),"::after");
+  if (!byId("review").hidden) {
+    if (!diff.host.hidden) clear(diff.querySelector("[data-diff]"));
+    check(getComputedStyle(diff.querySelector("ins")).backgroundColor !== getComputedStyle(diff.querySelector("del")).backgroundColor,
+      "diff highlights merged");
+  }
+  for (const card of all('[role="alert"], .popup:not([hidden])')) {
+    const fill = getComputedStyle(card).backgroundColor;
+    check(fill !== transparent,"lost dialog or alert");
+    if (card.hasAttribute("data-radix-menubar-content") || card.hasAttribute("data-radix-menubar-sub-content"))
+      check(fill.includes("/ 0.8)"),"menu alpha");
+    else check(fill === protectedFills.get(card),"protected fill changed " + (card.id || card.getAttribute("role")) +
+      " from " + protectedFills.get(card) + " to " + fill);
+  }
+}
+let pending;
+function controlPaint(id) {
+  const paint = getComputedStyle(byId(id));
+  return JSON.stringify([paint.color, paint.backgroundColor, paint.boxShadow, paint.outline, paint.opacity]);
+}
+function nativeControlPaint(id) {
+  sheet.disabled = true;
+  try { return controlPaint(id); }
+  finally { sheet.disabled = false; }
+}
+function labelPaint(button) {
+  const css = getComputedStyle(button);
+  check(css.color !== transparent && css.color !== css.backgroundColor &&
+    css.webkitTextFillColor !== transparent,"lost label " + button.id);
+  // None of the fixture buttons use a painted pseudo-element. A hit test alone misses
+  // an opaque layer that lets pointer events reach the control below it.
+  for (const pseudo of ["::before","::after"]) {
+    const layer = getComputedStyle(button,pseudo);
+    if (layer.content !== "none" && layer.display !== "none" && layer.visibility !== "hidden" && layer.opacity !== "0")
+      clear(button,pseudo);
+  }
+}
+function labelClip(button) {
+  const range = document.createRange();
+  range.selectNodeContents(button);
+  const text = range.getBoundingClientRect();
+  const box = button.getBoundingClientRect();
+  check(text.width > 0 && text.height > 0 && text.left >= Math.max(0,box.left) - 1 &&
+    text.top >= Math.max(0,box.top) - 1 && text.right <= Math.min(innerWidth,box.right) + 1 &&
+    text.bottom <= Math.min(innerHeight,box.bottom) + 1, "clipped label " + button.id);
+  return {x:Math.floor(text.left + scrollX),y:Math.floor(text.top + scrollY),
+    width:Math.ceil(text.width),height:Math.ceil(text.height),scale:1};
+}
+function prepare(index, keyboard) {
+  const id = plan[index], button = byId(id);
+  check(button && !button.disabled && button.tabIndex >= 0 && button.textContent.trim(),"inaccessible " + id);
+  check(button.checkVisibility({opacityProperty:true,visibilityProperty:true}),"invisible " + id);
+  if (keyboard) button.focus({preventScroll:true});
+  button.scrollIntoView({block:"nearest",inline:"nearest"});
+  const box = button.getBoundingClientRect();
+  const x = Math.floor(box.x + box.width/2), y = Math.floor(box.y + box.height/2);
+  check(box.width > 0 && box.height > 0 && button.contains(document.elementFromPoint(x,y)),"obstructed " + id);
+  labelPaint(button);
+  if (keyboard) check(button === document.activeElement,"focus " + id);
+  pending = { button, clicks:state.clicks, pressed:button.getAttribute("aria-pressed"), popup:button.closest(".popup"),
+    pane:button.closest("[data-pane]") };
+  return {x,y,clip:labelClip(button)};
+}
+function finish(native,keyboard) {
+  const {button,clicks,pressed,popup,pane} = pending;
+  const {id,dataset:{go,open,show}} = button;
+  check(state.clicks === clicks + 1 && state.last === id, "missing or duplicate click " + id);
+  if (native) check(state.trusted && state.keyboard === keyboard,"input source " + id);
+  if (popup) check(popup.hidden,"popup stayed open " + id);
+  if (go) check(!byId(go).hidden && views.filter(v => !v.hidden).length === 1,"route " + id);
+  else if (open || show) check(!byId(open || show).hidden && button.getAttribute("aria-expanded") === "true","open " + id);
+  else if (button.hasAttribute("data-hide")) check(pane.hidden,"collapse " + id);
+  else if (button.getAttribute("role") === "tab")
+    check(button.getAttribute("aria-selected") === "true" && all('[role=tab][aria-selected=true]').length === 1,"tab " + id);
+  else check(button.getAttribute("aria-pressed") === String(pressed !== "true"),"state " + id);
+  check(all(".popup:not([hidden])").length === Number(!!open),"residual overlay " + id);
+  if (button.getClientRects().length) labelPaint(button);
+  inspectPaint();
+  return id;
+}
+function snapshot() {
+  return JSON.stringify([root,document.body,...all(structures),...buttons,...all(".popup,[data-user-message-bubble]")].map(el => {
+    const s = getComputedStyle(el);
+    return [s.backgroundColor,s.backgroundImage,s.color,s.boxShadow,s.borderColor,s.backdropFilter,s.accentColor,
+      getComputedStyle(el,"::before").backgroundImage,getComputedStyle(el,"::before").backgroundColor];
+  }));
+}
+function selectTheme(mode, pack, transparency) {
+  if (mode === "system") root.removeAttribute("data-theme");
+  else root.dataset.theme = mode;
+  if (!pack.alone && !pack.withImage) {
+    sheet.textContent = tint.textContent = "";
+    for (const card of all('[role="alert"], .popup')) {
+      const native = getComputedStyle(card).backgroundColor;
+      check(native !== transparent,"missing native background");
+      protectedFills.set(card,native);
+    }
+  }
+  const wallpaper = transparency !== null;
+  sheet.textContent = wallpaper ? pack.withImage : pack.alone;
+  tint.textContent = wallpaper ? tints[[0,30,60,100].indexOf(transparency)] : "";
+}
+function verifyColors(pack) {
+  if (!pack.expected) return;
+  const colors = pack.expected[root.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")];
+  const accent = "rgb(" + colors.accent.join(", ") + ")";
+  const send = byId("send"), bubble = document.querySelector("[data-user-message-bubble]");
+  const composer = document.querySelector("[data-composer-layout]");
+  check(getComputedStyle(send).backgroundColor === accent,"primary action color");
+  check(getComputedStyle(bubble).backgroundColor.includes("/ 0.9)"),"bubble color");
+  check(getComputedStyle(byId("history")).boxShadow.includes(accent),"active navigation mark");
+  const input = document.querySelector("[data-composer-input]");
+  input.focus();
+  check(getComputedStyle(composer).boxShadow.includes(accent) && getComputedStyle(input).caretColor === accent,"composer focus");
+  input.blur();
+  const clicks = state.clicks;
+  send.disabled = true; send.click();
+  check(state.clicks === clicks && getComputedStyle(send).opacity === "0.55" &&
+    getComputedStyle(send).backgroundColor !== accent,"disabled primary control");
+  send.disabled = false;
+  for (const flag of ["aria-busy","aria-disabled","data-loading","aria-expanded","aria-pressed"]) {
+    send.setAttribute(flag,"true");
+    check(getComputedStyle(send).backgroundColor !== accent, "masked primary state " + flag);
+    send.removeAttribute(flag);
+  }
+  check(getComputedStyle(send).backgroundColor === accent,"primary action recovery");
+}
+function coverSend(pseudo,fill) {
+  const style = document.createElement("style");
+  style.textContent = '#send {position:relative} #send' + pseudo +
+    ' {content:"";position:absolute;inset:0;z-index:9;pointer-events:none;background:' + fill + ' !important}';
+  document.head.append(style);
+  return style;
+}
+async function checkPaintRecovery() {
+  const failures = [];
+  const expect = (match,reason) => { if (!match) failures.push(reason); };
+  const response = document.querySelector(".answer");
+  for (const test of __ARCHIVES__) {
+    reset();
+    selectTheme(test.mode,{alone:""},null);
+    const original = snapshot();
+    const pack = packs.find(p => p.id === test.palette);
+    const image = test.image ? 30 : null;
+    const use = css => selectTheme(test.mode,{alone:css,withImage:css},image);
+    use(test.original);
+    const native = getComputedStyle(response).color;
+    check(native === (test.mode === "light" ? "rgb(255, 255, 255)" : "rgb(0, 0, 0)"),"archive color missing");
+    use(test.css);
+    const label = test.mode + (test.image ? " wallpaper" : " gradient");
+    expect(getComputedStyle(response).color === test.ink && getComputedStyle(response).fontFamily === "monospace",
+      "archive contrast " + label);
+    check(await verify(test.image ? 70 : null,pack.expected) === "verified","archive probe " + label);
+    use(test.original);
+    check(getComputedStyle(response).color === native,"archive color did not recover");
+    selectTheme(test.mode,{alone:""},null);
+    check(snapshot() === original,"archive restore " + label);
+  }
+  for (const mode of ["light","dark"]) {
+    const pack = packs[1], fill = mode === "light" ? "white" : "black";
+    const probe = () => verify(null,pack.expected);
+    selectTheme(mode,{alone:""},null);
+    selectTheme(mode,pack,null);
+    for (const pseudo of ["::before","::after"]) {
+      const shield = coverSend(pseudo,fill);
+      let caught = false;
+      try { prepare(plan.indexOf("send"),false); }
+      catch (error) { caught = error.message === "covered send" + pseudo; }
+      finally { shield.remove(); }
+      expect(caught,"hidden button text " + mode + pseudo);
+      prepare(plan.indexOf("send"),false);
+    }
+    const gradient = getComputedStyle(root).backgroundImage;
+    root.style.setProperty("background-image","radial-gradient(" + fill + "," + fill + ")","important");
+    expect(await probe() === "background-covered","solid replacement gradient " + mode);
+    const first = gradient.slice(0,gradient.indexOf("), radial-gradient(") + 1);
+    root.style.setProperty("background-image",first + ", radial-gradient(" + fill + "," + fill + ")","important");
+    expect(await probe() === "background-covered","solid second gradient " + mode);
+    root.style.removeProperty("background-image");
+    root.style.setProperty("--desktop-manager-glow",fill,"important");
+    expect(await probe() === "background-covered","replaced gradient color " + mode);
+    root.style.removeProperty("--desktop-manager-glow");
+    check(await probe() === "verified","gradient recovery " + mode);
+    for (const wrapper of all("[data-view],[data-pane]")) {
+      const view = wrapper.closest("[data-view]");
+      for (const item of views) item.hidden = item !== view;
+      wrapper.hidden = false;
+      wrapper.style.setProperty("background",fill,"important");
+      let caught = false;
+      try { inspectPaint(); } catch (error) { caught = error.message === "covered " + wrapper.id; }
+      expect(caught,"opaque route " + wrapper.id);
+      if (wrapper.matches("[data-view], [data-app-shell-pane-content-viewport]"))
+        expect(await probe() === "background-covered","missed production probe " + wrapper.id);
+      wrapper.style.removeProperty("background");
+      inspectPaint();
+      check(await probe() === "verified","route recovery " + wrapper.id);
+      reset();
+    }
+    const panel = document.createElement("section");
+    panel.style.cssText = "position:absolute;inset:0;background:Canvas";
+    document.querySelector("main").append(panel);
+    panel.setAttribute("role","dialog");
+    check(await probe() === "verified" && getComputedStyle(panel).backgroundColor !== transparent,
+      "dialog treated as a route");
+    panel.removeAttribute("role");
+    panel.dataset.appShellActivePage = "false";
+    check(await probe() === "verified","inactive route blocked the active page");
+    delete panel.dataset.appShellActivePage;
+    panel.style.inset = "auto 0 0 0";
+    panel.style.height = "50px";
+    check(await probe() === "verified","small card treated as a route");
+    panel.remove();
+    selectTheme(mode,{alone:""},null);
+  }
+  check(!failures.length,failures.join(", "));
+  return true;
+}
+async function matrix() {
+  const cases = [];
+  await checkPaintRecovery();
+  const ids = buttons.map(button => button.id).sort();
+  check(new Set(ids).size === ids.length && JSON.stringify(ids) === JSON.stringify([...new Set(plan)].sort()),
+    "button inventory mismatch");
+  for (const mode of ["light","dark","system"]) {
+    for (const pack of packs) {
+      for (const transparency of (pack.alone ? [null,0,30,60,100] : [0,30,60,100])) {
+        reset();
+        selectTheme(mode, {alone:""}, null);
+        const before = snapshot();
+        selectTheme(mode, pack, transparency);
+        const surface = transparency === null ? null : 100 - transparency;
+        const probe = () => verify(surface,pack.expected);
+        const initial = await probe();
+        check(initial === "verified", "palette " + pack.id + " " + mode + " " + transparency + " " + initial);
+        if (surface !== null) check(tintCheck(surface) === "verified","slider " + mode);
+        else {
+          // A palette can replace the image before the independent tint sheet clears.
+          tint.textContent = tints[1];
+          check(await probe() === "verified","old tint covered the image-free palette");
+          tint.textContent = "";
+        }
+        verifyColors(pack);
+        const start = state.clicks;
+        for (let index = 0; index < plan.length; index++) {
+          const {x,y} = prepare(index,true);
+          document.elementFromPoint(x,y).click();
+          finish(false,false);
+          const active = byId(plan[index]);
+          if (active.dataset.go || active.dataset.show)
+            check(await probe() === "verified", "lost theme after " + active.id);
+        }
+        reset();
+        if (pack.expected) {
+          const other = packs.find(p => p.expected && p.id !== pack.id);
+          check(await verify(surface,other.expected) === "background-covered","stale palette");
+          if (surface !== null)
+            check(await verify(surface) === "background-covered","native retained a stale palette");
+          document.body.style.setProperty("accent-color","red","important");
+          check(await probe() === "background-covered","missing accent");
+          document.body.removeAttribute("style");
+        }
+        const mask = document.createElement("div");
+        mask.setAttribute("data-app-shell-surface-backing","");
+        mask.style.cssText = "position:fixed;inset:0;z-index:20";
+        document.body.append(mask);
+        let blocked = false;
+        try { prepare(0,false); } catch(e) { blocked = e.message === "obstructed file"; }
+        check(blocked,"transparent click shield escaped hit testing");
+        mask.style.pointerEvents = "none";
+        mask.style.setProperty("background",mode === "dark" ? "black" : "white","important");
+        check(await probe() === "background-covered","pointer-transparent opaque sheet escaped verification");
+        mask.remove();
+        check(await probe() === "verified","recovery after mask");
+        sheet.textContent = tint.textContent = "";
+        check(before === snapshot(),"residual theme " + pack.id + " " + mode);
+        cases.push({mode,palette:pack.id,transparency,clicks:state.clicks-start});
+      }
+    }
+  }
+  return {scope:"Synthetic shell. DOM activation after hit tests and focus. No live app input.",ids,plan,cases};
+}
+const endpoint = __RESULT_PATH__;
+if (endpoint) matrix().then(value => fetch(endpoint,{method:"POST",body:JSON.stringify({state:"complete",value})}))
+  .catch(e => fetch(endpoint,{method:"POST",body:JSON.stringify({state:"error",value:{error:String(e)}})}));
+</script>
+</body>
+</html>

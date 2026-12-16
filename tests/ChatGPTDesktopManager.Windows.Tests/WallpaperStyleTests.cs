@@ -55,6 +55,8 @@ public sealed class WallpaperStyleTests
         }
         Assert.DoesNotContain("MutationObserver", WallpaperStyle.VerifyFunction, StringComparison.Ordinal);
         Assert.DoesNotContain("@property", RenderTint(60), StringComparison.Ordinal);
+        Assert.DoesNotContain(":has(", RenderTint(60), StringComparison.Ordinal);
+        Assert.Contains("@container style(--desktop-manager-backdrop: image)", RenderTint(60), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -95,7 +97,7 @@ public sealed class WallpaperStyleTests
         if (transparency == WallpaperTransparency.Maximum)
             Assert.Contains("background-color: transparent !important;", tint, StringComparison.Ordinal);
         else
-            Assert.Contains("var(--color-surface, Canvas)) r g b / var(--desktop-manager-wallpaper-tint)) !important;",
+            Assert.Contains("var(--desktop-manager-surface, var(--color-token-main-surface-primary, var(--color-surface, Canvas))) r g b / var(--desktop-manager-wallpaper-tint)) !important;",
                 tint, StringComparison.Ordinal);
         Assert.Contains("background-image: none !important;", tint, StringComparison.Ordinal);
         // The layer carries no image and no blur, so the wallpaper stays sharp behind it.
